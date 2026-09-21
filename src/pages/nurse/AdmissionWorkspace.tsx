@@ -401,8 +401,8 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
 
       {/* Tabs */}
       <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)}>
-        <div className="px-5 pt-3 border-b overflow-x-auto">
-          <TabsList className="bg-transparent h-auto p-0 gap-1">
+        <div className="px-5 pt-3 border-b overflow-x-auto no-scrollbar">
+          <TabsList className="bg-transparent h-auto p-0 gap-1 flex-nowrap min-w-max">
             <TabsTrigger value="overview" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
               <Activity className="w-3.5 h-3.5 mr-1.5" />Overview
             </TabsTrigger>

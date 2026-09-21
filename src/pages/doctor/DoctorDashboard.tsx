@@ -248,7 +248,7 @@ export default function DoctorDashboard() {
   const [selectedVisit, setSelectedVisit] = useState<Visit | null>(null);
   const [searchedPatient, setSearchedPatient] = useState<any | null>(null);
   const [activeTab, setActiveTab] = useState('soap');
-  const [drawerCollapsed, setDrawerCollapsed] = useState(false);
+  const [drawerCollapsed, setDrawerCollapsed] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1024);
   const contextPatient = selectedVisit?.patientId || searchedPatient;
   const currentVisitId = selectedVisit?._id || selectedVisit?.id;
 

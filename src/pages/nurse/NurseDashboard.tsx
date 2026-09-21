@@ -124,6 +124,8 @@ export default function NurseDashboard() {
 
   // Search & filter
   const [searchQueue, setSearchQueue] = useState('');
+  // Right rail tab toggle ('meds' | 'ward')
+  const [rightRailTab, setRightRailTab] = useState<'meds' | 'ward'>('meds');
 
   const activeAdmissions = dashboard?.activeAdmissions || [];
   const stats = dashboard?.stats || { activeTotal: 0, todayAdmissions: 0, todayDischarges: 0, byWard: [] };
@@ -622,46 +624,48 @@ export default function NurseDashboard() {
                       </div>
 
                       {/* Action buttons */}
-                      <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center flex-wrap">
+                      <div className="flex items-center gap-1.5 shrink-0 self-start sm:self-center">
                         {isRdtRequested && (
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => openRapidTestModal(visit)}
-                            className="h-8 px-2 text-xs font-medium border-slate-300 text-slate-700 hover:bg-slate-100 gap-1"
+                            className="h-8 px-2 text-xs font-medium border-amber-200 bg-amber-50/50 text-amber-800 hover:bg-amber-100/70 gap-1"
                             title="Record Bedside Rapid Diagnostic Test"
                           >
                             <FlaskConical className="h-3.5 w-3.5 text-amber-600" />
-                            <span>{hasRdtResult ? 'Edit RDT' : 'Enter RDT'}</span>
+                            <span>{hasRdtResult ? 'Edit RDT' : 'RDT'}</span>
                           </Button>
                         )}
 
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => openLabModal(visit)}
-                          className="h-8 px-2 text-xs font-medium border-slate-200 text-teal-700 hover:bg-teal-50 gap-1"
-                          title="Order Diagnostic Tests from LIS Catalog"
-                        >
-                          <FlaskConical className="h-3.5 w-3.5 text-teal-600" />
-                          <span className="hidden sm:inline">Lab Order</span>
-                        </Button>
+                        <div className="flex items-center rounded-lg border border-slate-200 bg-white p-0.5 shadow-2xs">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => openLabModal(visit)}
+                            className="h-7 px-2 text-xs font-medium text-slate-700 hover:text-teal-700 hover:bg-teal-50 gap-1 rounded-md"
+                            title="Order Diagnostic Tests from LIS Catalog"
+                          >
+                            <FlaskConical className="h-3.5 w-3.5 text-teal-600" />
+                            <span className="hidden md:inline">Lab</span>
+                          </Button>
 
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => openRxModal(visit)}
-                          className="h-8 px-2 text-xs font-medium border-slate-200 text-indigo-700 hover:bg-indigo-50 gap-1"
-                          title="Prescribe Inpatient / Bedside Medication"
-                        >
-                          <Pill className="h-3.5 w-3.5 text-indigo-600" />
-                          <span className="hidden sm:inline">Prescribe</span>
-                        </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => openRxModal(visit)}
+                            className="h-7 px-2 text-xs font-medium text-slate-700 hover:text-indigo-700 hover:bg-indigo-50 gap-1 rounded-md"
+                            title="Prescribe Inpatient / Bedside Medication"
+                          >
+                            <Pill className="h-3.5 w-3.5 text-indigo-600" />
+                            <span className="hidden md:inline">Rx</span>
+                          </Button>
+                        </div>
 
                         <Button
                           size="sm"
                           onClick={() => openTriageModal(visit)}
-                          className="h-8 px-3 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white gap-1.5 shadow-2xs"
+                          className="h-8 px-3 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white gap-1.5 shadow-xs transition-all"
                         >
                           <Stethoscope className="h-3.5 w-3.5" />
                           <span>Take Vitals</span>
@@ -675,152 +679,209 @@ export default function NurseDashboard() {
           </div>
 
           {/* RIGHT 40% (Col span 5): Inpatient & Medication Radar */}
-          <div className="lg:col-span-5 space-y-4">
-            {/* Card 1: Medication Administration Rounds (Due Now) */}
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2 font-semibold text-sm text-slate-900">
-                  <Pill className="h-4 w-4 text-emerald-600" />
-                  <span>Medication Rounds (Due Now)</span>
-                </div>
-                <Badge variant={dueNowMeds.length > 0 ? 'destructive' : 'outline'} className="text-xs">
-                  {dueNowMeds.length} Due
+          <div className="lg:col-span-5 space-y-3">
+            {/* Segmented Tab Bar for Right Rail */}
+            <div className="flex items-center justify-between bg-slate-100/80 p-1 rounded-xl border border-slate-200 text-xs">
+              <button
+                type="button"
+                onClick={() => setRightRailTab('meds')}
+                className={cn(
+                  "flex-1 py-1.5 px-3 rounded-lg font-semibold flex items-center justify-center gap-1.5 transition-all",
+                  rightRailTab === 'meds'
+                    ? "bg-white text-slate-900 shadow-xs border border-slate-200/60"
+                    : "text-slate-600 hover:text-slate-900"
+                )}
+              >
+                <Pill className="h-3.5 w-3.5 text-emerald-600" />
+                <span>Meds Due Now</span>
+                <Badge
+                  variant={dueNowMeds.length > 0 ? 'destructive' : 'outline'}
+                  className="text-[10px] h-4 px-1 ml-1"
+                >
+                  {dueNowMeds.length}
                 </Badge>
-              </div>
+              </button>
 
-              {dueNowMeds.length === 0 ? (
-                <div className="py-6 text-center text-slate-400 text-xs space-y-1">
-                  <Clock className="h-5 w-5 text-slate-300 mx-auto" />
-                  <p className="font-medium text-slate-600">No medication doses due now</p>
-                  <p className="text-[11px] text-slate-400">Next scheduled round will appear here automatically.</p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {dueNowMeds.slice(0, 5).map((rx: any) => {
-                    const patient = rx.patientId;
-                    const firstItem = rx.items?.[0];
-                    return (
-                      <div
-                        key={rx._id || rx.id}
-                        className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-colors flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-xs text-slate-900 truncate">
-                            {patientName(patient)}
-                          </p>
-                          <p className="text-xs text-slate-600 font-medium truncate mt-0.5">
-                            {firstItem?.medicationName || 'Medication'} · {firstItem?.strengthPerDose || firstItem?.dosage || 'Dose'}
-                          </p>
-                          <div className="flex items-center gap-1.5 mt-1 text-[10px] text-slate-400">
-                            <span className="uppercase font-semibold">{firstItem?.route || 'oral'}</span>
-                            <span>·</span>
-                            <span className="text-red-600 font-medium">Due: {new Date(rx.nextDueAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                          </div>
-                        </div>
-
-                        <Button
-                          size="sm"
-                          onClick={() => openMarModal(rx)}
-                          className="h-7 px-2.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
-                        >
-                          Administer
-                        </Button>
-                      </div>
-                    );
-                  })}
-                  {dueNowMeds.length > 5 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => navigate('/nurse/mar')}
-                      className="w-full h-8 text-xs text-teal-700 hover:text-teal-800"
-                    >
-                      View all {dueNowMeds.length} due doses on MAR <ArrowRight className="h-3 w-3 ml-1" />
-                    </Button>
-                  )}
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => setRightRailTab('ward')}
+                className={cn(
+                  "flex-1 py-1.5 px-3 rounded-lg font-semibold flex items-center justify-center gap-1.5 transition-all",
+                  rightRailTab === 'ward'
+                    ? "bg-white text-slate-900 shadow-xs border border-slate-200/60"
+                    : "text-slate-600 hover:text-slate-900"
+                )}
+              >
+                <Activity className="h-3.5 w-3.5 text-blue-600" />
+                <span>Ward Status</span>
+                {abnormalInpatients.length > 0 ? (
+                  <Badge variant="destructive" className="text-[10px] h-4 px-1 ml-1 animate-pulse">
+                    {abnormalInpatients.length} alert
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="text-[10px] h-4 px-1 ml-1">
+                    {activeAdmissions.length}
+                  </Badge>
+                )}
+              </button>
             </div>
 
-            {/* Card 2: Ward Inpatients & Abnormal Vitals Feed */}
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2 font-semibold text-sm text-slate-900">
-                  <Activity className="h-4 w-4 text-blue-600" />
-                  <span>Ward Status & Vitals Alerts</span>
+            {/* TAB 1: Medication Administration Rounds (Due Now) */}
+            {rightRailTab === 'meds' && (
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                  <div className="flex items-center gap-2 font-semibold text-sm text-slate-900">
+                    <Pill className="h-4 w-4 text-emerald-600" />
+                    <span>Medication Administration Rounds</span>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => navigate('/nurse/mar')}
+                    className="h-6 text-xs text-teal-700 hover:text-teal-800 p-0"
+                  >
+                    Full MAR <ChevronRight className="h-3 w-3 ml-0.5" />
+                  </Button>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => navigate('/nurse/admissions')}
-                  className="h-6 text-xs text-teal-700 hover:text-teal-800 p-0"
-                >
-                  Ward Board <ChevronRight className="h-3 w-3 ml-0.5" />
-                </Button>
-              </div>
 
-              {/* Abnormal Alerts */}
-              {abnormalInpatients.length > 0 && (
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-semibold text-red-700 uppercase tracking-wider block">
-                    Critical Vitals Breach
-                  </span>
-                  {abnormalInpatients.map((alert, idx) => (
-                    <div
-                      key={idx}
-                      className="p-2.5 rounded-lg border border-red-200 bg-red-50/70 text-xs flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-semibold text-slate-900 truncate">
-                          {patientName(alert.admission.patientId)}
-                          <span className="text-slate-500 font-normal ml-1">
-                            ({alert.admission.wardType} · Bed {alert.admission.bedNumber || 'N/A'})
-                          </span>
-                        </p>
-                        <p className="text-red-700 font-semibold mt-0.5">
-                          {alert.vital}: {alert.value}
-                        </p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => navigate(`/nurse/admissions`)}
-                        className="h-6.5 text-[10px] px-2 border-red-300 text-red-800 bg-white hover:bg-red-50"
-                      >
-                        Inspect
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Ward Load Summary */}
-              <div className="pt-2 border-t border-slate-100">
-                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block mb-2">
-                  Active Ward Distribution ({activeAdmissions.length} Inpatients)
-                </span>
-                {(stats.byWard || []).length === 0 ? (
-                  <p className="text-xs text-slate-400 text-center py-2">No active ward admissions.</p>
+                {dueNowMeds.length === 0 ? (
+                  <div className="py-8 text-center text-slate-400 text-xs space-y-1.5">
+                    <Clock className="h-6 w-6 text-slate-300 mx-auto" />
+                    <p className="font-semibold text-slate-700">No medication doses due now</p>
+                    <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
+                      All inpatient medication rounds are up to date. Next scheduled doses will appear here automatically.
+                    </p>
+                  </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-2">
-                    {stats.byWard.map((ward: any) => (
-                      <div
-                        key={ward._id}
-                        className="p-2 rounded-lg border border-slate-100 bg-slate-50/80 flex items-center justify-between text-xs"
-                      >
-                        <span className="capitalize font-medium text-slate-700">{ward._id}</span>
-                        <Badge
-                          variant="outline"
-                          className={cn("text-[10px] h-4.5 px-1.5", ward._id === 'icu' && ward.count > 0 ? "border-red-300 bg-red-50 text-red-700 font-bold" : "bg-white text-slate-800")}
+                  <div className="space-y-2">
+                    {dueNowMeds.slice(0, 6).map((rx: any) => {
+                      const patient = rx.patientId;
+                      const firstItem = rx.items?.[0];
+                      return (
+                        <div
+                          key={rx._id || rx.id}
+                          className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-colors flex items-center justify-between gap-2"
                         >
-                          {ward.count} beds
-                        </Badge>
+                          <div className="min-w-0 flex-1">
+                            <p className="font-semibold text-xs text-slate-900 truncate">
+                              {patientName(patient)}
+                            </p>
+                            <p className="text-xs text-slate-600 font-medium truncate mt-0.5">
+                              {firstItem?.medicationName || 'Medication'} · {firstItem?.strengthPerDose || firstItem?.dosage || 'Dose'}
+                            </p>
+                            <div className="flex items-center gap-1.5 mt-1 text-[10px] text-slate-400">
+                              <span className="uppercase font-semibold">{firstItem?.route || 'oral'}</span>
+                              <span>·</span>
+                              <span className="text-red-600 font-medium">Due: {new Date(rx.nextDueAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                            </div>
+                          </div>
+
+                          <Button
+                            size="sm"
+                            onClick={() => openMarModal(rx)}
+                            className="h-7 px-2.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
+                          >
+                            Administer
+                          </Button>
+                        </div>
+                      );
+                    })}
+                    {dueNowMeds.length > 6 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => navigate('/nurse/mar')}
+                        className="w-full h-8 text-xs text-teal-700 hover:text-teal-800"
+                      >
+                        View all {dueNowMeds.length} due doses on MAR <ArrowRight className="h-3 w-3 ml-1" />
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 2: Ward Inpatients & Abnormal Vitals Feed */}
+            {rightRailTab === 'ward' && (
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                  <div className="flex items-center gap-2 font-semibold text-sm text-slate-900">
+                    <Activity className="h-4 w-4 text-blue-600" />
+                    <span>Ward Inpatients & Alerts</span>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => navigate('/nurse/admissions')}
+                    className="h-6 text-xs text-teal-700 hover:text-teal-800 p-0"
+                  >
+                    Ward Board <ChevronRight className="h-3 w-3 ml-0.5" />
+                  </Button>
+                </div>
+
+                {/* Abnormal Alerts */}
+                {abnormalInpatients.length > 0 && (
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-semibold text-red-700 uppercase tracking-wider block">
+                      Critical Vitals Breach ({abnormalInpatients.length})
+                    </span>
+                    {abnormalInpatients.map((alert, idx) => (
+                      <div
+                        key={idx}
+                        className="p-2.5 rounded-lg border border-red-200 bg-red-50/70 text-xs flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 truncate">
+                            {patientName(alert.admission.patientId)}
+                            <span className="text-slate-500 font-normal ml-1">
+                              ({alert.admission.wardType} · Bed {alert.admission.bedNumber || 'N/A'})
+                            </span>
+                          </p>
+                          <p className="text-red-700 font-semibold mt-0.5">
+                            {alert.vital}: {alert.value}
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => navigate(`/nurse/admissions`)}
+                          className="h-6.5 text-[10px] px-2 border-red-300 text-red-800 bg-white hover:bg-red-50"
+                        >
+                          Inspect
+                        </Button>
                       </div>
                     ))}
                   </div>
                 )}
+
+                {/* Ward Load Summary */}
+                <div className="pt-2 border-t border-slate-100">
+                  <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block mb-2">
+                    Active Ward Distribution ({activeAdmissions.length} Inpatients)
+                  </span>
+                  {(stats.byWard || []).length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-4">No active ward admissions.</p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      {stats.byWard.map((ward: any) => (
+                        <div
+                          key={ward._id}
+                          className="p-2 rounded-lg border border-slate-100 bg-slate-50/80 flex items-center justify-between text-xs"
+                        >
+                          <span className="capitalize font-medium text-slate-700">{ward._id}</span>
+                          <Badge
+                            variant="outline"
+                            className={cn("text-[10px] h-4.5 px-1.5", ward._id === 'icu' && ward.count > 0 ? "border-red-300 bg-red-50 text-red-700 font-bold" : "bg-white text-slate-800")}
+                          >
+                            {ward.count} beds
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       </div>

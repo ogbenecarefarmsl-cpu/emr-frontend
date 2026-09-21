@@ -73,6 +73,28 @@ export function TriageDialog({ visit, open, onOpenChange, onCompleted }: TriageD
   const availableDoctors = doctors.filter((d: any) => d.isActive !== false);
   const alerts = checkAbnormalVitals(vitals);
 
+  // Auto-compute BMI when height (cm) and weight (kg) are entered
+  const bmiInfo = useMemo(() => {
+    const w = parseFloat(vitals.weight);
+    const h = parseFloat(vitals.height);
+    if (!w || !h || h <= 0) return null;
+    const hM = h / 100;
+    const bmi = +(w / (hM * hM)).toFixed(1);
+    let category = 'Normal';
+    let color = 'text-emerald-700 bg-emerald-50 border-emerald-200';
+    if (bmi < 18.5) {
+      category = 'Underweight';
+      color = 'text-blue-700 bg-blue-50 border-blue-200';
+    } else if (bmi >= 25 && bmi < 30) {
+      category = 'Overweight';
+      color = 'text-amber-700 bg-amber-50 border-amber-200';
+    } else if (bmi >= 30) {
+      category = 'Obese';
+      color = 'text-red-700 bg-red-50 border-red-200';
+    }
+    return { bmi, category, color };
+  }, [vitals.weight, vitals.height]);
+
   const submitTriage = async () => {
     if (!visit) return;
     if (!doctorId) {
@@ -211,45 +233,78 @@ export function TriageDialog({ visit, open, onOpenChange, onCompleted }: TriageD
           )}
 
           <div>
-            <Label className="text-sm font-medium flex items-center gap-2">
-              <Heart className="w-4 h-4 text-red-500" />
-              Vital Signs
-            </Label>
-            <div className="grid grid-cols-2 gap-3 mt-2">
-              <div><Label className="text-xs text-muted-foreground">Temperature (C)</Label><Input value={vitals.temperature} onChange={(e) => setVitals({ ...vitals, temperature: e.target.value })} placeholder="36.5" className="h-8" /></div>
-              <div><Label className="text-xs text-muted-foreground">Blood Pressure</Label><Input value={vitals.bloodPressure} onChange={(e) => setVitals({ ...vitals, bloodPressure: e.target.value })} placeholder="120/80" className="h-8" /></div>
-              <div><Label className="text-xs text-muted-foreground">Heart Rate</Label><Input value={vitals.heartRate} onChange={(e) => setVitals({ ...vitals, heartRate: e.target.value })} placeholder="72" className="h-8" /></div>
-              <div><Label className="text-xs text-muted-foreground">Resp. Rate</Label><Input value={vitals.respiratoryRate} onChange={(e) => setVitals({ ...vitals, respiratoryRate: e.target.value })} placeholder="16" className="h-8" /></div>
-              <div><Label className="text-xs text-muted-foreground">Weight (kg)</Label><Input value={vitals.weight} onChange={(e) => setVitals({ ...vitals, weight: e.target.value })} placeholder="70" className="h-8" /></div>
-              <div><Label className="text-xs text-muted-foreground">Height (cm)</Label><Input value={vitals.height} onChange={(e) => setVitals({ ...vitals, height: e.target.value })} placeholder="170" className="h-8" /></div>
-              <div><Label className="text-xs text-muted-foreground">SpO2 (%)</Label><Input value={vitals.oxygenSaturation} onChange={(e) => setVitals({ ...vitals, oxygenSaturation: e.target.value })} placeholder="98" className="h-8" /></div>
+            <div className="flex items-center justify-between">
+              <Label className="text-sm font-medium flex items-center gap-2">
+                <Heart className="w-4 h-4 text-red-500" />
+                Vital Signs
+              </Label>
+              {bmiInfo && (
+                <span className={cn("text-xs font-semibold px-2 py-0.5 rounded border", bmiInfo.color)}>
+                  BMI: {bmiInfo.bmi} ({bmiInfo.category})
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-2">
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Temp (°C)</Label>
+                <Input value={vitals.temperature} onChange={(e) => setVitals({ ...vitals, temperature: e.target.value })} placeholder="36.5" className="h-8 text-xs" />
+              </div>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Blood Pressure</Label>
+                <Input value={vitals.bloodPressure} onChange={(e) => setVitals({ ...vitals, bloodPressure: e.target.value })} placeholder="120/80" className="h-8 text-xs" />
+              </div>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Heart Rate (bpm)</Label>
+                <Input value={vitals.heartRate} onChange={(e) => setVitals({ ...vitals, heartRate: e.target.value })} placeholder="72" className="h-8 text-xs" />
+              </div>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Resp. Rate (/min)</Label>
+                <Input value={vitals.respiratoryRate} onChange={(e) => setVitals({ ...vitals, respiratoryRate: e.target.value })} placeholder="16" className="h-8 text-xs" />
+              </div>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Weight (kg)</Label>
+                <Input value={vitals.weight} onChange={(e) => setVitals({ ...vitals, weight: e.target.value })} placeholder="70" className="h-8 text-xs" />
+              </div>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">Height (cm)</Label>
+                <Input value={vitals.height} onChange={(e) => setVitals({ ...vitals, height: e.target.value })} placeholder="170" className="h-8 text-xs" />
+              </div>
+              <div>
+                <Label className="text-[11px] text-muted-foreground">SpO2 (%)</Label>
+                <Input value={vitals.oxygenSaturation} onChange={(e) => setVitals({ ...vitals, oxygenSaturation: e.target.value })} placeholder="98" className="h-8 text-xs" />
+              </div>
             </div>
           </div>
 
           <div>
-            <Label className="text-sm font-medium flex items-center gap-2">
-              <Activity className="w-4 h-4 text-primary" />
-              ESI Level
-            </Label>
-            <div className="grid grid-cols-5 gap-2 mt-2">
-              {ESI_LEVELS.map((level) => (
-                <button
-                  key={level.value}
-                  type="button"
-                  onClick={() => setTriageEsiLevel(level.value)}
-                  className={cn(
-                    'px-2 py-2 rounded-lg border-2 text-xs font-medium transition-all text-center',
-                    triageEsiLevel === level.value ? `${level.color} text-white border-transparent` : 'border-border text-muted-foreground hover:border-primary/50',
-                  )}
-                  title={level.desc}
-                >
-                  {level.label}
-                </button>
-              ))}
+            <div className="flex items-center justify-between">
+              <Label className="text-sm font-medium flex items-center gap-2">
+                <Activity className="w-4 h-4 text-primary" />
+                Emergency Severity Index (ESI)
+              </Label>
+              <span className="text-xs font-semibold text-slate-600">
+                {ESI_LEVELS.find((level) => level.value === triageEsiLevel)?.desc}
+              </span>
             </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {ESI_LEVELS.find((level) => level.value === triageEsiLevel)?.desc}
-            </p>
+            <div className="grid grid-cols-5 gap-1.5 mt-2">
+              {ESI_LEVELS.map((level) => {
+                const isSelected = triageEsiLevel === level.value;
+                return (
+                  <button
+                    key={level.value}
+                    type="button"
+                    onClick={() => setTriageEsiLevel(level.value)}
+                    className={cn(
+                      'py-1.5 px-2 rounded-md border text-xs font-semibold transition-all text-center',
+                      isSelected ? `${level.color} text-white border-transparent shadow-xs` : 'border-slate-200 text-slate-600 hover:bg-slate-50',
+                    )}
+                    title={level.desc}
+                  >
+                    {level.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div>
@@ -271,15 +326,19 @@ export function TriageDialog({ visit, open, onOpenChange, onCompleted }: TriageD
                       return (
                         <SelectItem key={doctor._id} value={doctor._id}>
                           <div className="flex items-center justify-between w-full gap-3">
-                            <span>
+                            <span className="font-medium">
                               {doctor.fullName}
                               {doctor.specialty ? ` (${String(doctor.specialty).replace(/_/g, ' ')})` : ''}
                             </span>
                             <span className={cn(
-                              "text-[10px] font-medium px-1.5 py-0.5 rounded",
-                              waitingCount === 0 ? "text-emerald-700 bg-emerald-50" : "text-amber-700 bg-amber-50"
+                              "text-[10px] font-bold px-1.5 py-0.5 rounded border",
+                              waitingCount === 0 
+                                ? "text-emerald-700 bg-emerald-50 border-emerald-200" 
+                                : waitingCount <= 2 
+                                  ? "text-blue-700 bg-blue-50 border-blue-200"
+                                  : "text-amber-700 bg-amber-50 border-amber-200"
                             )}>
-                              {waitingCount === 0 ? 'Available' : `${waitingCount} waiting`}
+                              {waitingCount === 0 ? '🟢 Available (0 in queue)' : `🟡 ${waitingCount} waiting`}
                             </span>
                           </div>
                         </SelectItem>

@@ -85,7 +85,7 @@ export function VisitContextDrawer({
   };
 
   return (
-    <aside className="w-80 shrink-0 border-l border-slate-200 bg-slate-50/50 flex flex-col h-full overflow-hidden select-none">
+    <aside className="fixed inset-y-0 right-0 z-40 w-full max-w-sm sm:max-w-none sm:w-80 sm:static shrink-0 border-l border-slate-200 bg-slate-50 shadow-2xl sm:shadow-none flex flex-col h-full overflow-hidden select-none">
       {/* Drawer Header */}
       <div className="shrink-0 h-11 px-3 border-b border-slate-200 bg-white flex items-center justify-between">
         <span className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">

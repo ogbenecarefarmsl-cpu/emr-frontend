@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useAuth } from '@/context/AuthContext';
@@ -27,7 +27,7 @@ import { medicationService } from '@/services/medicationService';
 import { treatmentPlanService } from '@/services/treatmentPlanService';
 import type { CreateTreatmentPlanItemInput } from '@/types/treatment-plan';
 import { visitsAPI, ordersAPI } from '@/services/api';
-import { Loader2, Pill, Plus, Search, Send, Trash2, Beaker, Scissors, FileText, FlaskConical } from 'lucide-react';
+import { Loader2, Pill, Plus, Search, Send, Trash2, Beaker, Scissors, FileText, FlaskConical, Pencil, RotateCcw, Sparkles } from 'lucide-react';
 
 const CLOSED_VISIT_STATUSES = new Set(['completed', 'cancelled']);
 
@@ -133,6 +133,47 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
 
   const selectedVisit = activeVisits.find((v: any) => (v._id || v.id) === visitId);
   const selectedPatientId = preselectedPatientId || patientIdStr(selectedVisit);
+  const draftKey = `emr_tp_draft_${selectedPatientId || 'new'}`;
+  const [hasDraftLoaded, setHasDraftLoaded] = useState(false);
+  const [selectedLabCategory, setSelectedLabCategory] = useState('all');
+
+  // Load draft from localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(draftKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed.items) && parsed.items.length > 0) {
+          setItems(parsed.items);
+          if (parsed.notes) setNotes(parsed.notes);
+          setHasDraftLoaded(true);
+        }
+      }
+    } catch {
+      // Ignore parse errors
+    }
+  }, [draftKey]);
+
+  // Auto-save draft to localStorage
+  useEffect(() => {
+    if (items.length > 0 || notes.trim()) {
+      try {
+        localStorage.setItem(draftKey, JSON.stringify({ items, notes }));
+      } catch {
+        // Ignore quota errors
+      }
+    }
+  }, [items, notes, draftKey]);
+
+  const clearDraft = () => {
+    setItems([]);
+    setNotes('');
+    setHasDraftLoaded(false);
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {}
+    toast.info('Draft discarded');
+  };
 
   const selectMedicationForPlan = (med: MedicationLike, type: 'drug' | 'iv' = itemType) => {
     const regimen = buildSmartRegimen(med);
@@ -144,16 +185,29 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
     setItemType(type);
   };
 
-  // Filter lab tests by search
+  // Lab categories
+  const labCategories = useMemo(() => {
+    const cats = new Set<string>();
+    (lisCatalog || []).forEach((t: any) => {
+      const cat = t.category || t.department;
+      if (cat && typeof cat === 'string') cats.add(cat.trim());
+    });
+    return ['all', ...Array.from(cats)];
+  }, [lisCatalog]);
+
+  // Filter lab tests by category and search
   const filteredLabs = useMemo(() => {
-    if (!labSearch.trim()) return (lisCatalog || []).slice(0, 30);
+    let list = lisCatalog || [];
+    if (selectedLabCategory !== 'all') {
+      list = list.filter((t: any) => (t.category || t.department) === selectedLabCategory);
+    }
+    if (!labSearch.trim()) return list.slice(0, 30);
     const q = labSearch.toLowerCase();
-    return (lisCatalog || []).filter(
+    return list.filter(
       (t: any) => ((t.testCode || t.code || '') as string).toLowerCase().includes(q) || ((t.testName || t.name || '') as string).toLowerCase().includes(q)
     );
-  }, [lisCatalog, labSearch]);
+  }, [lisCatalog, labSearch, selectedLabCategory]);
 
-  // Helper: extract units per dose from strengthPerDose string (e.g., "2 tablets" â†’ 2)
   // Estimated total
   const estimatedTotal = useMemo(() => {
     return items.reduce((sum, item) => {
@@ -164,12 +218,11 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
       if (item.type === 'lab') {
         return sum + (item.testPrice || 0);
       }
-      // procedure, other â€” price is in amount
       return sum + (item.amount || 0);
     }, 0);
   }, [items, allMedications]);
 
-  // â”€â”€ Add handlers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Add handlers ─────────────────────────────────────────────────────────────
 
   const addDrugOrIv = () => {
     if (!selectedMed) return toast.error('Select a medication');
@@ -252,7 +305,56 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
     setItems((prev) => prev.filter((_, i) => i !== index));
   };
 
-  // â”€â”€ Create mutation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  const editItem = (index: number) => {
+    const item = items[index];
+    if (!item) return;
+
+    if (item.type === 'drug' || item.type === 'iv') {
+      const med = allMedications.find((m: any) => m._id === item.medicationId);
+      if (med) {
+        setSelectedMed(med);
+      } else {
+        setSelectedMed({
+          _id: item.medicationId,
+          name: item.medicationName,
+        });
+      }
+      setStrengthPerDose(item.strengthPerDose || '1 tablet');
+      setDosesPerDay(item.dosesPerDay || 1);
+      setDurationDays(item.durationDays || 1);
+      setRoute(item.route || (item.type === 'iv' ? 'intravenous' : 'oral'));
+      setItemType(item.type);
+      setActiveTab('drug');
+    } else if (item.type === 'lab') {
+      const test = (lisCatalog || []).find(
+        (t: any) => (t._id || t.testId) === item.testId || (t.testCode || t.code) === item.testCode
+      );
+      if (test) {
+        setSelectedLab(test);
+        setLabSearch(test.testCode || test.code || '');
+      }
+      setActiveTab('lab');
+    } else if (item.type === 'procedure') {
+      setProcedureForm({
+        name: item.testName || item.description || '',
+        amount: item.amount || item.testPrice || 0,
+        notes: item.notes || '',
+      });
+      setActiveTab('procedure');
+    } else if (item.type === 'other') {
+      setOtherForm({
+        description: item.description || '',
+        amount: item.amount || 0,
+        notes: item.notes || '',
+      });
+      setActiveTab('other');
+    }
+
+    setItems((prev) => prev.filter((_, i) => i !== index));
+    toast.info(`Editing item: ${item.medicationName || item.testName || item.description}`);
+  };
+
+  // ── Create mutation ──────────────────────────────────────────────────────────
 
   const createMutation = useMutation({
     mutationFn: (sendNow: boolean) =>
@@ -263,6 +365,10 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
         notes,
       }),
     onSuccess: async (plan, sendNow) => {
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {}
+
       if (sendNow) {
         try {
           await treatmentPlanService.sendToReception(plan._id);
@@ -273,20 +379,44 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
       } else {
         toast.success('Treatment plan saved as draft');
       }
+
       queryClient.invalidateQueries({ queryKey: ['treatment-plans'] });
       onPlanCreated?.({ items, notes });
       setItems([]);
       setNotes('');
+      setHasDraftLoaded(false);
     },
     onError: (err: any) => {
       toast.error(err?.response?.data?.message || 'Failed to create treatment plan');
     },
   });
 
-  // â”€â”€ Render â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Render ───────────────────────────────────────────────────────────────────
 
   const content = (
     <div className="space-y-4">
+      {/* Draft restored banner */}
+      {(hasDraftLoaded || (items.length > 0 && !createMutation.isPending)) && (
+        <div className="flex items-center justify-between rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800 dark:border-blue-900/40 dark:bg-blue-950/40 dark:text-blue-200">
+          <div className="flex items-center gap-1.5">
+            <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+            <span>
+              {hasDraftLoaded ? 'Restored saved treatment plan draft' : 'Draft auto-saved locally'} ({items.length} item{items.length === 1 ? '' : 's'})
+            </span>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={clearDraft}
+            className="h-6 px-2 text-[11px] text-blue-700 hover:bg-blue-100 hover:text-blue-900 dark:text-blue-300 dark:hover:bg-blue-900"
+          >
+            <RotateCcw className="mr-1 h-3 w-3" />
+            Discard draft
+          </Button>
+        </div>
+      )}
+
       {/* Visit selector */}
       {!preselectedVisitId && !preselectedPatientId && (
         <div>
@@ -298,7 +428,7 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
             <SelectContent>
               {activeVisits.map((v: any) => (
                 <SelectItem key={v._id} value={v._id}>
-                  {v.visitNumber} â€” {patientName(v)}
+                  {v.visitNumber} — {patientName(v)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -363,7 +493,26 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
         {/* Lab tab */}
         <TabsContent value="lab" className="space-y-3">
           <div>
-            <Label className="text-sm">Search Tests</Label>
+            <div className="flex items-center justify-between mb-1.5">
+              <Label className="text-sm">Search Tests</Label>
+              <span className="text-[11px] text-muted-foreground">{lisCatalog.length} tests in catalog</span>
+            </div>
+            {labCategories.length > 1 && (
+              <div className="mb-2 flex flex-wrap gap-1">
+                {labCategories.map((cat) => (
+                  <Button
+                    key={cat}
+                    type="button"
+                    size="sm"
+                    variant={selectedLabCategory === cat ? 'default' : 'outline'}
+                    className="h-6 px-2 text-[11px] capitalize"
+                    onClick={() => setSelectedLabCategory(cat)}
+                  >
+                    {cat}
+                  </Button>
+                ))}
+              </div>
+            )}
             <div className="relative mt-1">
               <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
@@ -520,11 +669,21 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
                         </Badge>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-semibold">Le {lineTotal.toLocaleString()}</span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="font-semibold mr-1">Le {lineTotal.toLocaleString()}</span>
                       <Button
                         variant="ghost"
                         size="sm"
+                        title="Edit item"
+                        className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                        onClick={() => editItem(idx)}
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        title="Remove item"
                         className="h-6 w-6 p-0 text-destructive"
                         onClick={() => removeItem(idx)}
                       >
