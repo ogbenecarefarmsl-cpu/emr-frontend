@@ -153,6 +153,62 @@ export default function AdminDashboard() {
     refetchInterval: 60 * 1000,
   });
 
+  const { data: failedIntegrationJobs = [], refetch: refetchFailedJobs } = useQuery({
+    queryKey: ['admin', 'integration-jobs', 'failed'],
+    queryFn: async () => {
+      try {
+        const res = await api.get('/admin/integration-jobs', { params: { status: 'failed', limit: 50 } });
+        return Array.isArray(res.data) ? res.data : [];
+      } catch {
+        return [];
+      }
+    },
+    refetchInterval: 45 * 1000,
+  });
+
+  const { data: cafMedications = [] } = useQuery({
+    queryKey: ['medications', 'admin-caf-catalog'],
+    queryFn: async () => {
+      try {
+        const res = await api.get('/medications');
+        return Array.isArray(res.data) ? res.data : [];
+      } catch {
+        return [];
+      }
+    },
+    staleTime: 60 * 1000,
+  });
+
+  const failedLisCount = failedIntegrationJobs.filter((j: any) => String(j.type || '').toLowerCase().includes('lis')).length;
+  const failedCafCount = failedIntegrationJobs.filter((j: any) => String(j.type || '').toLowerCase().includes('caf')).length;
+
+  const cafLowStockItems = cafMedications.filter((m: any) => {
+    const stock = Number(m.stockQuantity ?? m.quantityAvailable ?? m.stock ?? 0);
+    const threshold = typeof m.reorderLevel === 'number' && m.reorderLevel > 0 ? m.reorderLevel : 10;
+    return stock > 0 && stock <= threshold;
+  });
+  const cafOutOfStockCount = cafMedications.filter((m: any) => Number(m.stockQuantity ?? m.quantityAvailable ?? m.stock ?? 0) <= 0).length;
+
+  const retryIntegrationJobsMutation = useMutation({
+    mutationFn: async () => {
+      if (failedLisCount > 0) {
+        await api.post('/orders/retry-failed-lis-sync').catch(() => {});
+      }
+      for (const job of failedIntegrationJobs.slice(0, 15)) {
+        if (job._id) {
+          await api.post(`/admin/integration-jobs/${job._id}/retry`).catch(() => {});
+        }
+      }
+    },
+    onSuccess: () => {
+      toast.success('Queued retry for failed LIS / CAF integration jobs');
+      refetchFailedJobs();
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.message || 'Failed to retry integration jobs');
+    },
+  });
+
   const { data: weeklyRevenue = [] } = useQuery({
     queryKey: ['revenue', 'weekly', selectedBranchId],
     queryFn: async () => {
@@ -321,16 +377,16 @@ export default function AdminDashboard() {
               Live Patient Care Flow Pipeline
             </h3>
             <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-11 gap-2">
-              <PipelineStep label="Waiting Pay" value={s?.visitsWaitingPayment || 0} color="slate" onClick={() => navigate('/admin/patients')} />
+              <PipelineStep label="Waiting Pay" value={s?.visitsWaitingPayment || 0} color="slate" onClick={() => navigate('/admin/orders')} />
               <PipelineStep label="Awaiting Vitals" value={s?.visitsAwaitingTriage || 0} color="amber" onClick={() => navigate('/nurse')} />
               <PipelineStep label="In Queue" value={s?.visitsInQueue || 0} color="blue" onClick={() => navigate('/admin/patients')} />
               <PipelineStep label="In Consult" value={s?.visitsInConsultation || 0} color="indigo" onClick={() => navigate('/admin/patients')} />
-              <PipelineStep label="Awaiting Test" value={s?.visitsAwaitingLab || 0} color="amber" onClick={() => navigate('/admin/orders')} />
-              <PipelineStep label="Awaiting Result" value={s?.visitsAwaitingResults || 0} color="orange" onClick={() => navigate('/admin/orders')} />
-              <PipelineStep label="Result Ready" value={s?.visitsResultsReady || 0} color="emerald" onClick={() => navigate('/admin/results')} />
-              <PipelineStep label="Awaiting Pharm" value={s?.visitsAwaitingPharmacy || 0} color="purple" onClick={() => navigate('/admin/orders')} />
-              <PipelineStep label="Awaiting Disp" value={s?.visitsAwaitingDispensing || 0} color="fuchsia" onClick={() => navigate('/admin/orders')} />
-              <PipelineStep label="Doctor Review" value={(s?.visitsAwaitingDoctorReview || 0) + (s?.visitsAdmitted || 0)} color="cyan" onClick={() => navigate('/doctor')} />
+              <PipelineStep label="Lab Pay Due" value={s?.visitsAwaitingLab || 0} color="amber" onClick={() => navigate('/admin/orders')} />
+              <PipelineStep label="At Lab (LIS)" value={s?.visitsAwaitingResults || 0} color="orange" onClick={() => navigate('/admin/orders')} />
+              <PipelineStep label="LIS Ready" value={s?.visitsResultsReady || 0} color="emerald" onClick={() => navigate('/admin/results')} />
+              <PipelineStep label="Pharm Pay" value={s?.visitsAwaitingPharmacy || 0} color="purple" onClick={() => navigate('/admin/orders')} />
+              <PipelineStep label="Dispensing" value={s?.visitsAwaitingDispensing || 0} color="fuchsia" onClick={() => navigate('/pharmacy')} />
+              <PipelineStep label="Doc Review" value={(s?.visitsAwaitingDoctorReview || 0) + (s?.visitsAdmitted || 0)} color="cyan" onClick={() => handleEnterDoctorMode()} />
               <PipelineStep label="Completed" value={s?.visitsCompleted || 0} color="emerald" onClick={() => navigate('/admin/patients')} />
             </div>
           </div>
@@ -346,18 +402,25 @@ export default function AdminDashboard() {
               </div>
               <div className="divide-y">
                 <AlertRow
-                  label="Low-stock medications"
-                  count={inv?.lowStockCount || 0}
-                  severity={inv?.lowStockCount ? 'warning' : 'ok'}
-                  cta="View inventory"
-                  onClick={() => navigate('/inventory')}
+                  label={`LIS & CAF integration failures (${failedLisCount} LIS · ${failedCafCount} CAF)`}
+                  count={failedIntegrationJobs.length}
+                  severity={failedIntegrationJobs.length > 0 ? 'critical' : 'ok'}
+                  cta={failedIntegrationJobs.length > 0 ? 'Retry jobs' : 'Branches & APIs'}
+                  onClick={() => (failedIntegrationJobs.length > 0 ? retryIntegrationJobsMutation.mutate() : navigate('/admin/branches'))}
                 />
                 <AlertRow
-                  label="Expired medications in stock"
-                  count={inv?.expiredCount || 0}
-                  severity={inv?.expiredCount ? 'critical' : 'ok'}
-                  cta="Remove expired"
-                  onClick={() => navigate('/inventory')}
+                  label="CAF pharmacy low-stock items (≤ 10 units)"
+                  count={cafLowStockItems.length}
+                  severity={cafLowStockItems.length > 0 ? 'warning' : 'ok'}
+                  cta="CAF catalog"
+                  onClick={() => navigate('/pharmacy/inventory')}
+                />
+                <AlertRow
+                  label="CAF pharmacy out-of-stock SKUs (0 units)"
+                  count={cafOutOfStockCount}
+                  severity={cafOutOfStockCount > 0 ? 'critical' : 'ok'}
+                  cta="CAF catalog"
+                  onClick={() => navigate('/pharmacy/inventory')}
                 />
                 <AlertRow
                   label="Cancelled visits today"
@@ -447,40 +510,40 @@ export default function AdminDashboard() {
                 </div>
                 <span className="text-xs font-semibold text-primary group-hover:text-white transition-colors">Doctor Mode</span>
               </button>
-              <RoleLink icon={FlaskConical} label="Laboratory" to="/lab" navigate={navigate} />
-              <RoleLink icon={Pill} label="Pharmacy" to="/pharmacy" navigate={navigate} />
-              <RoleLink icon={Package} label="Inventory" to="/inventory" navigate={navigate} />
+              <RoleLink icon={FlaskConical} label="LIS Orders" to="/admin/orders" navigate={navigate} />
+              <RoleLink icon={Pill} label="CAF Pharmacy" to="/pharmacy" navigate={navigate} />
+              <RoleLink icon={Package} label="CAF Stock" to="/pharmacy/inventory" navigate={navigate} />
               <RoleLink icon={BarChart3} label="Revenue" to="/admin/reports" navigate={navigate} />
               <RoleLink icon={DollarSign} label="Cash Desk" to="/admin/reconciliation" navigate={navigate} />
             </div>
           </div>
 
-          {/* Low Stock Preview Table */}
-          {inv?.lowStockItems && inv.lowStockItems.length > 0 && (
+          {/* CAF Low Stock Preview Table */}
+          {cafLowStockItems.length > 0 && (
             <div className="bg-card border rounded-xl shadow-xs overflow-hidden">
               <div className="px-5 py-3.5 border-b flex items-center justify-between">
                 <h3 className="font-semibold text-sm flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 text-amber-500" />
-                  Urgent Low-Stock Medications
+                  CAF Tenant Low-Stock Medications
                 </h3>
-                <Button variant="ghost" size="sm" className="text-xs gap-1" onClick={() => navigate('/inventory')}>
-                  Open Inventory <ArrowRight className="w-3.5 h-3.5" />
+                <Button variant="ghost" size="sm" className="text-xs gap-1" onClick={() => navigate('/pharmacy/inventory')}>
+                  Open CAF Catalog <ArrowRight className="w-3.5 h-3.5" />
                 </Button>
               </div>
               <div className="divide-y">
-                {inv.lowStockItems.slice(0, 5).map((m: any) => (
+                {cafLowStockItems.slice(0, 5).map((m: any) => (
                   <div key={m._id || m.name} className="px-5 py-3 flex items-center justify-between text-xs">
                     <div>
                       <p className="font-semibold text-sm text-foreground">{m.name}</p>
                       <p className="text-muted-foreground mt-0.5">
-                        Code: {m.medicationCode} • Reorder threshold: {m.reorderLevel}
+                        SKU: {m.medicationCode || 'CAF'} • Restock in CAF tenant
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="font-bold text-red-600 text-sm">
-                        {m.stockQuantity} {m.unit || 'units'}
+                      <p className="font-bold text-amber-700 text-sm">
+                        {Number(m.stockQuantity ?? m.quantityAvailable ?? 0)} {m.unit || 'units'}
                       </p>
-                      <Badge variant="destructive" className="text-[10px] mt-0.5">REORDER NOW</Badge>
+                      <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] mt-0.5">LOW IN CAF</Badge>
                     </div>
                   </div>
                 ))}

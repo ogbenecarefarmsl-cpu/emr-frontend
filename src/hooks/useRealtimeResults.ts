@@ -1,9 +1,11 @@
-import { useEffect, createElement } from 'react';
+import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWebSocket } from '../context/WebSocketContext';
-import { toast } from 'sonner';
-import { AlertTriangle } from 'lucide-react';
 
+/**
+ * Page-scoped lab/RDT result cache listener.
+ * Uses named handler references so unmounting never removes global WebSocketContext listeners.
+ */
 export function useRealtimeResults() {
   const { socket, isConnected } = useWebSocket();
   const queryClient = useQueryClient();
@@ -11,32 +13,24 @@ export function useRealtimeResults() {
   useEffect(() => {
     if (!socket || !isConnected) return;
 
-    // Result created
-    socket.on('result:created', (result) => {
-      queryClient.invalidateQueries({ queryKey: ['results'] });
-      queryClient.invalidateQueries({ queryKey: ['orders'] });
-    });
+    const handleResultSync = () => {
+      queryClient.invalidateQueries({ queryKey: ['results'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['patient-chart'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
+    };
 
-    // Critical result alert
-    socket.on('result:critical', (result) => {
-      queryClient.invalidateQueries({ queryKey: ['results'] });
-      
-      toast.error(`Critical Result: ${result.testName}`, {
-        description: `Value: ${result.value} ${result.unit} (${result.flag})`,
-        icon: createElement(AlertTriangle, { className: 'w-5 h-5' }),
-        duration: 10000, // Show for 10 seconds
-      });
-    });
-
-    // Result verified
-    socket.on('result:verified', (result) => {
-      queryClient.invalidateQueries({ queryKey: ['results'] });
-    });
+    socket.on('result:created', handleResultSync);
+    socket.on('result:critical', handleResultSync);
+    socket.on('result:verified', handleResultSync);
+    socket.on('visit:results_ready', handleResultSync);
+    socket.on('visit:rapid_test_result_added', handleResultSync);
 
     return () => {
-      socket.off('result:created');
-      socket.off('result:critical');
-      socket.off('result:verified');
+      socket.off('result:created', handleResultSync);
+      socket.off('result:critical', handleResultSync);
+      socket.off('result:verified', handleResultSync);
+      socket.off('visit:results_ready', handleResultSync);
+      socket.off('visit:rapid_test_result_added', handleResultSync);
     };
   }, [socket, isConnected, queryClient]);
 }

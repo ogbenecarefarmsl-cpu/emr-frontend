@@ -1,8 +1,12 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWebSocket } from '../context/WebSocketContext';
-import { toast } from 'sonner';
 
+/**
+ * Page-scoped order cache listener.
+ * Uses named handler references so unmounting a page never strips WebSocketContext's global listeners,
+ * and avoids duplicate toasts since WebSocketContext handles role-targeted notifications.
+ */
 export function useRealtimeOrders() {
   const { socket, isConnected } = useWebSocket();
   const queryClient = useQueryClient();
@@ -10,34 +14,32 @@ export function useRealtimeOrders() {
   useEffect(() => {
     if (!socket || !isConnected) return;
 
-    // Order created
-    socket.on('order:created', (order) => {
-      queryClient.invalidateQueries({ queryKey: ['orders'] });
-      toast.info(`New order: ${order.orderNumber}`, {
-        description: `Patient: ${order.patientId?.firstName} ${order.patientId?.lastName}`,
-      });
-    });
+    const handleOrderCreated = () => {
+      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
+    };
 
-    // Order updated
-    socket.on('order:updated', (order) => {
-      queryClient.invalidateQueries({ queryKey: ['orders'] });
-      queryClient.invalidateQueries({ queryKey: ['orders', order._id] });
-    });
+    const handleOrderUpdated = (order: any) => {
+      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
+      if (order?._id) {
+        queryClient.invalidateQueries({ queryKey: ['orders', order._id] });
+      }
+    };
 
-    // Order status changed
-    socket.on('order:status_changed', ({ orderId, status, orderNumber }) => {
-      queryClient.invalidateQueries({ queryKey: ['orders'] });
-      queryClient.invalidateQueries({ queryKey: ['orders', orderId] });
-      
-      toast.info(`Order ${orderNumber}`, {
-        description: `Status updated to: ${status}`,
-      });
-    });
+    const handleOrderStatusChanged = ({ orderId }: { orderId?: string }) => {
+      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
+      if (orderId) {
+        queryClient.invalidateQueries({ queryKey: ['orders', orderId] });
+      }
+    };
+
+    socket.on('order:created', handleOrderCreated);
+    socket.on('order:updated', handleOrderUpdated);
+    socket.on('order:status_changed', handleOrderStatusChanged);
 
     return () => {
-      socket.off('order:created');
-      socket.off('order:updated');
-      socket.off('order:status_changed');
+      socket.off('order:created', handleOrderCreated);
+      socket.off('order:updated', handleOrderUpdated);
+      socket.off('order:status_changed', handleOrderStatusChanged);
     };
   }, [socket, isConnected, queryClient]);
 }

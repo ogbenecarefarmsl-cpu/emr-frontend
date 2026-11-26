@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Search, Eye, Loader2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { RoleLayout } from '@/components/layout/RoleLayout';
@@ -21,9 +21,18 @@ const roleTitle: Partial<Record<UserRole, string>> = {
 
 export default function PatientSearch() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { profile, primaryRole } = useAuth();
   const role = (primaryRole || 'doctor') as UserRole;
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get('q') || '');
+
+  useEffect(() => {
+    const paramQ = searchParams.get('q');
+    if (paramQ !== null && paramQ !== searchTerm) {
+      setSearchTerm(paramQ);
+    }
+  }, [searchParams]);
+
   const { data: patients = [], isLoading } = useSearchPatients(searchTerm);
 
   return (

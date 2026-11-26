@@ -1,8 +1,10 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWebSocket } from '../context/WebSocketContext';
-import { toast } from 'sonner';
 
+/**
+ * Page-scoped patient cache listener using named handler cleanup.
+ */
 export function useRealtimePatients() {
   const { socket, isConnected } = useWebSocket();
   const queryClient = useQueryClient();
@@ -10,13 +12,14 @@ export function useRealtimePatients() {
   useEffect(() => {
     if (!socket || !isConnected) return;
 
-    socket.on('patient:created', (patient) => {
-      queryClient.invalidateQueries({ queryKey: ['patients'] });
-      toast.info(`New patient registered: ${patient.firstName} ${patient.lastName}`);
-    });
+    const handlePatientCreated = () => {
+      queryClient.invalidateQueries({ queryKey: ['patients'], exact: false });
+    };
+
+    socket.on('patient:created', handlePatientCreated);
 
     return () => {
-      socket.off('patient:created');
+      socket.off('patient:created', handlePatientCreated);
     };
   }, [socket, isConnected, queryClient]);
 }

@@ -35,8 +35,6 @@ import {
   AlertDialogTitle
 } from '@/components/ui/alert-dialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { Skeleton } from '@/components/ui/skeleton';
 
 // Dashboard & Extracted Components
@@ -44,13 +42,13 @@ import { TreatmentPlanBuilder } from '@/pages/shared/TreatmentPlanBuilder';
 import { PatientTimeline } from '@/components/doctor/PatientTimeline';
 import { DoctorTopBar } from '@/components/doctor/DoctorTopBar';
 import { ClinicalRibbon } from '@/components/doctor/ClinicalRibbon';
-import { QuickActionBar } from '@/components/doctor/QuickActionBar';
 import { VisitContextDrawer } from '@/components/doctor/VisitContextDrawer';
 import { DoctorQueueHub } from '@/components/doctor/DoctorQueueHub';
+import { ClinicalNoteEditor } from '@/components/doctor/ClinicalNoteEditor';
 
 // Extracted Modals
 import { DoctorLabOrderModal, TestItem } from '@/components/doctor/modals/DoctorLabOrderModal';
-import { DoctorRdtOrderModal } from '@/components/doctor/modals/DoctorRdtOrderModal';
+import { DoctorRdtOrderModal, DOCTOR_RDT_CATALOG, type SelectedRdtsState } from '@/components/doctor/modals/DoctorRdtOrderModal';
 import { DoctorPrescriptionModal, PrescriptionModalItem } from '@/components/doctor/modals/DoctorPrescriptionModal';
 import { DoctorReferralModal } from '@/components/doctor/modals/DoctorReferralModal';
 import { DoctorAdmissionModal } from '@/components/doctor/modals/DoctorAdmissionModal';
@@ -68,20 +66,12 @@ import {
 // Icons
 import {
   Loader2, CheckCircle, AlertTriangle, RefreshCw,
-  FileText, FlaskConical, Pill, Scissors, ClipboardList, Save
+  Save
 } from 'lucide-react';
 import { type CreateTreatmentPlanItemInput } from '@/types/treatment-plan';
 import { treatmentPlanService } from '@/services/treatmentPlanService';
 
 const TYPE_LABELS: Record<string, string> = { drug: 'Drug', iv: 'IV', lab: 'Test', procedure: 'Procedure', other: 'Other' };
-
-const PLAN_STATUS_COLORS: Record<string, string> = {
-  draft: 'bg-slate-100 text-slate-700 border-slate-200',
-  sent_to_reception: 'bg-blue-50 text-blue-700 border-blue-200',
-  paid: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  completed: 'bg-green-50 text-green-700 border-green-200',
-  cancelled: 'bg-red-50 text-red-700 border-red-200',
-};
 
 function generatePlanSummary(items: CreateTreatmentPlanItemInput[], notes?: string): string {
   const lines: string[] = [];
@@ -275,12 +265,14 @@ export default function DoctorDashboard() {
 
   // Modal states
   const [labOrderModalOpen, setLabOrderModalOpen] = useState(false);
-  const { data: branch } = useMyBranch(labOrderModalOpen);
+  const [rdtModalOpen, setRdtModalOpen] = useState(false);
+  const { data: branch } = useMyBranch(labOrderModalOpen || rdtModalOpen);
   const [selectedTests, setSelectedTests] = useState<TestItem[]>([]);
   const [editingOrder, setEditingOrder] = useState<any>(null);
 
-  const [rdtModalOpen, setRdtModalOpen] = useState(false);
-  const [selectedRdts, setSelectedRdts] = useState<{ malaria: boolean; typhoid: boolean }>({ malaria: false, typhoid: false });
+  const [selectedRdts, setSelectedRdts] = useState<SelectedRdtsState>({});
+  const [lisActionPendingId, setLisActionPendingId] = useState<string | null>(null);
+  const [isPullingAllLis, setIsPullingAllLis] = useState(false);
 
   const [prescriptionModalOpen, setPrescriptionModalOpen] = useState(false);
   const [prescriptionItems, setPrescriptionItems] = useState<PrescriptionModalItem[]>([]);
@@ -336,6 +328,11 @@ export default function DoctorDashboard() {
   const { data: patientVisits = [] } = usePatientVisits(patientId);
   const patientOrders = useMemo(() => Array.isArray(patientChart?.orders) ? patientChart.orders : [], [patientChart]);
   const patientPrescriptions = useMemo(() => Array.isArray(patientChart?.prescriptions) ? patientChart.prescriptions : [], [patientChart]);
+  const previousVisit = useMemo(() => {
+    return (Array.isArray(patientVisits) ? patientVisits : [])
+      .filter((visit: any) => (visit._id || visit.id) !== currentVisitId)
+      .sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())[0];
+  }, [patientVisits, currentVisitId]);
 
   // Current visit treatment plans
   const { data: currentVisitPlans = [] } = useQuery({
@@ -352,6 +349,13 @@ export default function DoctorDashboard() {
     });
   }, [patientOrders, currentVisitId]);
 
+  const currentVisitPrescriptions = useMemo(() => {
+    return (Array.isArray(patientPrescriptions) ? patientPrescriptions : []).filter((prescription: any) => {
+      const prescriptionVisitId = typeof prescription.visitId === 'object' ? prescription.visitId?._id : prescription.visitId;
+      return prescriptionVisitId === currentVisitId;
+    });
+  }, [patientPrescriptions, currentVisitId]);
+
   const currentVisitLabOrder = currentVisitOrders.find((order: any) => (order.orderType || order.order_type) === 'lab');
   const labOrderId = selectedVisit?.orders?.find((o: any) => o.orderType === 'lab')?._id ||
     currentVisitLabOrder?._id ||
@@ -363,25 +367,35 @@ export default function DoctorDashboard() {
 
   const rdtResults: LabResult[] = useMemo(() => {
     const rapidTests = (selectedVisit as any)?.rapidTestResults || [];
-    return rapidTests.map((rt: any, idx: number) => ({
-      _id: `rdt-${rt.testType}-${idx}`,
-      testCode: rt.testType === 'malaria' ? 'RAPID_MALARIA' : 'RAPID_TYPHOID',
-      testName: rt.testType === 'malaria' ? 'Rapid Malaria Test' : 'Rapid Typhoid Test',
-      value: rt.result === 'positive'
-        ? `Positive${rt.parasiteCount ? ` (${rt.parasiteCount}/µL)` : ''}`
-        : 'Negative',
-      unit: rt.testType === 'malaria' && rt.result === 'positive' ? '/µL' : undefined,
-      referenceRange: rt.antigen || undefined,
-      flag: rt.result === 'positive' ? 'high' as const : 'normal' as const,
-      status: 'completed',
-      resulted_at: rt.performedAt || new Date().toISOString(),
-      createdAt: rt.performedAt || new Date().toISOString(),
-    }));
+    return rapidTests.map((rt: any, idx: number) => {
+      const catalogEntry = DOCTOR_RDT_CATALOG.find((item) => item.key === rt.testType);
+      const label = catalogEntry?.label || `Bedside ${String(rt.testType || 'Rapid Test').replace(/_/g, ' ')}`;
+      return {
+        _id: `rdt-${rt.testType}-${idx}`,
+        testCode: catalogEntry?.testCode || `RAPID_${String(rt.testType || 'TEST').toUpperCase()}`,
+        testName: label,
+        value: rt.result === 'positive'
+          ? `Positive${rt.parasiteCount ? ` (${rt.parasiteCount}/µL)` : ''}${rt.notes ? ` · ${rt.notes}` : ''}`
+          : `Negative${rt.notes ? ` · ${rt.notes}` : ''}`,
+        unit: rt.testType === 'malaria' && rt.result === 'positive' && rt.parasiteCount ? '/µL' : undefined,
+        referenceRange: rt.antigen || 'Point-of-care strip',
+        flag: rt.result === 'positive' ? 'high' as const : 'normal' as const,
+        status: 'completed',
+        resulted_at: rt.performedAt || new Date().toISOString(),
+        createdAt: rt.performedAt || new Date().toISOString(),
+      };
+    });
   }, [(selectedVisit as any)?.rapidTestResults]);
 
   const displayedLabResults = selectedVisit ? [...rdtResults, ...labResults] : chartReviewLabResults;
   const abnormalLabResults = displayedLabResults.filter((result: LabResult) => result.flag && result.flag !== 'normal');
-  const criticalLabResults = displayedLabResults.filter((result: LabResult) => result.flag === 'critical_high' || result.flag === 'critical_low');
+  const latestLabResult = useMemo(() => {
+    return [...displayedLabResults].sort((a, b) => {
+      const aTime = new Date(a.resulted_at || a.createdAt || 0).getTime();
+      const bTime = new Date(b.resulted_at || b.createdAt || 0).getTime();
+      return bTime - aTime;
+    })[0];
+  }, [displayedLabResults]);
 
   // Sorted lab results
   const sortedLabResults = useMemo(() => {
@@ -540,7 +554,6 @@ export default function DoctorDashboard() {
   ].includes(selectedVisit.status);
   const isReadOnly = !canContinueClinicalWork || selectedVisit?.soapNoteSigned === true;
   const canWriteConsultation = canContinueClinicalWork && selectedVisit?.soapNoteSigned !== true && selectedVisit?.consultationPaid === true;
-  const consultationPaymentBlocksWriting = canContinueClinicalWork && selectedVisit?.consultationPaid === false;
   const isChartReviewMode = !selectedVisit && !!searchedPatient;
   const canCloseEncounter = !!selectedVisit && !['awaiting_lab', 'awaiting_results', 'awaiting_pharmacy', 'awaiting_dispensing'].includes(selectedVisit.status);
 
@@ -829,9 +842,14 @@ export default function DoctorDashboard() {
     mutationFn: async () => {
       const pId = contextPatient?._id;
       if (!pId) return;
-      const rdtTests: { testCode: string; testName: string; price: number }[] = [];
-      if (selectedRdts.malaria) rdtTests.push({ testCode: 'RAPID_MALARIA', testName: 'Rapid Malaria Test', price: branch?.servicePrices?.rapid_malaria ?? 50 });
-      if (selectedRdts.typhoid) rdtTests.push({ testCode: 'RAPID_TYPHOID', testName: 'Rapid Typhoid Test', price: branch?.servicePrices?.rapid_typhoid ?? 50 });
+      const servicePrices = branch?.servicePrices || {};
+      const rdtTests = DOCTOR_RDT_CATALOG
+        .filter((item) => selectedRdts[item.key])
+        .map((item) => ({
+          testCode: item.testCode,
+          testName: item.label,
+          price: Number(servicePrices[item.priceField] ?? item.defaultPrice),
+        }));
       if (rdtTests.length === 0) return;
 
       const orderData: any = {
@@ -846,17 +864,84 @@ export default function DoctorDashboard() {
       return await ordersAPI.create(orderData);
     },
     onSuccess: () => {
-      toast.success('Rapid test order created. Patient should pay at reception.');
+      toast.success('Bedside rapid test ordered. Patient pays at reception, then nurse records result.');
       setRdtModalOpen(false);
-      setSelectedRdts({ malaria: false, typhoid: false });
+      setSelectedRdts({});
       queryClient.invalidateQueries({ queryKey: ['visits'] });
       queryClient.invalidateQueries({ queryKey: ['orders'] });
+      queryClient.invalidateQueries({ queryKey: ['patient-chart'] });
     },
     onError: (err: any) => {
       const msg = err?.response?.data?.message || err?.message || 'Failed to create RDT order';
       toast.error(Array.isArray(msg) ? msg.join(', ') : msg);
     },
   });
+
+  const handleFetchOrderLisResults = async (orderId: string) => {
+    setLisActionPendingId(orderId);
+    try {
+      const res = await ordersAPI.fetchLisResults(orderId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['results'] }),
+        queryClient.invalidateQueries({ queryKey: ['patient-chart'] }),
+        queryClient.invalidateQueries({ queryKey: ['visits'] }),
+      ]);
+      const imported = Number(res?.imported ?? 0);
+      toast.success(imported > 0 ? `Pulled ${imported} verified result(s) from LIS` : 'Checked LIS — no new verified results yet');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Could not pull results from LIS');
+    } finally {
+      setLisActionPendingId(null);
+    }
+  };
+
+  const handleRetryOrderLisSync = async (orderId: string) => {
+    setLisActionPendingId(orderId);
+    try {
+      await ordersAPI.syncToLis(orderId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['patient-chart'] }),
+        queryClient.invalidateQueries({ queryKey: ['orders'] }),
+      ]);
+      toast.success('Order synced to external LIS');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'LIS sync retry failed');
+    } finally {
+      setLisActionPendingId(null);
+    }
+  };
+
+  const handlePullAllVisitLisResults = async () => {
+    setIsPullingAllLis(true);
+    try {
+      const syncedLabOrders = currentVisitOrders.filter(
+        (o: any) => (o.orderType || o.order_type || 'lab') === 'lab' && o.lisSyncStatus === 'synced',
+      );
+      let importedTotal = 0;
+      for (const order of syncedLabOrders) {
+        const oid = order._id || order.id;
+        if (!oid) continue;
+        try {
+          const res = await ordersAPI.fetchLisResults(oid);
+          importedTotal += Number(res?.imported || 0);
+        } catch {
+          // continue refreshing other orders
+        }
+      }
+      if (selectedVisit && labOrderId) {
+        await queryClient.invalidateQueries({ queryKey: ['results', labOrderId] });
+      }
+      await queryClient.invalidateQueries({ queryKey: ['patient-chart'] });
+      await queryClient.invalidateQueries({ queryKey: ['visits'] });
+      if (syncedLabOrders.length > 0) {
+        toast.success(importedTotal > 0 ? `Pulled ${importedTotal} result(s) from LIS` : 'Synced with LIS — results up to date');
+      } else {
+        toast.success('Refreshed encounter test results');
+      }
+    } finally {
+      setIsPullingAllLis(false);
+    }
+  };
 
   // Prescription mutations
   const createPrescription = useMutation({
@@ -1039,45 +1124,6 @@ export default function DoctorDashboard() {
     setPrescriptionItems(updated);
   };
 
-  const startEditOrder = (order: any) => {
-    const orderTests = (order.order_tests || order.tests || []).map((t: any) => ({
-      _id: t.testId || t.test_id || t._id,
-      code: t.testCode || t.test_code,
-      name: t.testName || t.test_name,
-      price: t.price || 0,
-      isPanel: !!t.panelCode,
-    }));
-    setSelectedTests(orderTests);
-    setEditingOrder(order);
-    setLabOrderModalOpen(true);
-  };
-
-  const startEditPrescription = (rx: any) => {
-    const items = (rx.items || []).map((item: any) => ({
-      medicationId: item.medicationId?._id || item.medicationId,
-      medicationName: item.medicationName,
-      dosage: item.dosage,
-      frequency: item.frequency,
-      duration: item.duration,
-      quantity: item.quantity,
-      computedQuantity: item.quantity,
-      quantityTouched: false,
-      route: item.route || 'oral',
-      unitPrice: item.unitPrice ?? 0,
-      instructions: item.instructions || '',
-      pharmacistNote: item.pharmacistNote || '',
-      strengthPerDose: item.strengthPerDose,
-      dosesPerDay: item.dosesPerDay,
-      durationDays: item.durationDays,
-      isControlled: item.isControlled,
-      requiresPrescription: item.requiresPrescription,
-      baseUnit: item.baseUnit,
-    }));
-    setPrescriptionItems(items);
-    setEditingPrescription(rx);
-    setPrescriptionModalOpen(true);
-  };
-
   const handleLogout = async () => {
     await signOut();
     navigate('/login');
@@ -1191,12 +1237,11 @@ export default function DoctorDashboard() {
             <ClinicalRibbon
               patient={contextPatient}
               visit={selectedVisit}
+              previousVisit={previousVisit}
+              latestResult={latestLabResult}
               isReadOnly={isReadOnly}
               isChartReview={isChartReviewMode}
               isDirty={isDirty}
-              canWriteConsultation={canWriteConsultation}
-              canCloseEncounter={canCloseEncounter}
-              closureBlockers={closureBlockers}
               vitals={{
                 bloodPressure: vitalsForm.bloodPressure || selectedVisit?.bloodPressure,
                 heartRate: vitalsForm.heartRate || selectedVisit?.heartRate,
@@ -1206,42 +1251,11 @@ export default function DoctorDashboard() {
               onBackToQueue={() =>
                 guardNavigation(() => { setSelectedVisit(null); setSearchedPatient(null); }, 'dashboard')
               }
-              onSaveDraft={handleSaveVitalsAndSOAP}
-              onCompleteVisit={() => setConfirmCompleteOpen(true)}
-              savePending={updateVisit.isPending}
-              completePending={completeVisit.isPending}
+              onOpenHistory={() => setActiveTab('timeline')}
+              onOpenResults={() => setActiveTab('lab-results')}
             />
 
-            {/* 2. Persistent 1-Click Action Bar */}
-            <QuickActionBar
-              onOpenPrescribe={() => {
-                setEditingPrescription(null);
-                setPrescriptionItems([]);
-                setPrescriptionModalOpen(true);
-              }}
-              onOpenRdt={() => {
-                setSelectedRdts({ malaria: false, typhoid: false });
-                setRdtModalOpen(true);
-              }}
-              onOpenLab={() => {
-                setEditingOrder(null);
-                setSelectedTests([]);
-                setLabOrderModalOpen(true);
-              }}
-              onOpenTreatmentPlan={() => setTreatmentPlanOpen(true)}
-              onOpenAdmit={() => setAdmitOpen(true)}
-              onOpenRefer={() => setReferralOpen(true)}
-              isReadOnly={isReadOnly}
-              canWriteConsultation={canWriteConsultation}
-              consultationPaymentBlocked={consultationPaymentBlocksWriting}
-              hasAbnormalResults={abnormalLabResults.length > 0}
-              abnormalResultsCount={abnormalLabResults.length}
-              activeOrdersCount={currentVisitOrders.length}
-              treatmentPlansCount={currentVisitPlans.length}
-              onOpenResultsTab={() => setActiveTab('lab-results')}
-            />
-
-            {/* 3. 70/30 Split Working Area */}
+            {/* Patient-story workspace: narrative note + clinical companion */}
             <div className="flex-1 min-h-0 flex overflow-hidden">
               {/* Left Pane: Charting Canvas (SOAP, Results, Timeline) */}
               <main className="flex-1 min-h-0 flex flex-col overflow-hidden bg-white">
@@ -1250,17 +1264,17 @@ export default function DoctorDashboard() {
                   onValueChange={(val) => guardNavigation(() => setActiveTab(val), 'tab', val)}
                   className="flex-1 min-h-0 flex flex-col"
                 >
-                  <div className="shrink-0 border-b border-slate-200 px-4 md:px-6 bg-white flex items-center justify-between">
-                    <TabsList className="h-10 bg-transparent p-0 gap-6">
+                  <div className="shrink-0 border-b border-slate-200 px-5 md:px-7 bg-white flex items-center justify-between">
+                    <TabsList className="h-11 bg-transparent p-0 gap-7">
                       <TabsTrigger
                         value="soap"
-                        className="h-10 rounded-none border-b-2 border-transparent px-1 font-medium text-xs data-[state=active]:border-teal-700 data-[state=active]:text-teal-900 data-[state=active]:bg-transparent shadow-none"
+                        className="h-11 rounded-none border-b-2 border-transparent px-1 font-medium text-xs data-[state=active]:border-teal-700 data-[state=active]:text-teal-900 data-[state=active]:bg-transparent shadow-none"
                       >
-                        SOAP Notes
+                        Today&apos;s Visit
                       </TabsTrigger>
                       <TabsTrigger
                         value="lab-results"
-                        className="h-10 rounded-none border-b-2 border-transparent px-1 font-medium text-xs data-[state=active]:border-teal-700 data-[state=active]:text-teal-900 data-[state=active]:bg-transparent shadow-none gap-1.5"
+                        className="h-11 rounded-none border-b-2 border-transparent px-1 font-medium text-xs data-[state=active]:border-teal-700 data-[state=active]:text-teal-900 data-[state=active]:bg-transparent shadow-none gap-1.5"
                       >
                         Lab Results
                         {displayedLabResults.length > 0 && (
@@ -1274,173 +1288,85 @@ export default function DoctorDashboard() {
                       </TabsTrigger>
                       <TabsTrigger
                         value="timeline"
-                        className="h-10 rounded-none border-b-2 border-transparent px-1 font-medium text-xs data-[state=active]:border-teal-700 data-[state=active]:text-teal-900 data-[state=active]:bg-transparent shadow-none"
+                        className="h-11 rounded-none border-b-2 border-transparent px-1 font-medium text-xs data-[state=active]:border-teal-700 data-[state=active]:text-teal-900 data-[state=active]:bg-transparent shadow-none"
                       >
-                        History & Timeline
+                        Patient Story
                       </TabsTrigger>
                     </TabsList>
                   </div>
 
                   {/* Tab 1: Clinical SOAP Documentation */}
-                  <TabsContent value="soap" className="m-0 flex-1 overflow-y-auto p-4 md:p-6 bg-slate-50/40">
-                    <div className="mx-auto max-w-4xl space-y-4">
-                      {isChartReviewMode && (
-                        <div className="p-3.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-xs flex items-center gap-2">
-                          <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
-                          <span>Chart review mode — notes require an active registered visit. You can still review history or order tests.</span>
-                        </div>
-                      )}
-
-                      {/* Chief Complaint */}
-                      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-1.5">
-                        <Label className="text-xs font-semibold text-slate-900">Chief Complaint *</Label>
-                        <Textarea
-                          value={chiefComplaintForm}
-                          onChange={(e) => setChiefComplaintForm(e.target.value)}
-                          placeholder="What brings the patient in today? (e.g., 3-day fever, chills, body pain)"
-                          rows={2}
-                          className="min-h-[50px] resize-y text-sm bg-slate-50/50"
-                          disabled={isReadOnly || !canWriteConsultation}
-                        />
-                      </div>
-
-                      {/* Subjective */}
-                      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-1.5">
-                        <Label className="text-xs font-semibold text-slate-900">
-                          Subjective <span className="font-normal text-slate-500">(History of Presenting Illness)</span>
-                        </Label>
-                        <Textarea
-                          value={soapForm.subjective}
-                          onChange={(e) => setSoapForm({ ...soapForm, subjective: e.target.value })}
-                          placeholder="Patient narrative, onset, duration, associated symptoms, relevant negatives..."
-                          rows={3}
-                          className="min-h-[72px] resize-y text-sm bg-slate-50/50"
-                          disabled={isReadOnly || !canWriteConsultation}
-                        />
-                      </div>
-
-                      {/* Objective */}
-                      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-1.5">
-                        <Label className="text-xs font-semibold text-slate-900">
-                          Objective <span className="font-normal text-slate-500">(Physical Examination & Observations)</span>
-                        </Label>
-                        <Textarea
-                          value={soapForm.objective}
-                          onChange={(e) => setSoapForm({ ...soapForm, objective: e.target.value })}
-                          placeholder="Physical exam findings, chest auscultation, abdominal palpation, throat, skin..."
-                          rows={3}
-                          className="min-h-[72px] resize-y text-sm bg-slate-50/50"
-                          disabled={isReadOnly || !canWriteConsultation}
-                        />
-                      </div>
-
-                      {/* Assessment & Diagnosis */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-1.5">
-                          <Label className="text-xs font-semibold text-slate-900">Assessment / Differential</Label>
-                          <Textarea
-                            value={soapForm.assessment}
-                            onChange={(e) => setSoapForm({ ...soapForm, assessment: e.target.value })}
-                            placeholder="Clinical impression, differential diagnoses considered..."
-                            rows={2}
-                            className="min-h-[56px] resize-y text-sm bg-slate-50/50"
-                            disabled={isReadOnly || !canWriteConsultation}
-                          />
-                        </div>
-
-                        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-1.5">
-                          <Label className="text-xs font-semibold text-slate-900">Working / Primary Diagnosis</Label>
-                          <Input
-                            value={soapForm.diagnosis}
-                            onChange={(e) => setSoapForm({ ...soapForm, diagnosis: e.target.value })}
-                            placeholder="e.g. Uncomplicated Malaria"
-                            className="h-10 text-sm bg-slate-50/50"
-                            disabled={isReadOnly || !canWriteConsultation}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Plan */}
-                      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-2">
-                        <div className="flex items-center justify-between">
-                          <Label className="text-xs font-semibold text-slate-900">Plan & Counselling</Label>
-                          {currentVisitPlans.length > 0 && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="h-6 text-[11px] text-teal-700 hover:text-teal-800 gap-1 p-1"
-                              onClick={() => {
-                                const allItems = currentVisitPlans.flatMap((p: any) => p.items || []);
-                                const summary = generatePlanSummary(allItems);
-                                setSoapForm((prev) => ({ ...prev, plan: prev.plan ? prev.plan + '\n' + summary : summary }));
-                                toast.success('Plan synced from treatment orders');
-                              }}
-                            >
-                              <RefreshCw className="h-3 w-3" /> Sync Treatment Plan
-                            </Button>
-                          )}
-                        </div>
-                        <Textarea
-                          value={soapForm.plan}
-                          onChange={(e) => setSoapForm({ ...soapForm, plan: e.target.value })}
-                          placeholder="Treatment regimen, hydration, follow-up instructions, patient education..."
-                          rows={3}
-                          className="min-h-[72px] resize-y text-sm bg-slate-50/50"
-                          disabled={isReadOnly || !canWriteConsultation}
-                        />
-
-                        {/* Synced Treatment Plans Display */}
-                        {currentVisitPlans.length > 0 && (
-                          <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                            {currentVisitPlans.map((plan: any) => (
-                              <div key={plan._id} className="rounded-md border border-slate-200 bg-slate-50/70 p-2 text-xs">
-                                <div className="flex items-center justify-between mb-1">
-                                  <span className="font-semibold text-slate-900">{plan.planNumber}</span>
-                                  <Badge variant="outline" className={cn("text-[9px] h-4 px-1 capitalize", PLAN_STATUS_COLORS[plan.status])}>
-                                    {plan.status.replace('_', ' ')}
-                                  </Badge>
-                                </div>
-                                <div className="flex flex-wrap gap-1">
-                                  {(plan.items || []).map((item: any, idx: number) => {
-                                    const Icon = item.type === 'drug' || item.type === 'iv' ? Pill : item.type === 'lab' ? FlaskConical : item.type === 'procedure' ? Scissors : FileText;
-                                    return (
-                                      <span key={idx} className="inline-flex items-center gap-1 rounded bg-white border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-700">
-                                        <Icon className="h-3 w-3 text-slate-400" />
-                                        {(item.description || item.medicationName || item.testName || '').slice(0, 24)}
-                                      </span>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
+                  <TabsContent value="soap" className="m-0 flex-1 overflow-y-auto bg-white p-0">
+                    <div className="mx-auto max-w-6xl">
+                      <ClinicalNoteEditor
+                        chiefComplaint={chiefComplaintForm}
+                        onChiefComplaintChange={setChiefComplaintForm}
+                        soapForm={soapForm}
+                        onSoapFormChange={setSoapForm}
+                        triageNote={selectedVisit?.triageNotes}
+                        triagePriority={triageOverride || selectedVisit?.triagePriority}
+                        visit={selectedVisit}
+                        vitals={{
+                          temperature: vitalsForm.temperature || selectedVisit?.temperature,
+                          bloodPressure: vitalsForm.bloodPressure || selectedVisit?.bloodPressure,
+                          heartRate: vitalsForm.heartRate || selectedVisit?.heartRate,
+                          respiratoryRate: vitalsForm.respiratoryRate || selectedVisit?.respiratoryRate,
+                          oxygenSaturation: vitalsForm.oxygenSaturation || selectedVisit?.oxygenSaturation,
+                        }}
+                        treatmentPlanCount={currentVisitPlans.length}
+                        onSyncTreatmentPlan={() => {
+                          const allItems = currentVisitPlans.flatMap((plan: any) => plan.items || []);
+                          const summary = generatePlanSummary(allItems);
+                          setSoapForm((previous) => ({
+                            ...previous,
+                            plan: previous.plan ? `${previous.plan}\n${summary}` : summary,
+                          }));
+                          toast.success('Treatment plan added to the clinical note');
+                        }}
+                        drawerCollapsed={drawerCollapsed}
+                        onOpenContext={() => setDrawerCollapsed(false)}
+                        onOpenLab={() => {
+                          setEditingOrder(null);
+                          setSelectedTests([]);
+                          setLabOrderModalOpen(true);
+                        }}
+                        onOpenPrescribe={() => {
+                          setEditingPrescription(null);
+                          setPrescriptionItems([]);
+                          setPrescriptionModalOpen(true);
+                        }}
+                        onOpenTreatmentPlan={() => setTreatmentPlanOpen(true)}
+                        onSaveDraft={handleSaveVitalsAndSOAP}
+                        onCompleteVisit={() => setConfirmCompleteOpen(true)}
+                        savePending={updateVisit.isPending}
+                        completePending={completeVisit.isPending}
+                        canCloseEncounter={canCloseEncounter}
+                        closureBlockers={closureBlockers}
+                        disabled={isReadOnly || !canWriteConsultation}
+                        chartReviewMode={isChartReviewMode}
+                      />
                     </div>
                   </TabsContent>
 
                   {/* Tab 2: Lab Results */}
                   <TabsContent value="lab-results" className="m-0 flex-1 overflow-y-auto p-4 md:p-6 bg-slate-50/40">
                     <div className="mx-auto max-w-4xl space-y-4">
-                      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs flex items-center justify-between">
+                      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <h2 className="text-sm font-semibold text-slate-900">Laboratory & Bedside Investigations</h2>
+                          <h2 className="text-sm font-semibold text-slate-900">LIS Laboratory &amp; Bedside Investigations</h2>
                           <p className="text-xs text-slate-500 mt-0.5">
-                            {displayedLabResults.length} test result{displayedLabResults.length !== 1 ? 's' : ''} available for this patient.
+                            {displayedLabResults.length} verified result{displayedLabResults.length !== 1 ? 's' : ''} imported from external LIS &amp; bedside RDTs.
                           </p>
                         </div>
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => {
-                            if (selectedVisit) queryClient.invalidateQueries({ queryKey: ['results', labOrderId] });
-                            queryClient.invalidateQueries({ queryKey: ['patient-chart'] });
-                            toast.success('Refreshed test results');
-                          }}
-                          className="h-8 text-xs gap-1"
+                          disabled={isPullingAllLis}
+                          onClick={handlePullAllVisitLisResults}
+                          className="h-8 text-xs gap-1.5"
                         >
-                          <RefreshCw className="h-3.5 w-3.5" /> Refresh
+                          <RefreshCw className={cn('h-3.5 w-3.5', isPullingAllLis && 'animate-spin')} />
+                          {isPullingAllLis ? 'Pulling from LIS…' : 'Pull Latest from LIS'}
                         </Button>
                       </div>
 
@@ -1541,6 +1467,8 @@ export default function DoctorDashboard() {
                 vitalsForm={vitalsForm}
                 setVitalsForm={setVitalsForm}
                 vitalsErrors={vitalsErrors}
+                onSaveVitals={handleSaveVitalsAndSOAP}
+                savingVitals={updateVisit.isPending}
                 selectedVisit={selectedVisit}
                 isReadOnly={isReadOnly}
                 canWriteConsultation={canWriteConsultation}
@@ -1548,8 +1476,29 @@ export default function DoctorDashboard() {
                 setTriageOverride={setTriageOverride}
                 currentVisitOrders={currentVisitOrders}
                 currentVisitPlans={currentVisitPlans}
-                onStartEditOrder={startEditOrder}
-                onStartEditPrescription={startEditPrescription}
+                currentVisitPrescriptions={currentVisitPrescriptions}
+                latestResult={latestLabResult}
+                onOpenResults={() => setActiveTab('lab-results')}
+                onFetchLisResults={handleFetchOrderLisResults}
+                onRetryLisSync={handleRetryOrderLisSync}
+                lisActionPendingId={lisActionPendingId}
+                onOpenPrescribe={() => {
+                  setEditingPrescription(null);
+                  setPrescriptionItems([]);
+                  setPrescriptionModalOpen(true);
+                }}
+                onOpenRdt={() => {
+                  setSelectedRdts({});
+                  setRdtModalOpen(true);
+                }}
+                onOpenLab={() => {
+                  setEditingOrder(null);
+                  setSelectedTests([]);
+                  setLabOrderModalOpen(true);
+                }}
+                onOpenTreatmentPlan={() => setTreatmentPlanOpen(true)}
+                onOpenAdmit={() => setAdmitOpen(true)}
+                onOpenRefer={() => setReferralOpen(true)}
               />
             </div>
           </div>
@@ -1585,8 +1534,7 @@ export default function DoctorDashboard() {
         onOpenChange={setRdtModalOpen}
         selectedRdts={selectedRdts}
         onToggleRdt={(key, checked) => setSelectedRdts((prev) => ({ ...prev, [key]: checked }))}
-        malariaPrice={branch?.servicePrices?.rapid_malaria ?? 50}
-        typhoidPrice={branch?.servicePrices?.rapid_typhoid ?? 50}
+        servicePrices={branch?.servicePrices}
         onCancel={() => setRdtModalOpen(false)}
         onSubmit={() => createRdtOrder.mutate()}
         isPending={createRdtOrder.isPending}

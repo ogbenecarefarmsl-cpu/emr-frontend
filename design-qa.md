@@ -1,58 +1,40 @@
-# Doctor Workbench Design QA
+# Doctor Patient Story Canvas — Design QA
 
-final result: blocked
+- Reference: `C:\Users\NEWUSER\.codex\generated_images\019f4ae2-bba3-73b1-b3c0-d371e4290109\exec-85293b80-2097-41a3-857e-13d67261a2d3.png`
+- Implementation screenshot: `C:\Users\NEWUSER\Documents\emr\emr-frontend\doctor-patient-story-laptop.png`
+- Side-by-side comparison: `C:\Users\NEWUSER\Documents\emr\emr-frontend\doctor-patient-story-comparison.png`
+- Verified state: authenticated doctor, one active in-consultation encounter, populated triage, SOAP draft, allergy, insurance coverage, previous visit, and rapid-test result.
+- Viewport/density: laptop browser at 1280 × 720; dense clinical layout with an approximately 70/30 note-to-companion split.
 
-## Source visual truth
+## Visual comparison
 
-- Reference: `C:\Users\NEWUSER\Documents\emr\emr-frontend\doctor-dashboard-reference.png`
-- Previous implementation capture: `C:\Users\NEWUSER\Documents\emr\emr-frontend\doctor-dashboard-implementation.png`
-- Target viewport: 1536 x 1024
-- Target state: active Mariama Kamara encounter, unsaved SOAP note, critical potassium result
+- P0: none.
+- P1: none.
+- P2: the production header and active-encounter strip remain above the patient story ribbon. This is intentional because they preserve existing queue safety and multi-encounter navigation.
+- The implemented hierarchy matches the selected direction: patient story ribbon, continuous editorial note, compact nurse handoff, live clinical companion, and actions kept beside the note rather than in modal-first navigation.
+- The implementation uses real application data and existing Harbour branding rather than hard-coded mock content.
 
-## Full-view comparison evidence
+## Interaction and responsive checks
 
-The reference and previous implementation were opened at the same desktop aspect ratio. The previous implementation already drifted from the reference through a shorter command bar, compact patient header, missing row actions, and looser SOAP proportions. Commit `ed1328b` then introduced a more serious regression by switching the 1536px workbench to three columns and exposing a second, duplicate action rail.
+- Today’s Visit → Lab Results → Today’s Visit switching rendered the correct content.
+- Clinical Companion collapsed and reopened without losing the note state.
+- Clinical note inputs remained editable for an `in_consultation`, paid encounter.
+- At sub-`lg` breakpoints the companion is implemented as a fixed overlay; at `lg` and above it is a static 360 px companion pane. The ribbon and editor progressively hide secondary metadata and collapse grids for narrower widths.
+- No write/save/sign action was submitted during QA; the isolated encounter remained a draft.
 
-The current correction restores the reference hierarchy in source:
+## Console and build
 
-- one wide patient/SOAP column and one right-side summary column;
-- patient header aligned opposite Vitals Summary;
-- SOAP rows with S/O/A/P markers and visible row actions;
-- right rail containing Vitals Summary, Critical Lab Alert, Clinical Actions, and Visit & Queue Summary;
-- desktop command-bar order of Dashboard, Results, Search, Queue, Alerts, and Accept Next;
-- three visible patient tabs, with overflow summarized instead of crowding the command bar;
-- reference-height desktop command bar and correctly offset unsaved-changes banner.
+- Final workbench console: no errors or warnings.
+- Production build: passed (3,112 modules).
+- Focused ESLint for the three new/reworked doctor UI components: passed.
+- `git diff --check`: passed.
 
-## Focused-region comparison evidence
+## Iteration history
 
-- Command bar: extra Plans, Records, Patients, and profile controls were removed from the desktop row and remain available through the menu where applicable.
-- SOAP editor: Add Note and Diagnosis actions were restored; the accidental blank fourth column was removed.
-- Workbench grid: the `2xl` three-column override was removed and the duplicate legacy rail remains visually hidden.
-- Integrity: vitals validation, numeric lab sorting, edit-order/edit-prescription actions, dirty-navigation guards, and canonical SOAP persistence were retained.
+1. Replaced the prior card-heavy consultation workspace with the selected Patient Story Canvas direction.
+2. Compared the implementation and reference side-by-side.
+3. Kept the existing active-encounter safety strip, tightened the story ribbon, and verified tabs plus the collapsible companion in the real application.
 
-## Verification
+## Final result
 
-| Check | Result |
-| --- | --- |
-| Reference opened and inspected | Passed |
-| Previous implementation opened and inspected | Passed |
-| TypeScript (`tsc --noEmit`) | Passed |
-| Production Vite build | Passed |
-| Frontend tests | Passed: 1 file, 1 test |
-| Local app identity | Passed: Harbour EMR login rendered at `127.0.0.1:5173` |
-| Framework overlay | Passed on login surface |
-| Console errors | Passed on login surface |
-| Signed-in doctor screenshot after correction | Blocked: local backend is unavailable, so doctor login cannot complete |
-| Primary doctor-workbench interaction | Blocked by the same unavailable backend |
-
-## Comparison history
-
-1. Earlier implementation capture identified header, density, SOAP-row, and footer drift.
-2. The later audit exposed a duplicate third rail and crowded the command bar at the exact 1536px target breakpoint.
-3. The source was corrected to the approved two-column composition while retaining functional safeguards.
-4. Compiler, build, and automated tests passed after correction.
-5. A final signed-in capture could not be produced because the local API was unreachable.
-
-## Remaining blocker
-
-Start or connect the backend, sign into the doctor account, then capture `/doctor` at 1536 x 1024 and compare it with the reference in one combined image. Until that final rendered comparison is available, visual QA cannot honestly be marked passed.
+passed

@@ -16,6 +16,7 @@ import { Pill, Loader2, AlertTriangle, Check, Search } from 'lucide-react';
 import { medicationService } from '@/services/medicationService';
 import { prescriptionService } from '@/services/prescriptionService';
 import type { Medication, Prescription } from '@/types/prescription';
+import { UserRole } from '@/types/lis';
 
 interface DispenseLine {
   lineId: string;
@@ -77,7 +78,8 @@ const getManualUnitPriceFallback = (prescription: Prescription, item: any) => {
 };
 
 export default function ReceptionDispensePage() {
-  const { user, profile } = useAuth();
+  const { user, profile, primaryRole } = useAuth();
+  const activeRole = (primaryRole === 'pharmacist' || primaryRole === 'admin' ? primaryRole : 'receptionist') as UserRole;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { id } = useParams<{ id: string }>();
@@ -407,7 +409,7 @@ export default function ReceptionDispensePage() {
 
   if (rxLoading) {
     return (
-      <RoleLayout title="Dispense Prescription" subtitle="Reception dispense" role="receptionist" userName={profile?.fullName}>
+      <RoleLayout title="Dispense Prescription" subtitle="CAF pack & substitute dispense" role={activeRole} userName={profile?.fullName}>
         <div className="flex items-center justify-center p-12">
           <Loader2 className="w-6 h-6 animate-spin" />
         </div>
@@ -417,13 +419,13 @@ export default function ReceptionDispensePage() {
 
   if (rxError || !rx) {
     return (
-      <RoleLayout title="Dispense Prescription" subtitle="Reception dispense" role="receptionist" userName={profile?.fullName}>
+      <RoleLayout title="Dispense Prescription" subtitle="CAF pack & substitute dispense" role={activeRole} userName={profile?.fullName}>
         <Card>
           <CardContent className="p-6 text-center">
             <AlertTriangle className="w-8 h-8 mx-auto text-amber-500 mb-2" />
             <p className="text-sm text-muted-foreground">Prescription not found.</p>
-            <Button variant="outline" className="mt-3" onClick={() => navigate('/reception/payments')}>
-              Back to Payments
+            <Button variant="outline" className="mt-3" onClick={() => navigate(activeRole === 'pharmacist' ? '/pharmacy' : '/reception/payments')}>
+              Back
             </Button>
           </CardContent>
         </Card>
@@ -433,9 +435,9 @@ export default function ReceptionDispensePage() {
 
   return (
     <RoleLayout
-      title="Dispense Prescription"
-      subtitle={rxBundle.length > 1 ? `Reception dispense for ${rxBundle.length} prescriptions` : `Reception dispense for ${rx.prescriptionNumber}`}
-      role="receptionist"
+      title="Dispense Prescription (CAF Checkout)"
+      subtitle={rxBundle.length > 1 ? `Pack & substitute dispense for ${rxBundle.length} prescriptions` : `Pack & substitute dispense for ${rx.prescriptionNumber}`}
+      role={activeRole}
       userName={profile?.fullName}
     >
       <div className="max-w-5xl space-y-4">

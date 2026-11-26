@@ -2,9 +2,9 @@ import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { medicationService } from '@/services/medicationService';
-import { inventoryAPI } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
 import { RoleLayout } from '@/components/layout/RoleLayout';
+import { UserRole } from '@/types/lis';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -16,124 +16,191 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Loader2, Search, AlertTriangle, Package, Info, ExternalLink, Clock } from 'lucide-react';
+import { Loader2, Search, AlertTriangle, Package, PlugZap, RefreshCw, Settings, XCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export default function InventoryManagement() {
   const { profile, primaryRole } = useAuth();
-  const [searchTerm, setSearchTerm] = useState('');
+  const activeRole = (primaryRole === 'admin' || primaryRole === 'receptionist' ? primaryRole : 'pharmacist') as UserRole;
   const isAdmin = primaryRole === 'admin';
+  const [searchTerm, setSearchTerm] = useState('');
+  const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
 
-  const { data: medications = [], isLoading } = useQuery({
-    queryKey: ['medications', 'inventory'],
+  const { data: medications = [], isLoading, refetch, isFetching } = useQuery({
+    queryKey: ['medications', 'caf-inventory'],
     queryFn: () => medicationService.findAll(),
+    staleTime: 30 * 1000,
+  });
+
+  const { data: cafStatus } = useQuery({
+    queryKey: ['medications', 'my-caf-status'],
+    queryFn: () => medicationService.getMyCafStatus(),
     staleTime: 60 * 1000,
   });
 
-  const { data: lowStock = [] } = useQuery({
-    queryKey: ['inventory', 'low-stock'],
-    queryFn: () => inventoryAPI.getLowStock(),
-    staleTime: 60 * 1000,
-  });
+  const cafCount = useMemo(
+    () => medications.filter((m: any) => m.__cafProduct || m.isCafSourced).length,
+    [medications],
+  );
 
-  const { data: expiring = [] } = useQuery({
-    queryKey: ['inventory', 'expiring'],
-    queryFn: () => inventoryAPI.getExpiringSoon(90),
-    staleTime: 5 * 60 * 1000,
-  });
+  const lowStock = useMemo(
+    () =>
+      medications.filter((m: any) => {
+        const stock = Number(m.stockQuantity ?? 0);
+        const threshold = typeof m.reorderLevel === 'number' && m.reorderLevel > 0 ? m.reorderLevel : 10;
+        return stock > 0 && stock <= threshold;
+      }),
+    [medications],
+  );
+
+  const outOfStock = useMemo(
+    () => medications.filter((m: any) => Number(m.stockQuantity ?? 0) <= 0),
+    [medications],
+  );
 
   const filtered = useMemo(() => {
-    if (!searchTerm) return medications;
+    let base = medications;
+    if (stockFilter === 'low') {
+      base = lowStock;
+    } else if (stockFilter === 'out') {
+      base = outOfStock;
+    }
+    if (!searchTerm.trim()) return base;
     const q = searchTerm.toLowerCase();
-    return medications.filter((m: any) =>
-      m.name?.toLowerCase().includes(q) ||
-      m.genericName?.toLowerCase().includes(q) ||
-      m.medicationCode?.toLowerCase().includes(q)
+    return base.filter(
+      (m: any) =>
+        m.name?.toLowerCase().includes(q) ||
+        m.genericName?.toLowerCase().includes(q) ||
+        m.medicationCode?.toLowerCase().includes(q),
     );
-  }, [medications, searchTerm]);
+  }, [medications, lowStock, outOfStock, stockFilter, searchTerm]);
 
   return (
     <RoleLayout
-      title="Pharmacy Inventory"
-      subtitle="Read-only view of drug stock levels"
-      role="pharmacist"
+      title="CAF Pharmacy Catalog & Live Stock"
+      subtitle="Live medication catalog, pack sizes, and branch stock synced from your CAF tenant"
+      role={activeRole}
       userName={profile?.fullName}
     >
-      {/* Info banner */}
-      <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6 flex items-start gap-3">
-        <Info className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
-        <div className="flex-1">
-          <p className="text-sm font-medium text-blue-900">Inventory is managed centrally</p>
-          <p className="text-xs text-blue-700 mt-0.5">
-            Stock receipts, adjustments, and supplier management are handled by the Inventory Manager.
-            {isAdmin && (
-              <>
-                {' '}As admin, you can access the full inventory system.
-              </>
-            )}
-          </p>
-        </div>
-        {isAdmin && (
-          <Link to="/inventory">
-            <Button size="sm" variant="outline">
-              <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
-              Open Inventory
-            </Button>
-          </Link>
+      {/* CAF Source of Truth Banner */}
+      <div
+        className={cn(
+          'rounded-xl border p-4 mb-5 flex flex-wrap items-center justify-between gap-3',
+          cafStatus?.cafConfigured === false
+            ? 'bg-amber-50 border-amber-200 text-amber-950'
+            : 'bg-purple-50/60 border-purple-200 text-slate-900',
         )}
+      >
+        <div className="flex items-start gap-3">
+          <PlugZap className={cn('w-5 h-5 shrink-0 mt-0.5', cafStatus?.cafConfigured === false ? 'text-amber-600' : 'text-purple-700')} />
+          <div>
+            <p className="text-sm font-semibold">
+              {cafStatus?.cafConfigured === false
+                ? 'CAF Tenant Connection Needed for This Branch'
+                : `Synced with CAF Pharmacy Tenant (${cafCount} CAF SKUs loaded)`}
+            </p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Stock receipts, supplier purchasing, batches, and price updates are managed directly inside <strong>CAF</strong>. Dispensing a prescription in EMR automatically deducts stock in CAF.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" onClick={() => refetch()} className="gap-1.5 text-xs">
+            <RefreshCw className={cn('w-3.5 h-3.5', isFetching && 'animate-spin')} />
+            Refresh CAF Stock
+          </Button>
+          {isAdmin && (
+            <Link to="/admin/branches">
+              <Button size="sm" variant="outline" className="gap-1.5 text-xs">
+                <Settings className="w-3.5 h-3.5" />
+                Branch CAF API
+              </Button>
+            </Link>
+          )}
+        </div>
       </div>
 
-      {/* Metric strip */}
-      <div className="grid grid-cols-3 gap-3 mb-6">
-        <div className="bg-card border rounded-lg px-4 py-3">
+      {/* Interactive Metric Filter Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+        <button
+          type="button"
+          onClick={() => setStockFilter('all')}
+          className={cn(
+            'bg-card border rounded-xl px-4 py-3 text-left transition-all',
+            stockFilter === 'all' && 'ring-2 ring-primary/30 border-primary',
+          )}
+        >
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs text-muted-foreground">Total SKUs</p>
-              <p className="text-xl font-semibold">{medications.length}</p>
+              <p className="text-xs text-muted-foreground">Total Catalog SKUs</p>
+              <p className="text-2xl font-bold mt-0.5">{medications.length}</p>
             </div>
             <Package className="w-5 h-5 text-primary" />
           </div>
-        </div>
-        <div className="bg-card border rounded-lg px-4 py-3">
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStockFilter(stockFilter === 'low' ? 'all' : 'low')}
+          className={cn(
+            'bg-card border rounded-xl px-4 py-3 text-left transition-all',
+            stockFilter === 'low' && 'ring-2 ring-amber-400 border-amber-400',
+          )}
+        >
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs text-muted-foreground">Low Stock</p>
-              <p className={cn('text-xl font-semibold', lowStock.length > 0 && 'text-amber-600')}>
+              <p className="text-xs text-muted-foreground">Low Stock (&le; 10 units)</p>
+              <p className={cn('text-2xl font-bold mt-0.5', lowStock.length > 0 && 'text-amber-600')}>
                 {lowStock.length}
               </p>
             </div>
             <AlertTriangle className={cn('w-5 h-5', lowStock.length > 0 ? 'text-amber-500' : 'text-muted-foreground')} />
           </div>
-        </div>
-        <div className="bg-card border rounded-lg px-4 py-3">
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStockFilter(stockFilter === 'out' ? 'all' : 'out')}
+          className={cn(
+            'bg-card border rounded-xl px-4 py-3 text-left transition-all',
+            stockFilter === 'out' && 'ring-2 ring-red-400 border-red-400',
+          )}
+        >
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs text-muted-foreground">Expiring (90d)</p>
-              <p className={cn('text-xl font-semibold', expiring.length > 0 && 'text-red-600')}>
-                {expiring.length}
+              <p className="text-xs text-muted-foreground">Out of Stock (0 in CAF)</p>
+              <p className={cn('text-2xl font-bold mt-0.5', outOfStock.length > 0 && 'text-red-600')}>
+                {outOfStock.length}
               </p>
             </div>
-            <Clock className={cn('w-5 h-5', expiring.length > 0 ? 'text-red-500' : 'text-muted-foreground')} />
+            <XCircle className={cn('w-5 h-5', outOfStock.length > 0 ? 'text-red-500' : 'text-muted-foreground')} />
           </div>
-        </div>
+        </button>
       </div>
 
       {/* Search */}
-      <div className="relative mb-4 max-w-md">
-        <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-        <Input
-          placeholder="Search medications by name or code..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="pl-9"
-        />
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="relative flex-1 max-w-md">
+          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Search CAF drugs by name, brand, or SKU..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+        {stockFilter !== 'all' && (
+          <Button variant="ghost" size="sm" onClick={() => setStockFilter('all')} className="text-xs">
+            Clear filter ({stockFilter === 'low' ? 'Low stock' : 'Out of stock'})
+          </Button>
+        )}
       </div>
 
       {/* Medications table */}
-      <div className="bg-card border rounded-xl shadow-sm overflow-hidden">
-        <div className="px-5 py-4 border-b flex items-center justify-between">
-          <h3 className="font-semibold text-sm">Medication Stock</h3>
-          <span className="text-xs text-muted-foreground">{filtered.length} items</span>
+      <div className="bg-card border rounded-xl shadow-xs overflow-hidden">
+        <div className="px-5 py-3.5 border-b flex items-center justify-between">
+          <h3 className="font-semibold text-sm">Medication &amp; Pack Availability</h3>
+          <span className="text-xs text-muted-foreground">{filtered.length} item{filtered.length === 1 ? '' : 's'}</span>
         </div>
         {isLoading ? (
           <div className="flex items-center justify-center py-12">
@@ -143,51 +210,74 @@ export default function InventoryManagement() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Code</TableHead>
-                <TableHead>Form / Strength</TableHead>
-                <TableHead className="text-right">Stock</TableHead>
-                <TableHead className="text-right">Reorder at</TableHead>
-                <TableHead>Batch / Expiry</TableHead>
+                <TableHead>Medication</TableHead>
+                <TableHead>Source / SKU</TableHead>
+                <TableHead>Pack Configurations</TableHead>
+                <TableHead className="text-right">Available Stock</TableHead>
                 <TableHead className="text-right">Unit Price</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filtered.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-8 text-muted-foreground text-sm">
-                    {searchTerm ? 'No medications match your search' : 'No medications in inventory'}
+                  <TableCell colSpan={5} className="text-center py-8 text-muted-foreground text-sm">
+                    {searchTerm ? 'No CAF medications match your search' : 'No medications returned from CAF tenant'}
                   </TableCell>
                 </TableRow>
               ) : (
                 filtered.map((m: any) => {
-                  const isLow = m.stockQuantity <= m.reorderLevel;
-                  const isExpiringSoon = m.expiryDate && new Date(m.expiryDate).getTime() - Date.now() < 90 * 24 * 60 * 60 * 1000;
+                  const stock = Number(m.stockQuantity ?? 0);
+                  const threshold = typeof m.reorderLevel === 'number' && m.reorderLevel > 0 ? m.reorderLevel : 10;
+                  const isOut = stock <= 0;
+                  const isLow = !isOut && stock <= threshold;
+                  const isCaf = Boolean(m.__cafProduct || m.isCafSourced);
+                  const packs = Array.isArray(m.packSizes) ? m.packSizes : [];
+
                   return (
                     <TableRow key={m._id}>
                       <TableCell>
                         <p className="font-medium text-sm">{m.name}</p>
-                        <p className="text-xs text-muted-foreground">{m.genericName}</p>
+                        {m.genericName && <p className="text-xs text-muted-foreground">{m.genericName}</p>}
                       </TableCell>
-                      <TableCell className="text-xs">{m.medicationCode}</TableCell>
                       <TableCell className="text-xs">
-                        {m.dosageForm || '—'}{m.strength ? ` • ${m.strength}` : ''}
+                        <div className="flex items-center gap-1.5">
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              'text-[10px]',
+                              isCaf ? 'border-purple-200 bg-purple-50 text-purple-700' : 'text-slate-600',
+                            )}
+                          >
+                            {isCaf ? 'CAF' : 'Local'}
+                          </Badge>
+                          <span className="font-mono text-muted-foreground">{m.medicationCode || '—'}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {packs.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {packs.map((p: any, idx: number) => (
+                              <span key={idx} className="rounded bg-muted px-1.5 py-0.5 text-[11px]">
+                                {p.name || 'Pack'} ({p.unitsPerPack || p.quantityPerPack || 1}) · Le {Number(p.sellingPrice || 0).toLocaleString()}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">{m.dosageForm || m.unit || 'Single unit'}</span>
+                        )}
                       </TableCell>
                       <TableCell className="text-right">
-                        <Badge variant={isLow ? 'destructive' : 'outline'}>
-                          {m.stockQuantity} {m.unit || ''}
+                        <Badge
+                          variant={isOut ? 'destructive' : 'outline'}
+                          className={cn(
+                            isLow && 'border-amber-300 bg-amber-50 text-amber-800',
+                            !isOut && !isLow && 'border-emerald-200 bg-emerald-50 text-emerald-800',
+                          )}
+                        >
+                          {stock} {m.unit || m.baseUnit || 'units'}
                         </Badge>
                       </TableCell>
-                      <TableCell className="text-right text-xs text-muted-foreground">
-                        {m.reorderLevel}
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        <p>{m.batchNumber || '—'}</p>
-                        <p className={isExpiringSoon ? 'text-red-600 font-medium' : 'text-muted-foreground'}>
-                          {m.expiryDate ? new Date(m.expiryDate).toLocaleDateString() : '—'}
-                        </p>
-                      </TableCell>
-                      <TableCell className="text-right text-sm">
+                      <TableCell className="text-right text-sm font-medium">
                         Le {Number(m.unitPrice || 0).toLocaleString()}
                       </TableCell>
                     </TableRow>
@@ -201,4 +291,3 @@ export default function InventoryManagement() {
     </RoleLayout>
   );
 }
-

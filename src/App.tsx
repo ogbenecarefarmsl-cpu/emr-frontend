@@ -230,7 +230,7 @@ function AppRoutes() {
         <RoleGuard allowedRoles={['receptionist', 'admin']}><PriceListPage /></RoleGuard>
       } />
       <Route path="/reception/dispense/:id" element={
-        <RoleGuard allowedRoles={['receptionist', 'admin']}><ReceptionDispensePage /></RoleGuard>
+        <RoleGuard allowedRoles={['receptionist', 'admin', 'pharmacist']}><ReceptionDispensePage /></RoleGuard>
       } />
       <Route path="/reception/dispensing" element={
         <RoleGuard allowedRoles={['receptionist', 'admin']}><ReceptionDispensingQueue /></RoleGuard>
@@ -242,7 +242,7 @@ function AppRoutes() {
         <RoleGuard allowedRoles={['receptionist', 'admin']}><VisitReceipt /></RoleGuard>
       } />
       <Route path="/reception/walk-in-receipt" element={
-        <RoleGuard allowedRoles={['receptionist', 'admin']}><WalkInReceipt /></RoleGuard>
+        <RoleGuard allowedRoles={['receptionist', 'admin', 'pharmacist']}><WalkInReceipt /></RoleGuard>
       } />
       <Route path="/reception/treatment-plans" element={
         <RoleGuard allowedRoles={['receptionist', 'admin']}><ReceptionTreatmentPlans /></RoleGuard>

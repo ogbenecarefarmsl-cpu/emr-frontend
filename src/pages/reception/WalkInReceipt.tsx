@@ -9,6 +9,7 @@ import { Printer, Check, ArrowLeft, Loader2, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
 import { useAuth } from '@/context/AuthContext';
+import { UserRole } from '@/types/lis';
 import { useMyBranch } from '@/hooks/useBranch';
 import { usbPrinterService } from '@/services/usbPrinterService';
 import { btPrinterService } from '@/services/bluetoothPrinterService';
@@ -21,7 +22,8 @@ interface WalkInItem {
 
 export default function WalkInReceipt() {
   const navigate = useNavigate();
-  const { profile } = useAuth();
+  const { profile, primaryRole } = useAuth();
+  const activeRole = (primaryRole === 'pharmacist' || primaryRole === 'admin' ? primaryRole : 'receptionist') as UserRole;
   const { data: branch } = useMyBranch();
   const [isPrinting, setIsPrinting] = useState(false);
   const [printed, setPrinted] = useState(false);
@@ -88,9 +90,9 @@ export default function WalkInReceipt() {
 
   return (
     <RoleLayout
-      title="Walk-in Receipt"
-      subtitle="Print a receipt for ad-hoc sales (no patient file)"
-      role="receptionist"
+      title="Walk-in OTC Receipt"
+      subtitle="Print a receipt for ad-hoc / OTC sales (no patient file required)"
+      role={activeRole}
       userName={profile?.fullName}
     >
       <div className="max-w-3xl space-y-4">

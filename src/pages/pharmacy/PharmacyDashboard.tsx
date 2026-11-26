@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
 import { prescriptionService } from '@/services/prescriptionService';
-import { inventoryAPI } from '@/services/api';
+import { medicationService } from '@/services/medicationService';
 import { PrescriptionStatusEnum } from '@/types/prescription';
 import { cn } from '@/lib/utils';
 
@@ -32,16 +32,15 @@ import {
   ClipboardList,
   CreditCard,
   Send,
-  XCircle,
   ChevronRight,
   ArrowRight,
   Stethoscope,
   ShieldAlert,
-  Calendar,
   Printer,
   RefreshCw,
-  Sparkles,
   ShoppingBag,
+  PlugZap,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 const getId = (v: any) => v?._id || v?.id || v;
@@ -49,7 +48,7 @@ const patientName = (p: any) =>
   p ? `${p.firstName || ''} ${p.lastName || ''}`.trim() || 'Unknown Patient' : 'Unknown Patient';
 
 export default function PharmacyDashboard() {
-  const { profile, user } = useAuth();
+  const { profile } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
@@ -69,28 +68,58 @@ export default function PharmacyDashboard() {
     staleTime: 10000,
   });
 
-  const { data: lowStock = [] } = useQuery({
-    queryKey: ['inventory', 'low-stock'],
-    queryFn: () => inventoryAPI.getLowStock(),
-    refetchInterval: 5 * 60 * 1000,
+  // Pull live CAF tenant + fallback medication catalog for real stock checks
+  const {
+    data: cafCatalog = [],
+    refetch: refetchCatalog,
+    isFetching: catalogFetching,
+  } = useQuery({
+    queryKey: ['medications', 'pharmacy-caf-catalog'],
+    queryFn: () => medicationService.findAll(),
+    refetchInterval: 60 * 1000,
+    staleTime: 30 * 1000,
   });
 
-  const { data: expiringSoon = [] } = useQuery({
-    queryKey: ['inventory', 'expiring-soon'],
-    queryFn: () => inventoryAPI.getExpiringSoon(90),
-    refetchInterval: 5 * 60 * 1000,
+  const { data: cafStatus } = useQuery({
+    queryKey: ['medications', 'my-caf-status'],
+    queryFn: () => medicationService.getMyCafStatus(),
+    staleTime: 60 * 1000,
   });
+
+  // Lookup map by CAF product ID / Mongo ID and normalized name
+  const catalogLookup = useMemo(() => {
+    const byId = new Map<string, any>();
+    const byName = new Map<string, any>();
+    for (const med of cafCatalog) {
+      if (med._id) byId.set(String(med._id), med);
+      if (med.cafProductId) byId.set(String(med.cafProductId), med);
+      if (med.name) byName.set(String(med.name).toLowerCase().trim(), med);
+    }
+    return { byId, byName };
+  }, [cafCatalog]);
+
+  const lowStockItems = useMemo(() => {
+    return cafCatalog.filter((m: any) => {
+      const stock = Number(m.stockQuantity ?? 0);
+      const threshold = typeof m.reorderLevel === 'number' && m.reorderLevel > 0 ? m.reorderLevel : 10;
+      return stock > 0 && stock <= threshold;
+    });
+  }, [cafCatalog]);
+
+  const outOfStockItems = useMemo(() => {
+    return cafCatalog.filter((m: any) => Number(m.stockQuantity ?? 0) <= 0);
+  }, [cafCatalog]);
 
   const dispense = useMutation({
     mutationFn: (id: string) => prescriptionService.dispense(id, dispensingNotes.trim() || undefined),
-    onSuccess: () => {
-      toast.success('Prescription dispensed successfully. Pharmacy stock updated.');
-      setSelected(null);
+    onSuccess: (updatedRx: any) => {
+      const cafRef = updatedRx?.cafReceiptNumber ? ` (CAF #${updatedRx.cafReceiptNumber})` : '';
+      toast.success(`Prescription dispensed & deducted in CAF${cafRef}.`);
+      setSelected(updatedRx || null);
       setConfirmOpen(false);
       setDispensingNotes('');
       queryClient.invalidateQueries({ queryKey: ['prescriptions'] });
       queryClient.invalidateQueries({ queryKey: ['medications'] });
-      queryClient.invalidateQueries({ queryKey: ['inventory'] });
     },
     onError: (err: any) => {
       toast.error(err?.response?.data?.message || 'Failed to dispense prescription');
@@ -115,7 +144,6 @@ export default function PharmacyDashboard() {
     [prescriptions],
   );
 
-  // Filter by search
   const filter = (list: any[]) => {
     if (!searchTerm) return list;
     const q = searchTerm.toLowerCase();
@@ -165,8 +193,8 @@ export default function PharmacyDashboard() {
 
   return (
     <RoleLayout
-      title="Pharmacy Dispensary"
-      subtitle="Prescription fulfillment, inventory stock reconciliation, and patient counseling"
+      title="Pharmacy Dispensary (CAF Connected)"
+      subtitle="Prescription fulfillment, CAF tenant stock deduction, pack/substitute dispensing, and patient counseling"
       role="pharmacist"
       userName={profile?.fullName}
     >
@@ -204,45 +232,65 @@ export default function PharmacyDashboard() {
 
         <div
           onClick={() => navigate('/pharmacy/inventory')}
-          className="cursor-pointer rounded-xl border bg-card p-3 flex items-center justify-between shadow-xs hover:border-red-300 transition-colors"
+          className="cursor-pointer rounded-xl border bg-card p-3 flex items-center justify-between shadow-xs hover:border-amber-300 transition-colors"
         >
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Low Stock Alert</p>
-            <p className={cn('text-2xl font-bold mt-0.5', lowStock.length > 0 ? 'text-red-600' : 'text-foreground')}>
-              {lowStock.length}
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">CAF Low Stock</p>
+            <p className={cn('text-2xl font-bold mt-0.5', lowStockItems.length > 0 ? 'text-amber-600' : 'text-foreground')}>
+              {lowStockItems.length}
             </p>
           </div>
-          <div className="p-2.5 rounded-lg bg-red-50 text-red-600 dark:bg-red-950/30">
+          <div className="p-2.5 rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-950/30">
             <AlertTriangle className="w-5 h-5" />
           </div>
         </div>
 
         <div
           onClick={() => navigate('/pharmacy/inventory')}
-          className="cursor-pointer rounded-xl border bg-card p-3 flex items-center justify-between shadow-xs hover:border-orange-300 transition-colors"
+          className="cursor-pointer rounded-xl border bg-card p-3 flex items-center justify-between shadow-xs hover:border-red-300 transition-colors"
         >
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Expiring (90d)</p>
-            <p className={cn('text-2xl font-bold mt-0.5', expiringSoon.length > 0 ? 'text-orange-600' : 'text-foreground')}>
-              {expiringSoon.length}
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">CAF Out of Stock</p>
+            <p className={cn('text-2xl font-bold mt-0.5', outOfStockItems.length > 0 ? 'text-red-600' : 'text-foreground')}>
+              {outOfStockItems.length}
             </p>
           </div>
-          <div className="p-2.5 rounded-lg bg-orange-50 text-orange-600 dark:bg-orange-950/30">
-            <Calendar className="w-5 h-5" />
+          <div className="p-2.5 rounded-lg bg-red-50 text-red-600 dark:bg-red-950/30">
+            <Package className="w-5 h-5" />
           </div>
         </div>
       </div>
 
-      {/* ───────── SEARCH & ACTION TOOLBAR ───────── */}
+      {/* ───────── SEARCH & CAF TENANT TOOLBAR ───────── */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4 bg-card border rounded-xl p-3 shadow-xs">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search patient name, code, or prescription #..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-8 h-9 text-sm"
-          />
+        <div className="flex flex-wrap items-center gap-2.5 flex-1">
+          <div className="relative flex-1 min-w-[220px] max-w-md">
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Search patient name or prescription #..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-8 h-9 text-sm"
+            />
+          </div>
+
+          {cafStatus && (
+            <Badge
+              variant="outline"
+              title={cafStatus.hint}
+              className={cn(
+                'h-7 gap-1.5 px-2.5 text-[11px] font-medium',
+                cafStatus.cafConfigured
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-amber-300 bg-amber-50 text-amber-800',
+              )}
+            >
+              <PlugZap className="w-3.5 h-3.5" />
+              {cafStatus.cafConfigured
+                ? `CAF Tenant Active (${cafCatalog.length} SKUs)`
+                : 'CAF Tenant Not Configured'}
+            </Badge>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -250,10 +298,13 @@ export default function PharmacyDashboard() {
             variant="ghost"
             size="sm"
             className="h-9 text-xs gap-1"
-            onClick={() => refetchPrescriptions()}
+            onClick={() => {
+              refetchPrescriptions();
+              refetchCatalog();
+            }}
           >
-            <RefreshCw className={cn('w-3.5 h-3.5', isFetching && 'animate-spin')} />
-            Refresh
+            <RefreshCw className={cn('w-3.5 h-3.5', (isFetching || catalogFetching) && 'animate-spin')} />
+            Sync CAF
           </Button>
 
           <Button
@@ -263,13 +314,13 @@ export default function PharmacyDashboard() {
             onClick={() => navigate('/pharmacy/inventory')}
           >
             <Package className="w-3.5 h-3.5" />
-            Inventory & Stock
+            CAF Catalog &amp; Stock
           </Button>
 
           <Button
             size="sm"
             className="h-9 text-xs gap-1.5"
-            onClick={() => navigate('/reception/orders')}
+            onClick={() => navigate('/reception/walk-in-receipt')}
           >
             <ShoppingBag className="w-3.5 h-3.5" />
             Walk-in OTC
@@ -401,7 +452,7 @@ export default function PharmacyDashboard() {
                           badge={
                             <Badge variant="outline" className="bg-slate-100 text-slate-700 text-[10px]">
                               <CheckCircle className="w-3 h-3 mr-0.5 text-emerald-600" />
-                              Dispensed
+                              {rx.cafReceiptNumber ? `CAF #${rx.cafReceiptNumber}` : 'Dispensed'}
                             </Badge>
                           }
                         />
@@ -413,24 +464,24 @@ export default function PharmacyDashboard() {
             </Tabs>
           </div>
 
-          {/* Quick stock warning cards */}
-          {lowStock.length > 0 && (
-            <div className="bg-card border rounded-xl shadow-xs border-l-4 border-l-red-500 overflow-hidden">
+          {/* CAF Low Stock Warning Card */}
+          {lowStockItems.length > 0 && (
+            <div className="bg-card border rounded-xl shadow-xs border-l-4 border-l-amber-500 overflow-hidden">
               <div className="px-4 py-2.5 border-b bg-muted/20 flex items-center justify-between">
-                <h3 className="font-semibold text-xs flex items-center gap-1.5 text-red-700 dark:text-red-400">
+                <h3 className="font-semibold text-xs flex items-center gap-1.5 text-amber-800 dark:text-amber-400">
                   <AlertTriangle className="w-3.5 h-3.5" />
-                  Urgent Stock Reorder Needed
+                  CAF Tenant Low Stock ({lowStockItems.length})
                 </h3>
                 <Button variant="ghost" size="sm" className="text-xs h-6 px-1.5" onClick={() => navigate('/pharmacy/inventory')}>
-                  View all <ArrowRight className="w-3 h-3 ml-0.5" />
+                  View catalog <ArrowRight className="w-3 h-3 ml-0.5" />
                 </Button>
               </div>
               <div className="divide-y">
-                {lowStock.slice(0, 3).map((m: any) => (
+                {lowStockItems.slice(0, 4).map((m: any) => (
                   <div key={m._id} className="px-4 py-2 flex items-center justify-between text-xs">
                     <p className="font-medium truncate max-w-[200px]">{m.name}</p>
-                    <Badge variant="destructive" className="text-[10px] h-4.5">
-                      {m.stockQuantity} remaining
+                    <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] h-4.5">
+                      {m.stockQuantity} {m.unit || 'left'}
                     </Badge>
                   </div>
                 ))}
@@ -444,7 +495,9 @@ export default function PharmacyDashboard() {
           {selected ? (
             <PrescriptionDetail
               rx={selected}
+              catalogLookup={catalogLookup}
               onDispense={() => setConfirmOpen(true)}
+              onAdvancedDispense={() => navigate(`/reception/dispense/${getId(selected)}`)}
               isPending={dispense.isPending}
               interactions={checkInteractions(selected.items || [])}
             />
@@ -455,11 +508,11 @@ export default function PharmacyDashboard() {
               </div>
               <p className="text-lg font-semibold text-foreground">Select Prescription to Dispense</p>
               <p className="text-xs text-muted-foreground mt-1 max-w-sm">
-                Choose a patient order from the queue to verify inventory stock availability, check drug-drug interactions, and fulfill medication.
+                Choose a patient order from the queue to check live CAF tenant stock, pack sizes, drug interactions, and deduct stock via CAF checkout.
               </p>
               {paidWaiting.length > 0 && (
                 <div className="mt-4 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-800 text-xs font-medium border border-emerald-200">
-                  {paidWaiting.length} prescription(s) paid and ready for immediate dispensing
+                  {paidWaiting.length} prescription(s) paid and ready for immediate CAF dispensing
                 </div>
               )}
             </div>
@@ -473,12 +526,12 @@ export default function PharmacyDashboard() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Pill className="w-5 h-5 text-primary" />
-              Confirm Medication Dispensation
+              Confirm CAF Dispense &amp; Checkout
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <p className="text-xs text-muted-foreground">
-              Confirming will mark this prescription as fulfilled and automatically deduct the items from pharmacy stock.
+              Confirming fulfills this prescription in EMR and runs an idempotent checkout against your branch&apos;s CAF tenant inventory.
             </p>
 
             <div className="border rounded-lg divide-y max-h-56 overflow-y-auto">
@@ -504,7 +557,7 @@ export default function PharmacyDashboard() {
 
             <div>
               <label className="text-xs font-semibold text-foreground block mb-1">
-                Pharmacist Dispensing Notes & Counseling Log (Optional)
+                Pharmacist Dispensing Notes &amp; Counseling Log (Optional)
               </label>
               <textarea
                 className="w-full border rounded-lg p-2.5 text-xs resize-none focus:outline-none focus:ring-2 focus:ring-primary"
@@ -531,7 +584,7 @@ export default function PharmacyDashboard() {
               ) : (
                 <Send className="w-4 h-4" />
               )}
-              Confirm Dispense & Deduct Stock
+              Confirm &amp; Deduct in CAF
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -576,13 +629,25 @@ function PrescriptionRow({
 }
 
 function PrescriptionDetail({
-  rx, onDispense, isPending, interactions,
-}: { rx: any; onDispense: () => void; isPending: boolean; interactions: string[] }) {
+  rx,
+  catalogLookup,
+  onDispense,
+  onAdvancedDispense,
+  isPending,
+  interactions,
+}: {
+  rx: any;
+  catalogLookup: { byId: Map<string, any>; byName: Map<string, any> };
+  onDispense: () => void;
+  onAdvancedDispense: () => void;
+  isPending: boolean;
+  interactions: string[];
+}) {
   const isDispensed = rx.status === 'dispensed';
   const isUnpaid = rx.status === 'pending' && !rx.isPaid;
   const canDispense = rx.status === 'pending' && rx.isPaid;
   const patient = rx.patientId;
-  const total = rx.totalAmount || rx.items?.reduce((s: number, i: any) => s + (i.quantity * (i.unitPrice || 0)), 0) || 0;
+  const total = rx.actualTotalAmount || rx.totalAmount || rx.items?.reduce((s: number, i: any) => s + (i.quantity * (i.unitPrice || 0)), 0) || 0;
   const patientAllergies = patient?.allergies || patient?.allergyDetails || [];
   const hasAlerts = interactions.length > 0 || patientAllergies.length > 0;
 
@@ -605,6 +670,11 @@ function PrescriptionDetail({
               <Badge variant="outline" className="font-mono text-xs">
                 {rx.prescriptionNumber}
               </Badge>
+              {rx.cafReceiptNumber && (
+                <Badge variant="outline" className="border-purple-200 bg-purple-50 text-purple-800 font-mono text-[11px]">
+                  CAF #{rx.cafReceiptNumber}
+                </Badge>
+              )}
             </div>
             <div className="flex items-center gap-2.5 mt-1.5 text-xs text-muted-foreground flex-wrap">
               {patient?.patientId && <span className="font-mono">{patient.patientId}</span>}
@@ -629,7 +699,6 @@ function PrescriptionDetail({
               </div>
             )}
 
-            {/* Allergy Alerts */}
             {patientAllergies.length > 0 && (
               <Alert variant="destructive" className="mt-3 py-2 px-3">
                 <ShieldAlert className="w-4 h-4" />
@@ -640,7 +709,6 @@ function PrescriptionDetail({
               </Alert>
             )}
 
-            {/* Drug Interaction Alerts */}
             {interactions.length > 0 && (
               <Alert className="mt-3 py-2 px-3 border-amber-300 bg-amber-50 dark:bg-amber-950/30">
                 <AlertTriangle className="w-4 h-4 text-amber-600" />
@@ -662,7 +730,7 @@ function PrescriptionDetail({
             {isDispensed && (
               <Badge className="bg-emerald-600 gap-1 text-xs py-1">
                 <CheckCircle className="w-3.5 h-3.5" />
-                Fulfilled
+                Fulfilled in CAF
               </Badge>
             )}
             {canDispense && (
@@ -681,26 +749,56 @@ function PrescriptionDetail({
 
       {/* Medications List */}
       <div className="p-5 space-y-4">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Prescribed Medications & Stock Check
-        </h3>
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Prescribed Items &amp; Live CAF Tenant Stock
+          </h3>
+          {canDispense && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs gap-1 text-primary"
+              onClick={onAdvancedDispense}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              Packs / Substitute
+            </Button>
+          )}
+        </div>
 
         {rx.items?.length === 0 ? (
           <p className="text-sm text-muted-foreground">No prescription items found.</p>
         ) : (
           <div className="border rounded-xl overflow-hidden divide-y">
             {rx.items?.map((item: any, i: number) => {
-              const medication = typeof item.medicationId === 'object' ? item.medicationId : null;
-              const stock = medication?.stockQuantity;
+              const populatedMed = typeof item.medicationId === 'object' ? item.medicationId : null;
+              const rawMedId = populatedMed ? String(populatedMed._id || populatedMed.id) : String(item.medicationId || '');
+              const catalogMed =
+                catalogLookup.byId.get(rawMedId) ||
+                catalogLookup.byName.get(String(item.medicationName || '').toLowerCase().trim()) ||
+                populatedMed;
+
+              const isCaf = Boolean(catalogMed?.__cafProduct || catalogMed?.isCafSourced || item.isCafSourced);
+              const stock = typeof catalogMed?.stockQuantity === 'number' ? catalogMed.stockQuantity : undefined;
               const hasStockInfo = typeof stock === 'number';
-              const enoughStock = hasStockInfo ? stock >= item.quantity : true;
+              const enoughStock = hasStockInfo ? stock >= Number(item.quantity || 1) : true;
+              const unitLabel = catalogMed?.baseUnit || catalogMed?.unit || '';
+              const packHint = Array.isArray(catalogMed?.packSizes) && catalogMed.packSizes.length > 0
+                ? catalogMed.packSizes.map((p: any) => `${p.name || 'Pack'} (${p.unitsPerPack || p.quantityPerPack || 1})`).join(', ')
+                : null;
 
               return (
                 <div key={i} className="p-4 hover:bg-muted/20 transition-colors">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <p className="font-bold text-sm text-foreground">{item.medicationName}</p>
+                        {isCaf && (
+                          <Badge variant="outline" className="border-purple-200 bg-purple-50 text-purple-700 text-[10px] h-5">
+                            CAF
+                          </Badge>
+                        )}
                         {hasStockInfo && (
                           <Badge
                             variant="outline"
@@ -711,7 +809,9 @@ function PrescriptionDetail({
                                 : 'border-red-300 text-red-700 bg-red-50',
                             )}
                           >
-                            {enoughStock ? `In Stock (${stock} avail)` : `Low Stock (only ${stock} left)`}
+                            {enoughStock
+                              ? `CAF Stock: ${stock} ${unitLabel}`.trim()
+                              : `Insufficient in CAF (${stock} ${unitLabel} left)`.trim()}
                           </Badge>
                         )}
                       </div>
@@ -722,6 +822,12 @@ function PrescriptionDetail({
                         <span className="text-foreground font-medium">{item.duration}</span>
                         {item.route && item.route !== 'oral' && ` • Route: ${item.route}`}
                       </p>
+
+                      {packHint && (
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                          CAF packs: {packHint}
+                        </p>
+                      )}
 
                       {item.instructions && (
                         <p className="text-xs italic text-muted-foreground mt-1.5 bg-muted/50 rounded-md px-2.5 py-1">
@@ -740,9 +846,9 @@ function PrescriptionDetail({
                       <Badge variant={enoughStock ? 'outline' : 'destructive'} className="text-xs font-mono font-bold">
                         Qty {item.quantity}
                       </Badge>
-                      {item.unitPrice > 0 && (
+                      {(item.unitPrice || catalogMed?.unitPrice) > 0 && (
                         <p className="text-xs text-muted-foreground mt-1">
-                          @ Le {Number(item.unitPrice).toLocaleString()}
+                          @ Le {Number(item.unitPrice || catalogMed?.unitPrice || 0).toLocaleString()}
                         </p>
                       )}
                     </div>
@@ -756,7 +862,7 @@ function PrescriptionDetail({
         {rx.notes && (
           <div className="rounded-lg bg-muted/40 p-3 text-xs">
             <p className="font-semibold text-muted-foreground uppercase text-[10px] tracking-wider mb-1">
-              Doctor's Clinical Notes
+              Doctor&apos;s Clinical Notes
             </p>
             <p className="text-foreground">{rx.notes}</p>
           </div>
@@ -777,10 +883,10 @@ function PrescriptionDetail({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
           <div>
             <p className="text-xs text-muted-foreground">Prescription Total</p>
-            <p className="text-2xl font-extrabold text-foreground">Le {total.toLocaleString()}</p>
+            <p className="text-2xl font-extrabold text-foreground">Le {Number(total || 0).toLocaleString()}</p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -794,22 +900,34 @@ function PrescriptionDetail({
             </Button>
 
             {canDispense && (
-              <Button size="default" className="font-bold gap-1.5 shadow-xs" onClick={onDispense} disabled={isPending}>
-                {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Pill className="w-4 h-4" />}
-                Dispense & Deduct Stock
-              </Button>
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-xs gap-1"
+                  onClick={onAdvancedDispense}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  Adjust Packs / Substitute
+                </Button>
+                <Button size="default" className="font-bold gap-1.5 shadow-xs" onClick={onDispense} disabled={isPending}>
+                  {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Pill className="w-4 h-4" />}
+                  Quick Dispense (CAF)
+                </Button>
+              </>
             )}
 
             {isUnpaid && (
               <div className="px-3 py-1.5 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 text-amber-800 dark:text-amber-300 rounded-lg text-xs font-medium">
-                Pending cashier payment
+                Pending cashier payment at Reception
               </div>
             )}
 
             {isDispensed && (
               <div className="px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 text-emerald-800 dark:text-emerald-300 rounded-lg text-xs font-medium flex items-center gap-1.5">
                 <CheckCircle className="w-3.5 h-3.5" />
-                Dispensed on {new Date(rx.dispensedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                Dispensed {new Date(rx.dispensedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                {rx.cafReceiptNumber ? ` • CAF #${rx.cafReceiptNumber}` : ''}
               </div>
             )}
           </div>

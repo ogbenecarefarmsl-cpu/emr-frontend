@@ -108,6 +108,11 @@ export const medicationService = {
     return response.data;
   },
 
+  async getMyCafStatus(): Promise<{ jwtBranchId: string | null; cafConfigured: boolean; hint: string }> {
+    const response = await api.get('/medications/my-caf-status');
+    return response.data;
+  },
+
   async deactivate(id: string): Promise<any> {
     const response = await api.delete(`/medications/${id}`);
     return response.data;

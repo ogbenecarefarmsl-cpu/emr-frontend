@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { useAuth } from './AuthContext';
 import { useQueryClient } from '@tanstack/react-query';
@@ -26,11 +26,17 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
   const [isConnected, setIsConnected] = useState(false);
   const [connectedClients, setConnectedClients] = useState(0);
 
+  // Keep latest roles in a ref so role changes never tear down & recreate the active socket
+  const rolesRef = useRef<string[]>(roles);
+  useEffect(() => {
+    rolesRef.current = roles;
+  }, [roles]);
+
   useEffect(() => {
     if (!user) return;
 
     const hasRole = (...allowedRoles: string[]) =>
-      roles.some((role) => allowedRoles.includes(role));
+      rolesRef.current.some((role) => allowedRoles.includes(role));
 
     const getPatientName = (payload: any) => {
       const patient = payload?.patient || payload?.patientId || payload?.patient_id;
@@ -38,7 +44,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
         return `${patient.firstName || ''} ${patient.lastName || ''}`.trim();
       }
       if (payload?.patientName) return payload.patientName;
-      return 'Unknown patient';
+      return 'Patient';
     };
 
     const getVisitNumber = (visit: any) =>
@@ -48,10 +54,13 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       queryClient.invalidateQueries({ queryKey: ['visits'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['doctor-dashboard'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['reception-dashboard'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['patient-chart'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['prescriptions'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['treatment-plans'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['patients'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['results'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'], exact: false });
     };
 
     const invalidateRevenueFlow = () => {
@@ -59,46 +68,38 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       queryClient.invalidateQueries({ queryKey: ['payment-stats'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['payment-history'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['outstanding-balances'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['patient-outstanding'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['daily-income'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['revenue'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'], exact: false });
     };
 
-    // Get backend URL from environment or use LAN IP
     const backendUrl = normalizeApiBaseUrl(import.meta.env.VITE_API_URL || 'http://localhost:3000');
-    const token = localStorage.getItem('access_token'); // Use same key as in api.ts
+    const token = localStorage.getItem('access_token');
 
-    // Create socket connection
     const newSocket = io(`${backendUrl}/realtime`, {
       auth: { token },
       reconnection: true,
       reconnectionDelay: 1000,
-      reconnectionAttempts: 10,
-      transports: ['websocket', 'polling'], // Try both transports
+      reconnectionDelayMax: 5000,
+      reconnectionAttempts: Infinity,
+      transports: ['websocket', 'polling'],
     });
 
-    // Connection events
     newSocket.on('connect', () => {
       setIsConnected(true);
-      toast.success('Real-time updates connected');
+      // Refresh active queues upon reconnect so no state drift occurs
+      invalidateClinicalFlow();
     });
 
     newSocket.on('disconnect', () => {
       setIsConnected(false);
-      toast.warning('Real-time updates disconnected');
-    });
-
-    newSocket.on('connected', (data) => {
     });
 
     newSocket.on('connect_error', (error) => {
-      console.error('WebSocket connection error:', error);
-      console.error('Error details:', error.message, (error as any).description, (error as any).context);
       setIsConnected(false);
-      
-      // Don't show toast for every connection attempt
       if (error.message.includes('Authentication')) {
-        toast.error('WebSocket authentication failed');
+        toast.error('Real-time authentication expired — please sign in again');
       }
     });
 
@@ -106,18 +107,112 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       setConnectedClients(count);
     });
 
-    // ── Notification Event Handlers ──────────────────────────────────────
-
-    // Critical result alert
-    newSocket.on('result:critical', (result: any) => {
-      if (import.meta.env.DEV) {
-        console.log('Critical result received:', result);
+    // ── Patients ─────────────────────────────────────────────────────────
+    newSocket.on('patient:created', (patient: any) => {
+      queryClient.invalidateQueries({ queryKey: ['patients'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['reception-dashboard'], exact: false });
+      if (hasRole('receptionist', 'admin')) {
+        toast.info(`New patient registered: ${patient?.firstName || ''} ${patient?.lastName || ''}`.trim());
       }
-      
-      // Play urgent sound (3 repetitions)
+    });
+
+    // ── Clinical Orders & LIS Sync ───────────────────────────────────────
+    newSocket.on('order:created', (order: any) => {
+      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['patient-chart'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['reception-dashboard'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['visits'], exact: false });
+
+      const patientName = getPatientName(order);
+      const testCount = order?.order_tests?.length || order?.tests?.length || 0;
+
+      if (hasRole('receptionist', 'admin')) {
+        soundService.play('new-order');
+        toast.success(`New Order: ${order.orderNumber}`, {
+          description: `${patientName} — ${testCount} item(s) awaiting payment`,
+          duration: 8000,
+        });
+        notificationService.notifyNewOrder(order.orderNumber, patientName);
+      }
+    });
+
+    newSocket.on('order:updated', (order: any) => {
+      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['patient-chart'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['reception-dashboard'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['visits'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['doctor-dashboard'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'integration-jobs'], exact: false });
+      invalidateRevenueFlow();
+
+      const patientName = getPatientName(order);
+      const orderNumber = order?.orderNumber || order?.order_number || 'Clinical order';
+      const isPaid = order?.paymentStatus === 'paid' || order?.payment_status === 'paid';
+
+      if (isPaid && order?.orderType === 'lab' && hasRole('lab_tech')) {
+        soundService.play('payment-received');
+        toast.success('Paid lab order ready', {
+          description: `${orderNumber} — ${patientName}`,
+          duration: 7000,
+        });
+      }
+
+      if (order?.lisSyncStatus === 'failed' && hasRole('doctor', 'receptionist', 'admin')) {
+        toast.warning(`LIS sync failed for ${orderNumber}`, {
+          description: order?.lisSyncError || 'Will retry automatically or click Retry LIS Sync',
+          duration: 8000,
+        });
+      }
+    });
+
+    newSocket.on('order:status_changed', (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['patient-chart'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['reception-dashboard'], exact: false });
+      invalidateRevenueFlow();
+      if (hasRole('doctor', 'receptionist', 'lab_tech', 'admin') && data?.orderNumber) {
+        toast.info(`Order ${data.orderNumber}: ${String(data.status || '').replace(/_/g, ' ')}`);
+      }
+    });
+
+    // ── Treatment Plans (Bundled Doctor Care -> Reception -> Pharmacy/LIS) ─
+    newSocket.on('treatment-plan:created', () => {
+      queryClient.invalidateQueries({ queryKey: ['treatment-plans'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['patient-chart'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['visits'], exact: false });
+    });
+
+    newSocket.on('treatment-plan:sent', (plan: any) => {
+      queryClient.invalidateQueries({ queryKey: ['treatment-plans'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['reception-dashboard'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['prescriptions'], exact: false });
+      if (hasRole('receptionist', 'admin')) {
+        soundService.play('new-order');
+        toast.success(`Treatment Plan Sent to Cashier`, {
+          description: `${plan?.planNumber || 'Plan'} — ${getPatientName(plan)} ready for checkout`,
+          duration: 10000,
+        });
+      }
+    });
+
+    newSocket.on('treatment-plan:paid', (payload: any) => {
+      invalidateClinicalFlow();
+      invalidateRevenueFlow();
+      if (hasRole('doctor', 'nurse', 'pharmacist', 'admin')) {
+        soundService.play('payment-received');
+        toast.success(`Treatment Plan Paid`, {
+          description: `${payload?.planNumber || 'Treatment plan'} settled — orders & prescriptions unlocked`,
+          duration: 8000,
+        });
+      }
+    });
+
+    // ── LIS & Bedside Lab Results ────────────────────────────────────────
+    newSocket.on('result:critical', (result: any) => {
+      queryClient.invalidateQueries({ queryKey: ['results'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['patient-chart'], exact: false });
       soundService.play('urgent-order');
-      
-      // Show browser notification
       notificationService.show({
         title: 'Critical result',
         body: `${result.testCode}: ${result.value} ${result.unit || ''}`.trim(),
@@ -125,250 +220,119 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
         sound: 'urgent-order',
         requireInteraction: true,
       });
-      
-      // Show toast
       toast.error(
-        `🚨 CRITICAL RESULT: ${result.testCode} = ${result.value} ${result.unit || ''}`,
-        {
-          duration: 15000,
-          important: true,
-        }
+        `CRITICAL RESULT: ${result.testName || result.testCode} = ${result.value} ${result.unit || ''}`,
+        { duration: 15000, important: true },
       );
     });
 
-    // New order created
-    newSocket.on('order:created', (order: any) => {
-      if (import.meta.env.DEV) {
-        console.log('New order created:', order.orderNumber);
-      }
-      
-      // Invalidate ALL order-related queries so all pages see the new order
-      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['patients'], exact: false });
-      
-      // Play LOUD new order sound
-      soundService.play('new-order');
-      
-      // Show toast to ALL users
-      const patientName = order.patient?.firstName 
-        ? `${order.patient.firstName} ${order.patient.lastName || ''}`.trim()
-        : 'Unknown Patient';
-      const testCount = order.order_tests?.length || order.tests?.length || 0;
-      
-      toast.success(`NEW ORDER: ${order.orderNumber}`, {
-        description: `${patientName} — ${testCount} test(s)`,
-        duration: 10000,
-        important: true,
-      });
-      
-      // Browser notification for reception staff
-      if (hasRole('receptionist')) {
-        notificationService.notifyNewOrder(order.orderNumber, patientName);
-      }
-    });
-
-    // Sample collected
-    newSocket.on('sample:collected', (sample: any) => {
-      if (import.meta.env.DEV) {
-        console.log('Sample collected:', sample);
-      }
-      
-      // Invalidate so queues update everywhere
-      queryClient.invalidateQueries({ queryKey: ['samples'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
-      
-      // Play sample ready sound
-      soundService.play('sample-collected');
-      
-      // Show notification for lab staff
-      if (hasRole('lab_tech', 'admin')) {
-        notificationService.notifySampleCollected(
-          sample.orderNumber || 'Unknown',
-          sample.patientName || 'Unknown',
-        );
-        
-        toast.success('Sample collected and ready for processing', {
-          description: `Order: ${sample.orderNumber}`,
-        });
-      }
-    });
-
-    // Unmatched result from analyzer
-    newSocket.on('result:unmatched', (result: any) => {
-      if (import.meta.env.DEV) {
-        console.log('Unmatched result:', result);
-      }
-      
-      // Play warning sound
-      soundService.play('urgent-order');
-      
-      // Show notification for lab staff
-      if (user?.roles?.includes('lab_tech') || user?.roles?.includes('admin')) {
-        notificationService.show({
-          title: 'Unmatched analyzer result',
-          body: `${result.testCode}: ${result.value} from ${result.machineName || 'Unknown machine'}`,
-          tag: `unmatched-${result._id || result.testCode}`,
-          sound: 'urgent-order',
-        });
-        
-        toast.warning('Unmatched result requires manual matching', {
-          description: `${result.testCode} from ${result.machineName}`,
-          duration: 10000,
-        });
-      }
-    });
-
-    // Machine status changed
-    newSocket.on('machine:updated', (machine: any) => {
-      if (import.meta.env.DEV) {
-        console.log('Machine status changed:', machine);
-      }
-      
-      // Play error sound if machine has error
-      if (machine.status === 'error' || machine.status === 'maintenance') {
-        soundService.play('urgent-order');
-        
-        notificationService.show({
-          title: `Machine alert: ${machine.name}`,
-          body: `${machine.status}: ${machine.statusMessage || 'Status changed'}`,
-          tag: `machine-${machine._id || machine.id || machine.name}`,
-          sound: 'urgent-order',
-        });
-        
-        toast.error(`Machine Alert: ${machine.name}`, {
-          description: `Status: ${machine.status}`,
-        });
-      }
-    });
-
-    // Result created — invalidate globally
     newSocket.on('result:created', (result: any) => {
       queryClient.invalidateQueries({ queryKey: ['results'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['patient-chart'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
-
-      // Play loud sound when results come from analyzer
-      if (result.source === 'automated') {
-        soundService.play('results-ready');
-        toast.success('Results received from analyzer', {
-          description: `${result.testCode}: ${result.value} — Order ${result.orderNumber || ''}`,
-          duration: 5000,
-        });
-      }
-    });
-
-    // Machine received results batch
-    newSocket.on('machine:result_received', (data: any) => {
-      if (import.meta.env.DEV) {
-        console.log('Machine result received:', data);
-      }
-      
-      queryClient.invalidateQueries({ queryKey: ['results'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
-      
-      // Play loud alert sound
-      soundService.play('results-ready');
-      
-      toast.success(`${data.resultCount} results from ${data.machineName}`, {
-        description: data.orderNumber ? `Order ${data.orderNumber}` : 'Results ready for review',
-        duration: 8000,
-      });
-    });
-
-    // Result verified
-    newSocket.on('result:verified', (result: any) => {
-      if (import.meta.env.DEV) {
-        console.log('Result verified:', result);
-      }
-      
-      // Invalidate so report pages and order lists update
-      queryClient.invalidateQueries({ queryKey: ['results'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
-      
-      // Play success sound
-      soundService.play('results-ready');
-      
-      toast.success('Result verified', {
-        description: `${result.testCode} for order ${result.orderId?.orderNumber}`,
-      });
-    });
-
-    // Order status changed
-    newSocket.on('order:status_changed', (data: any) => {
-      if (import.meta.env.DEV) {
-        console.log('Order status changed:', data);
-      }
-      
-      // Invalidate ALL order queries so the status change is reflected everywhere
-      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['reception-dashboard'], exact: false });
-      invalidateRevenueFlow();
-      
-      toast.info('Order status updated', {
-        description: `${data.orderNumber}: ${data.status}`,
-      });
-    });
-
-    newSocket.on('order:updated', (order: any) => {
-      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['reception-dashboard'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['visits'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['doctor-dashboard'], exact: false });
-      invalidateRevenueFlow();
 
-      const patientName = getPatientName(order);
-      const orderNumber = order?.orderNumber || order?.order_number || 'Clinical order';
-      const isPaid = order?.paymentStatus === 'paid' || order?.payment_status === 'paid';
-
-      if (isPaid && order?.orderType === 'lab' && hasRole('lab_tech', 'admin')) {
-        soundService.play('payment-received');
-        toast.success('Paid order ready', {
-          description: `${orderNumber} - ${patientName}`,
-          duration: 8000,
-        });
-      }
-
-      if (isPaid && order?.orderType === 'pharmacy' && hasRole('pharmacist', 'admin')) {
-        soundService.play('payment-received');
-        toast.success('Paid pharmacy order ready', {
-          description: `${orderNumber} - ${patientName}`,
-          duration: 8000,
-        });
-      }
-    });
-
-    newSocket.on('visit:status_updated', (payload: any) => {
-      invalidateClinicalFlow();
-      const status = payload?.status;
-
-      if (status === 'results_ready' && hasRole('doctor', 'admin')) {
+      if (result.source === 'automated' && hasRole('doctor', 'lab_tech', 'admin')) {
         soundService.play('results-ready');
-        toast.success('New result available', {
-          description: 'A patient visit has results ready for doctor review',
-          duration: 10000,
-        });
-      }
-
-      if (status === 'awaiting_dispensing' && hasRole('pharmacist', 'admin')) {
-        soundService.play('payment-received');
-        toast.success('Prescription ready to dispense', {
-          description: 'A paid prescription has entered the pharmacy queue',
-          duration: 10000,
-        });
-      }
-
-      if (status === 'awaiting_doctor_review' && hasRole('doctor', 'admin')) {
-        toast.success('Patient ready for doctor review', {
-          description: 'A department action is complete and the encounter is back with the doctor',
-          duration: 10000,
+        toast.success('Result received', {
+          description: `${result.testName || result.testCode}: ${result.value} ${result.unit || ''}`,
+          duration: 6000,
         });
       }
     });
 
+    newSocket.on('result:verified', (result: any) => {
+      queryClient.invalidateQueries({ queryKey: ['results'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['patient-chart'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
+      if (hasRole('doctor', 'specialist', 'nurse', 'admin')) {
+        soundService.play('results-ready');
+        toast.success('Lab result verified', {
+          description: `${result.testName || result.testCode}`,
+        });
+      }
+    });
+
+    newSocket.on('sample:collected', (sample: any) => {
+      queryClient.invalidateQueries({ queryKey: ['samples'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
+      if (hasRole('lab_tech')) {
+        soundService.play('sample-collected');
+        toast.success('Sample collected', { description: `Order: ${sample.orderNumber || ''}` });
+      }
+    });
+
+    newSocket.on('machine:result_received', (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ['results'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
+      if (hasRole('lab_tech', 'admin')) {
+        soundService.play('results-ready');
+        toast.success(`${data.resultCount} results from ${data.machineName}`);
+      }
+    });
+
+    newSocket.on('result:unmatched', (result: any) => {
+      if (hasRole('lab_tech', 'admin')) {
+        soundService.play('urgent-order');
+        toast.warning('Unmatched analyzer result', {
+          description: `${result.testCode} from ${result.machineName}`,
+        });
+      }
+    });
+
+    newSocket.on('machine:updated', (machine: any) => {
+      queryClient.invalidateQueries({ queryKey: ['machines'], exact: false });
+      if ((machine.status === 'error' || machine.status === 'maintenance') && hasRole('lab_tech', 'admin')) {
+        soundService.play('urgent-order');
+        toast.error(`Machine Alert: ${machine.name}`, { description: `Status: ${machine.status}` });
+      }
+    });
+
+    // ── Patient Visit Lifecycle (Reception -> Triage -> Doctor -> LIS/CAF) ─
     newSocket.on('visit:created', (visit: any) => {
       invalidateClinicalFlow();
       if (hasRole('receptionist', 'admin')) {
-        toast.info('Visit created', {
-          description: `${getVisitNumber(visit)} - ${getPatientName(visit)}`,
+        toast.info('Visit started', {
+          description: `${getVisitNumber(visit)} — ${getPatientName(visit)}`,
+        });
+      }
+    });
+
+    newSocket.on('visit:updated', () => {
+      queryClient.invalidateQueries({ queryKey: ['visits'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['patient-chart'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['doctor-dashboard'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['reception-dashboard'], exact: false });
+    });
+
+    newSocket.on('visit:accepted', () => {
+      invalidateClinicalFlow();
+    });
+
+    newSocket.on('visit:doctor_assigned', () => {
+      invalidateClinicalFlow();
+    });
+
+    newSocket.on('visit:referred', (visit: any) => {
+      invalidateClinicalFlow();
+      if (hasRole('doctor', 'specialist', 'receptionist', 'admin')) {
+        toast.info('Specialist referral recorded', {
+          description: `${getVisitNumber(visit)} — ${getPatientName(visit)}`,
+        });
+      }
+    });
+
+    newSocket.on('visit:completed', () => {
+      invalidateClinicalFlow();
+    });
+
+    newSocket.on('visit:rapid_test_result_added', (visit: any) => {
+      invalidateClinicalFlow();
+      if (hasRole('doctor', 'specialist', 'nurse')) {
+        soundService.play('results-ready');
+        toast.success('Bedside rapid test recorded', {
+          description: `${getPatientName(visit)} — point-of-care result added to chart`,
+          duration: 8000,
         });
       }
     });
@@ -376,10 +340,10 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     newSocket.on('visit:consultation_paid', (visit: any) => {
       invalidateClinicalFlow();
       invalidateRevenueFlow();
-      if (hasRole('doctor', 'nurse', 'admin')) {
+      if (hasRole('nurse', 'doctor', 'admin')) {
         soundService.play('payment-received');
-        toast.success(hasRole('nurse') ? 'Patient ready for triage' : 'Patient sent to nurse vitals', {
-          description: `${getVisitNumber(visit)} - ${getPatientName(visit)}`,
+        toast.success(hasRole('nurse') ? 'New patient in Vitals Queue' : 'Consultation paid — queued for vitals', {
+          description: `${getVisitNumber(visit)} — ${getPatientName(visit)}`,
           duration: 8000,
         });
       }
@@ -387,10 +351,10 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
 
     newSocket.on('visit:triage_completed', (visit: any) => {
       invalidateClinicalFlow();
-      if (hasRole('doctor', 'admin')) {
+      if (hasRole('doctor', 'specialist', 'admin')) {
         soundService.play('new-order');
-        toast.success('Triage completed', {
-          description: `${getVisitNumber(visit)} is ready for consultation`,
+        toast.success('Patient triaged & ready', {
+          description: `${getPatientName(visit)} (${getVisitNumber(visit)}) is waiting for consultation`,
           duration: 8000,
         });
       }
@@ -400,9 +364,9 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       invalidateClinicalFlow();
       if (hasRole('receptionist', 'admin')) {
         soundService.play('new-order');
-        toast.success('Payment pending', {
-          description: `${getPatientName(visit)} has a doctor test order awaiting payment`,
-          duration: 10000,
+        toast.success('Lab payment due at Cashier', {
+          description: `${getPatientName(visit)} has a doctor lab order awaiting payment`,
+          duration: 9000,
         });
       }
     });
@@ -411,9 +375,9 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       invalidateClinicalFlow();
       if (hasRole('receptionist', 'admin')) {
         soundService.play('new-order');
-        toast.success('Pharmacy payment pending', {
+        toast.success('Prescription payment due at Cashier', {
           description: `${getPatientName(visit)} has a prescription awaiting payment`,
-          duration: 10000,
+          duration: 9000,
         });
       }
     });
@@ -421,11 +385,11 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     newSocket.on('visit:lab_paid', (visit: any) => {
       invalidateClinicalFlow();
       invalidateRevenueFlow();
-      if (hasRole('lab_tech', 'admin')) {
+      if (hasRole('doctor', 'lab_tech', 'admin')) {
         soundService.play('payment-received');
-        toast.success('New paid order', {
-          description: `${getPatientName(visit)} is ready for sample collection`,
-          duration: 10000,
+        toast.success('Lab order paid & synced to LIS', {
+          description: `${getPatientName(visit)} is cleared for LIS sample collection`,
+          duration: 8000,
         });
       }
     });
@@ -435,20 +399,20 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       invalidateRevenueFlow();
       if (hasRole('pharmacist', 'admin')) {
         soundService.play('payment-received');
-        toast.success('New paid prescription', {
-          description: `${getPatientName(visit)} is ready for dispensing`,
-          duration: 10000,
+        toast.success('Paid prescription ready for CAF dispense', {
+          description: `${getPatientName(visit)} is ready at Pharmacy`,
+          duration: 9000,
         });
       }
     });
 
     newSocket.on('visit:results_ready', (visit: any) => {
       invalidateClinicalFlow();
-      if (hasRole('doctor', 'admin')) {
+      if (hasRole('doctor', 'specialist', 'nurse', 'admin')) {
         soundService.play('results-ready');
         notificationService.notifyResultsReady(getVisitNumber(visit), getPatientName(visit));
-        toast.success('New result available', {
-          description: `${getPatientName(visit)} has released test results`,
+        toast.success('LIS Lab Results Ready', {
+          description: `${getPatientName(visit)} (${getVisitNumber(visit)}) has verified results in chart`,
           duration: 12000,
         });
       }
@@ -457,80 +421,121 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     newSocket.on('visit:dispensed', (visit: any) => {
       invalidateClinicalFlow();
       if (hasRole('doctor', 'receptionist', 'admin')) {
-        toast.success('Medication dispensed', {
-          description: `${getPatientName(visit)} pharmacy order is complete`,
+        toast.success('Medication dispensed in CAF', {
+          description: `${getPatientName(visit)} pharmacy fulfillment complete`,
         });
       }
     });
 
-    newSocket.on('prescription:created', (prescription: any) => {
-      queryClient.invalidateQueries({ queryKey: ['prescriptions'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['visits'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['doctor-dashboard'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['reception-dashboard'], exact: false });
-      if (hasRole('receptionist', 'admin')) {
-        soundService.play('new-order');
-        toast.success('Pharmacy payment pending', {
-          description: `${prescription?.prescriptionNumber || 'Prescription'} - ${getPatientName(prescription)}`,
+    newSocket.on('visit:status_updated', (payload: any) => {
+      invalidateClinicalFlow();
+      const status = payload?.status;
+
+      if (status === 'results_ready' && hasRole('doctor', 'specialist', 'admin')) {
+        soundService.play('results-ready');
+        toast.success('LIS Results Ready for Review', {
+          description: 'Verified LIS test results have been imported into the patient chart',
           duration: 10000,
         });
       }
+
+      if (status === 'awaiting_dispensing' && hasRole('pharmacist', 'admin')) {
+        soundService.play('payment-received');
+        toast.success('Prescription ready to dispense', {
+          description: 'A paid prescription has entered the CAF pharmacy queue',
+          duration: 9000,
+        });
+      }
+
+      if (status === 'awaiting_doctor_review' && hasRole('doctor', 'specialist', 'admin')) {
+        toast.success('Patient ready for doctor review', {
+          description: 'Investigations / CAF dispensing completed',
+          duration: 9000,
+        });
+      }
+    });
+
+    // ── Prescriptions & CAF Fulfillment ──────────────────────────────────
+    newSocket.on('prescription:created', (prescription: any) => {
+      invalidateClinicalFlow();
+      if (hasRole('receptionist', 'pharmacist', 'admin')) {
+        if (hasRole('receptionist')) soundService.play('new-order');
+        toast.info('New prescription ordered', {
+          description: `${prescription?.prescriptionNumber || 'Rx'} — ${getPatientName(prescription)} (awaiting cashier payment)`,
+          duration: 8000,
+        });
+      }
+    });
+
+    newSocket.on('prescription:updated', () => {
+      invalidateClinicalFlow();
+    });
+
+    newSocket.on('prescription:cancelled', () => {
+      invalidateClinicalFlow();
     });
 
     newSocket.on('prescription:paid', (prescription: any) => {
-      queryClient.invalidateQueries({ queryKey: ['prescriptions'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['visits'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['doctor-dashboard'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['reception-dashboard'], exact: false });
+      invalidateClinicalFlow();
       invalidateRevenueFlow();
-      if (hasRole('pharmacist', 'admin')) {
-        soundService.play('payment-received');
-        toast.success('Paid prescription ready', {
-          description: `${prescription?.prescriptionNumber || 'Prescription'} - ${getPatientName(prescription)}`,
-          duration: 10000,
+      if (hasRole('pharmacist', 'doctor', 'admin')) {
+        if (hasRole('pharmacist')) soundService.play('payment-received');
+        toast.success('Prescription paid — Ready for CAF Dispense', {
+          description: `${prescription?.prescriptionNumber || 'Prescription'} — ${getPatientName(prescription)}`,
+          duration: 9000,
         });
       }
     });
 
     newSocket.on('prescription:dispensed', (prescription: any) => {
-      queryClient.invalidateQueries({ queryKey: ['prescriptions'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['visits'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['doctor-dashboard'], exact: false });
+      invalidateClinicalFlow();
       queryClient.invalidateQueries({ queryKey: ['medications'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['inventory'], exact: false });
-      if (hasRole('doctor', 'receptionist', 'admin')) {
-        toast.success('Prescription dispensed', {
-          description: prescription?.prescriptionNumber || 'Medication history updated',
+      if (hasRole('doctor', 'specialist', 'nurse', 'receptionist', 'admin')) {
+        const cafTag = prescription?.cafReceiptNumber ? ` (CAF #${prescription.cafReceiptNumber})` : '';
+        toast.success(`Prescription dispensed${cafTag}`, {
+          description: `${prescription?.prescriptionNumber || 'Rx'} — ${getPatientName(prescription)}`,
         });
       }
     });
 
-    newSocket.on('admission:created', () => {
+    newSocket.on('prescription:administered', () => {
+      queryClient.invalidateQueries({ queryKey: ['prescriptions'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['admissions'], exact: false });
-      invalidateClinicalFlow();
-      if (hasRole('nurse', 'doctor', 'admin')) {
-        toast.info('Admission created');
-      }
+      queryClient.invalidateQueries({ queryKey: ['patient-chart'], exact: false });
     });
 
-    newSocket.on('admission:updated', () => {
-      queryClient.invalidateQueries({ queryKey: ['admissions'], exact: false });
-      invalidateClinicalFlow();
-    });
+    // ── Inpatient Ward & Nursing Admissions ──────────────────────────────
+    const admissionEvents = [
+      'admission:created',
+      'admission:updated',
+      'admission:discharged',
+      'admission:vitals_recorded',
+      'admission:medication_administered',
+      'admission:fluid_recorded',
+      'admission:note_added',
+      'admission:handover_added',
+      'admission:care_plan_updated',
+      'admission:incident_reported',
+      'admission:oxygen_started',
+      'admission:oxygen_stopped',
+      'admission:transferred',
+    ];
+    for (const evt of admissionEvents) {
+      newSocket.on(evt, () => {
+        queryClient.invalidateQueries({ queryKey: ['admissions'], exact: false });
+        queryClient.invalidateQueries({ queryKey: ['prescriptions', 'mar-worklist'], exact: false });
+        queryClient.invalidateQueries({ queryKey: ['patient-chart'], exact: false });
+        if (evt === 'admission:created' || evt === 'admission:discharged') {
+          invalidateClinicalFlow();
+        }
+      });
+    }
 
-    newSocket.on('admission:discharged', () => {
-      queryClient.invalidateQueries({ queryKey: ['admissions'], exact: false });
-      invalidateClinicalFlow();
-      if (hasRole('nurse', 'doctor', 'admin')) {
-        toast.info('Admission discharged');
-      }
-    });
-
+    // ── Patient Wallet & Inventory ───────────────────────────────────────
     newSocket.on('wallet:updated', (payload: any) => {
       queryClient.invalidateQueries({ queryKey: ['patients'], exact: false });
-      if (payload?.type === 'deposit') {
-        invalidateRevenueFlow();
-      }
+      invalidateRevenueFlow();
       if (payload?.patientId) {
         queryClient.invalidateQueries({ queryKey: ['patients', payload.patientId, 'wallet'], exact: false });
         queryClient.invalidateQueries({ queryKey: ['patients', payload.patientId, 'wallet-transactions'], exact: false });
@@ -552,7 +557,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     return () => {
       newSocket.close();
     };
-  }, [user, roles, queryClient]);
+  }, [user?.id, queryClient]);
 
   return (
     <WebSocketContext.Provider value={{ socket, isConnected, connectedClients }}>

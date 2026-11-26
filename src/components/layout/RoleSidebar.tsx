@@ -1,11 +1,10 @@
-import { useLocation, useNavigate } from 'react-router-dom';
-import { NavLink } from 'react-router-dom';
+import { useLocation, useNavigate, NavLink } from 'react-router-dom';
 import {
-  LayoutDashboard, 
-  Users, 
-  ClipboardList, 
-  FileText, 
-  Cpu, 
+  LayoutDashboard,
+  Users,
+  ClipboardList,
+  FileText,
+  Cpu,
   Settings,
   FlaskConical,
   UserPlus,
@@ -52,89 +51,48 @@ interface NavGroup {
   items: NavItem[];
 }
 
-const roleNavItems: Record<UserRole, NavItem[]> = {
-  admin: [
-    { to: '/admin', icon: LayoutDashboard, label: 'Dashboard' },
-    { to: '/admin/users', icon: Shield, label: 'Staff & Roles' },
-    { to: '/admin/branches', icon: Building2, label: 'Branches & APIs' },
-    { to: '/admin/service-pricing', icon: Tag, label: 'Service Pricing' },
-    { to: '/admin/patients', icon: Users, label: 'Patients' },
-    { to: '/admin/orders', icon: ClipboardList, label: 'Clinical Orders' },
-    { to: '/admin/payments', icon: CreditCard, label: 'Billing & Payments' },
-    { to: '/admin/insurance', icon: Shield, label: 'Insurance Programs' },
-    { to: '/admin/insurance-claims', icon: FileCheck, label: 'Insurance Claims' },
-    { to: '/admin/insurance-blocks', icon: ShieldOff, label: 'Insurance Block List' },
-    { to: '/admin/doctors', icon: UserRoundCog, label: 'Doctors' },
-    { to: '/admin/rooms', icon: BedDouble, label: 'Rooms & Beds' },
-    { to: '/admin/management-kpis', icon: BarChart3, label: 'Management KPIs' },
-    { to: '/admin/reconciliation', icon: Calculator, label: 'Cash Reconciliation' },
-    { to: '/admin/results', icon: FileText, label: 'Released Lab Results' },
-    { to: '/admin/report-template', icon: FileEdit, label: 'Report Templates' },
-    { to: '/admin/printers', icon: Printer, label: 'Printers' },
-    { to: '/admin/audit-logs', icon: FileCheck, label: 'Audit Logs' },
-    { to: '/admin/connection-settings', icon: Settings, label: 'Settings' },
-  ],
-  receptionist: [
-    { to: '/reception', icon: LayoutDashboard, label: 'Reception Home' },
-    { to: '/reception/register', icon: UserPlus, label: 'Register Patient' },
-    { to: '/reception/visit-registration', icon: ClipboardCheck, label: 'Start Visit' },
-    { to: '/reception/patients', icon: Users, label: 'Find Patient' },
-    { to: '/reception/payments', icon: CreditCard, label: 'Collect Payments' },
-    { to: '/reception/walk-in-receipt', icon: Receipt, label: 'Walk-in Sale' },
-    { to: '/reception/treatment-plans', icon: ClipboardList, label: 'Plan Payments' },
-    { to: '/reception/orders', icon: ClipboardList, label: 'Order Payments' },
-    { to: '/reception/dispensing', icon: Pill, label: 'Give Medicines' },
-    { to: '/reception/lab-reports', icon: FileText, label: 'Print Results' },
-    { to: '/reception/referral-letters', icon: FileCheck, label: 'Print Referrals' },
-    { to: '/reception/price-list', icon: Tag, label: 'Price List' },
-    { to: '/reception/doctors', icon: UserRoundCog, label: 'Doctors' },
-    { to: '/reception/daily-report', icon: FileBarChart, label: 'End-of-Day Report' },
-    { to: '/reception/reconciliation', icon: Calculator, label: 'Close Cash' },
-    { to: '/reception/printer', icon: Printer, label: 'Printer' },
-  ],
-  lab_tech: [
-    { to: '/lab', icon: LayoutDashboard, label: 'Dashboard' },
-    { to: '/lab/match-results', icon: FlaskConical, label: 'Match Results' },
-    { to: '/lab/pending', icon: ClipboardList, label: 'Paid Lab Queue' },
-    { to: '/lab/collect', icon: TestTube, label: 'Sample Collection' },
-    { to: '/lab/processing', icon: FlaskConical, label: 'Enter Results' },
-    { to: '/lab/completed-orders', icon: FileEdit, label: 'Released Results' },
-    { to: '/lab/patients', icon: Users, label: 'Patients' },
-    { to: '/lab/machines', icon: Cpu, label: 'Lab Machines' },
-    { to: '/lab/test-catalog', icon: BookOpen, label: 'Lab Test Catalog' },
-  ],
-  doctor: [
-    { to: '/doctor', icon: Stethoscope, label: 'Consultations' },
-    { to: '/doctor/treatment-plans', icon: ClipboardList, label: 'Treatment Plans' },
-    { to: '/patient/search', icon: Users, label: 'Patient History' },
-  ],
-  specialist: [
-    { to: '/doctor', icon: Stethoscope, label: 'Consultations' },
-    { to: '/doctor/treatment-plans', icon: ClipboardList, label: 'Treatment Plans' },
-    { to: '/patient/search', icon: Users, label: 'Patient History' },
-  ],
-  nurse: [
-    { to: '/nurse', icon: LayoutDashboard, label: 'Nurse Station' },
-    { to: '/nurse/triage', icon: ClipboardCheck, label: 'Triage' },
-    { to: '/nurse/admissions', icon: BedDouble, label: 'Admissions' },
-    { to: '/nurse/lab-requests', icon: FlaskConical, label: 'Test Orders' },
-    { to: '/nurse/prescriptions', icon: Pill, label: 'Prescriptions' },
-    { to: '/nurse/treatment-plans', icon: ClipboardList, label: 'Treatment Plans' },
-    { to: '/nurse/mar', icon: Pill, label: 'MAR' },
-    { to: '/nurse/observation', icon: HeartPulse, label: 'Observation' },
-    { to: '/nurse/procedures', icon: ClipboardList, label: 'Procedures' },
-    { to: '/patient/search', icon: Users, label: 'Patients' },
-  ],
-  pharmacist: [
-    { to: '/pharmacy', icon: Pill, label: 'Dispensing' },
-    { to: '/pharmacy/inventory', icon: Package, label: 'Inventory' },
-  ],
-  inventory_manager: [
-    { to: '/inventory', icon: Package, label: 'Inventory Dashboard' },
-  ],
-};
+const adminGroupedNav: NavGroup[] = [
+  {
+    label: 'Executive & Flow',
+    items: [
+      { to: '/admin', icon: LayoutDashboard, label: 'Executive Hub' },
+      { to: '/admin/management-kpis', icon: BarChart3, label: 'Management KPIs' },
+      { to: '/admin/patients', icon: Users, label: 'Patient Registry' },
+      { to: '/admin/orders', icon: ClipboardList, label: 'Orders & LIS Sync' },
+      { to: '/admin/results', icon: FileText, label: 'Imported Lab Reports' },
+    ],
+  },
+  {
+    label: 'Finance & Insurance',
+    items: [
+      { to: '/admin/payments', icon: CreditCard, label: 'Billing & Payments' },
+      { to: '/admin/reconciliation', icon: Calculator, label: 'Cash Reconciliation' },
+      { to: '/admin/service-pricing', icon: Tag, label: 'Service Pricing' },
+      { to: '/admin/insurance', icon: Shield, label: 'Insurance Programs' },
+      { to: '/admin/insurance-claims', icon: FileCheck, label: 'Insurance Claims' },
+      { to: '/admin/insurance-blocks', icon: ShieldOff, label: 'Insurance Block List' },
+    ],
+  },
+  {
+    label: 'Facility & Staff',
+    items: [
+      { to: '/admin/users', icon: Shield, label: 'Staff & Roles' },
+      { to: '/admin/doctors', icon: UserRoundCog, label: 'Doctors' },
+      { to: '/admin/rooms', icon: BedDouble, label: 'Wards & Beds' },
+      { to: '/admin/branches', icon: Building2, label: 'Branches & LIS/CAF APIs' },
+    ],
+  },
+  {
+    label: 'System & Audit',
+    items: [
+      { to: '/admin/printers', icon: Printer, label: 'Printers' },
+      { to: '/admin/report-template', icon: FileEdit, label: 'Report Templates' },
+      { to: '/admin/audit-logs', icon: FileCheck, label: 'Audit Logs' },
+      { to: '/admin/connection-settings', icon: Settings, label: 'Settings' },
+    ],
+  },
+];
 
-// Grouped navigation for receptionist role
 const receptionistGroupedNav: NavGroup[] = [
   {
     label: 'Overview',
@@ -157,14 +115,14 @@ const receptionistGroupedNav: NavGroup[] = [
       { to: '/reception/payments', icon: CreditCard, label: 'Collect Payments' },
       { to: '/reception/walk-in-receipt', icon: Receipt, label: 'Walk-in Sale' },
       { to: '/reception/treatment-plans', icon: ClipboardList, label: 'Treatment Plans' },
-      { to: '/reception/orders', icon: ClipboardList, label: 'Clinical Orders' },
+      { to: '/reception/orders', icon: ClipboardList, label: 'Orders & LIS Sync' },
     ],
   },
   {
     label: 'Documents',
     items: [
       { to: '/reception/dispensing', icon: Pill, label: 'Give Medicines' },
-      { to: '/reception/lab-reports', icon: FileText, label: 'Lab Reports' },
+      { to: '/reception/lab-reports', icon: FileText, label: 'LIS Lab Reports' },
       { to: '/reception/referral-letters', icon: FileCheck, label: 'Referral Letters' },
       { to: '/reception/price-list', icon: Tag, label: 'Price List' },
     ],
@@ -179,6 +137,74 @@ const receptionistGroupedNav: NavGroup[] = [
   },
 ];
 
+const nurseGroupedNav: NavGroup[] = [
+  {
+    label: 'Outpatient Clinic',
+    items: [
+      { to: '/nurse', icon: LayoutDashboard, label: 'Nurse Station' },
+      { to: '/nurse/triage', icon: ClipboardCheck, label: 'Vitals & Triage' },
+      { to: '/nurse/procedures', icon: ClipboardList, label: 'Procedures' },
+      { to: '/patient/search', icon: Users, label: 'Patient Lookup' },
+    ],
+  },
+  {
+    label: 'Inpatient & Ward',
+    items: [
+      { to: '/nurse/admissions', icon: BedDouble, label: 'Ward Admissions' },
+      { to: '/nurse/mar', icon: Pill, label: 'Medication Rounds (MAR)' },
+      { to: '/nurse/observation', icon: HeartPulse, label: '4h Observation' },
+    ],
+  },
+  {
+    label: 'Clinical Orders',
+    items: [
+      { to: '/nurse/lab-requests', icon: FlaskConical, label: 'LIS Lab Orders' },
+      { to: '/nurse/prescriptions', icon: Pill, label: 'Bedside Prescriptions' },
+      { to: '/nurse/treatment-plans', icon: ClipboardList, label: 'Treatment Plans' },
+    ],
+  },
+];
+
+const groupedNavByRole: Partial<Record<UserRole, NavGroup[]>> = {
+  admin: adminGroupedNav,
+  receptionist: receptionistGroupedNav,
+  nurse: nurseGroupedNav,
+};
+
+const roleNavItems: Record<UserRole, NavItem[]> = {
+  admin: adminGroupedNav.flatMap((g) => g.items),
+  receptionist: receptionistGroupedNav.flatMap((g) => g.items),
+  nurse: nurseGroupedNav.flatMap((g) => g.items),
+  lab_tech: [
+    { to: '/lab', icon: LayoutDashboard, label: 'Fallback Lab Station' },
+    { to: '/lab/collect', icon: TestTube, label: 'Sample Collection' },
+    { to: '/lab/processing', icon: FlaskConical, label: 'Enter Results' },
+    { to: '/lab/match-results', icon: FlaskConical, label: 'Match Analyzer Results' },
+    { to: '/lab/completed-orders', icon: FileEdit, label: 'Released Results' },
+    { to: '/lab/patients', icon: Users, label: 'Patients' },
+    { to: '/lab/machines', icon: Cpu, label: 'Analyzers' },
+    { to: '/lab/test-catalog', icon: BookOpen, label: 'Local Test Catalog' },
+  ],
+  doctor: [
+    { to: '/doctor', icon: Stethoscope, label: 'Consultations' },
+    { to: '/doctor/treatment-plans', icon: ClipboardList, label: 'Treatment Plans' },
+    { to: '/patient/search', icon: Users, label: 'Patient History' },
+  ],
+  specialist: [
+    { to: '/doctor', icon: Stethoscope, label: 'Consultations' },
+    { to: '/doctor/treatment-plans', icon: ClipboardList, label: 'Treatment Plans' },
+    { to: '/patient/search', icon: Users, label: 'Patient History' },
+  ],
+  pharmacist: [
+    { to: '/pharmacy', icon: Pill, label: 'CAF Dispensing' },
+    { to: '/pharmacy/inventory', icon: Package, label: 'CAF Catalog & Stock' },
+    { to: '/reception/walk-in-receipt', icon: Receipt, label: 'Walk-in OTC Receipt' },
+  ],
+  inventory_manager: [
+    { to: '/inventory', icon: Package, label: 'Inventory Dashboard' },
+  ],
+};
+
 interface RoleSidebarProps {
   role: UserRole;
   userName?: string;
@@ -191,9 +217,10 @@ interface RoleSidebarProps {
 export function RoleSidebar({ role, userName, onClose, collapsed = false, doctorMode, onExitDoctorMode }: RoleSidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { signOut } = useAuth();
-  const navItems = roleNavItems[role];
-  const isReceptionist = role === 'receptionist';
+  const { signOut, primaryRole } = useAuth();
+  const navItems = roleNavItems[role] || [];
+  const groupedNav = groupedNavByRole[role];
+  const isAdminInspectingOtherRole = primaryRole === 'admin' && role !== 'admin' && !doctorMode;
 
   const handleLogout = async () => {
     await signOut();
@@ -201,7 +228,12 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
   };
 
   const openDoctorWorklist = (section: 'waiting' | 'active' | 'results') => {
-    if (typeof window !== 'undefined') {
+    if (location.pathname !== '/doctor') {
+      navigate('/doctor');
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('doctor-worklist:open', { detail: { section } }));
+      }, 120);
+    } else if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('doctor-worklist:open', { detail: { section } }));
     }
     onClose?.();
@@ -216,13 +248,12 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
       <div className={cn("border-b border-sidebar-border", collapsed ? "lg:p-4 p-5" : "p-5")}>
         <div className={cn("flex items-center justify-between", collapsed && "lg:justify-center")}>
           <div className="flex items-center gap-3 min-w-0">
-            <img 
+            <img
               src={LIS_LOGO_URL}
               alt={LIS_LOGO_ALT}
               className={cn("h-12 max-w-[190px] w-auto object-contain transition-all", collapsed && "lg:h-9 lg:max-w-12")}
             />
           </div>
-          {/* Close button for mobile */}
           {onClose && (
             <button
               onClick={onClose}
@@ -234,6 +265,26 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
         </div>
       </div>
 
+      {/* Admin viewing another station banner */}
+      {isAdminInspectingOtherRole && (
+        <div className={cn("border-b border-amber-500/30 bg-amber-500/15 px-3 py-2", collapsed && "lg:px-2")}>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => { navigate('/admin'); onClose?.(); }}
+            title="Return to Admin Hub"
+            className={cn(
+              "w-full h-8 gap-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 hover:text-amber-100",
+              collapsed ? "lg:justify-center lg:px-0 justify-start" : "justify-start"
+            )}
+          >
+            <ArrowLeftToLine className="w-4 h-4 shrink-0" />
+            <span className={cn(collapsed && "lg:hidden")}>Back to Admin Hub</span>
+          </Button>
+        </div>
+      )}
+
       {/* User Info */}
       {userName && !collapsed && (
         <div className="px-5 py-3 border-b border-sidebar-border bg-sidebar-accent/40">
@@ -244,10 +295,9 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
 
       {/* Navigation */}
       <nav className={cn("flex-1 py-4 space-y-0.5 overflow-y-auto", collapsed ? "lg:px-3 px-3" : "px-3")}>
-        {isReceptionist && !collapsed ? (
-          // Grouped navigation for receptionist
+        {groupedNav && !collapsed ? (
           <>
-            {receptionistGroupedNav.map((group, groupIdx) => (
+            {groupedNav.map((group, groupIdx) => (
               <div key={group.label} className={cn(groupIdx > 0 && "pt-4 mt-4 border-t border-sidebar-border/50")}>
                 <p className="px-3 pb-2 text-xs font-semibold uppercase tracking-wider text-sidebar-foreground/50">
                   {group.label}
@@ -262,7 +312,7 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
                         onClick={onClose}
                         className={cn(
                           'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-150 border-l-2 border-transparent',
-                          isActive 
+                          isActive
                             ? 'border-sidebar-primary bg-sidebar-primary/15 text-sidebar-foreground font-semibold'
                             : 'hover:bg-sidebar-accent text-sidebar-foreground/80 hover:text-sidebar-foreground font-medium'
                         )}
@@ -277,7 +327,6 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
             ))}
           </>
         ) : (
-          // Flat navigation for other roles or collapsed receptionist
           <>
             {navItems.map(({ to, icon: Icon, label }) => {
               const isActive = location.pathname === to;
@@ -290,7 +339,7 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
                   className={cn(
                     'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-150 border-l-2 border-transparent',
                     collapsed && 'lg:justify-center lg:px-2',
-                    isActive 
+                    isActive
                       ? 'border-sidebar-primary bg-sidebar-primary/15 text-sidebar-foreground font-semibold'
                       : 'hover:bg-sidebar-accent text-sidebar-foreground/80 hover:text-sidebar-foreground font-medium'
                   )}
@@ -329,7 +378,7 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
               )}
             >
               <Stethoscope className="w-4.5 h-4.5 flex-shrink-0" style={{ width: '18px', height: '18px' }} />
-              <span className={cn("clinical-label text-current", collapsed && "lg:hidden")}>Patients I'm Seeing</span>
+              <span className={cn("clinical-label text-current", collapsed && "lg:hidden")}>Patients I&apos;m Seeing</span>
             </button>
             <button
               type="button"
@@ -381,7 +430,7 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
       <div className={cn("p-4 border-t border-sidebar-border", collapsed && "lg:hidden")}>
         <div className="text-xs text-sidebar-foreground/50">
           <p>Harbour EMR v1.0.0</p>
-          <p>HL7 • ASTM • FHIR Compatible</p>
+          <p>Connected to External LIS &amp; CAF</p>
         </div>
       </div>
     </aside>
