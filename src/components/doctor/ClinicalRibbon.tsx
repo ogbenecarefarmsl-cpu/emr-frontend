@@ -164,11 +164,15 @@ export function ClinicalRibbon({
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-50 text-teal-700"><Stethoscope className="h-3.5 w-3.5" /></span>
             <span className="min-w-0">
               <span className="block text-[10px] text-slate-400">Triage {formatTime(visit?.triagedAt)}</span>
-              <span className="block text-xs font-semibold text-slate-900">
+              <span className="block text-xs font-semibold font-mono text-slate-900">
                 {vitals.bloodPressure ? `BP ${vitals.bloodPressure}` : 'Vitals'}
               </span>
-              <span className="block truncate text-[11px] text-slate-500">
-                {vitals.temperature ? `${vitals.temperature}°C` : 'Temp —'} · {vitals.oxygenSaturation ? `SpO₂ ${vitals.oxygenSaturation}%` : 'SpO₂ —'}
+              <span className="block truncate text-[11px] font-mono text-slate-500">
+                <span className={Number(vitals.temperature) >= 37.8 ? 'rounded bg-amber-100 px-1 py-0.5 font-semibold text-amber-800' : ''}>
+                  {vitals.temperature ? `${vitals.temperature}°C` : 'Temp —'}
+                </span>
+                {' · '}
+                {vitals.oxygenSaturation ? `SpO₂ ${vitals.oxygenSaturation}%` : 'SpO₂ —'}
               </span>
             </span>
           </div>

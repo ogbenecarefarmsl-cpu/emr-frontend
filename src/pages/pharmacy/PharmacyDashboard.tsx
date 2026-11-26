@@ -198,65 +198,53 @@ export default function PharmacyDashboard() {
       role="pharmacist"
       userName={profile?.fullName}
     >
-      {/* ───────── TOP HIGH-DENSITY STATUS STRIP ───────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 mb-5">
-        <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 flex items-center justify-between shadow-xs">
+      {/* ───────── TOP 4 CALM CLINICAL KPI CARDS (STITCH DESIGN) ───────── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+        <div className="rounded-xl border border-slate-200 border-t-2 border-t-primary bg-white p-4 flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Ready to Dispense</p>
-            <p className="text-2xl font-bold text-primary mt-0.5">{paidWaiting.length}</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Ready to Dispense</p>
+            <p className="text-2xl font-bold text-slate-900 mt-1 leading-none">{paidWaiting.length}</p>
           </div>
-          <div className="p-2.5 rounded-lg bg-primary/10 text-primary">
+          <div className="h-10 w-10 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center">
             <ClipboardList className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="rounded-xl border bg-card p-3 flex items-center justify-between shadow-xs">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Awaiting Payment</p>
-            <p className="text-2xl font-bold text-amber-600 mt-0.5">{unpaid.length}</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Awaiting Payment</p>
+            <p className="text-2xl font-bold text-amber-600 mt-1 leading-none">{unpaid.length}</p>
           </div>
-          <div className="p-2.5 rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-950/30">
+          <div className="h-10 w-10 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
             <CreditCard className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="rounded-xl border bg-card p-3 flex items-center justify-between shadow-xs">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Dispensed Today</p>
-            <p className="text-2xl font-bold text-emerald-600 mt-0.5">{dispensedToday.length}</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Dispensed Today</p>
+            <p className="text-2xl font-bold text-emerald-600 mt-1 leading-none">{dispensedToday.length}</p>
           </div>
-          <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/30">
+          <div className="h-10 w-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
             <CheckCircle className="w-5 h-5" />
           </div>
         </div>
 
         <div
           onClick={() => navigate('/pharmacy/inventory')}
-          className="cursor-pointer rounded-xl border bg-card p-3 flex items-center justify-between shadow-xs hover:border-amber-300 transition-colors"
+          className="cursor-pointer rounded-xl border border-slate-200 bg-white p-4 flex items-center justify-between hover:border-amber-300 transition-colors"
         >
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">CAF Low Stock</p>
-            <p className={cn('text-2xl font-bold mt-0.5', lowStockItems.length > 0 ? 'text-amber-600' : 'text-foreground')}>
-              {lowStockItems.length}
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">CAF Stock Alerts</p>
+            <p className={cn('text-2xl font-bold mt-1 leading-none', (lowStockItems.length + outOfStockItems.length) > 0 ? 'text-red-600' : 'text-slate-900')}>
+              {lowStockItems.length + outOfStockItems.length}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-1">
+              {lowStockItems.length} low · {outOfStockItems.length} out
             </p>
           </div>
-          <div className="p-2.5 rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-950/30">
+          <div className="h-10 w-10 rounded-lg bg-red-50 text-red-600 flex items-center justify-center">
             <AlertTriangle className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div
-          onClick={() => navigate('/pharmacy/inventory')}
-          className="cursor-pointer rounded-xl border bg-card p-3 flex items-center justify-between shadow-xs hover:border-red-300 transition-colors"
-        >
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">CAF Out of Stock</p>
-            <p className={cn('text-2xl font-bold mt-0.5', outOfStockItems.length > 0 ? 'text-red-600' : 'text-foreground')}>
-              {outOfStockItems.length}
-            </p>
-          </div>
-          <div className="p-2.5 rounded-lg bg-red-50 text-red-600 dark:bg-red-950/30">
-            <Package className="w-5 h-5" />
           </div>
         </div>
       </div>

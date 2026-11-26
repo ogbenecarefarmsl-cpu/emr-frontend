@@ -636,6 +636,13 @@ export default function NurseDashboard() {
               <div className="divide-y divide-slate-100">
                 {sortedTriageQueue.map((visit: any) => {
                   const patient = visit.patientId;
+                  const fullName = patientName(patient);
+                  const initials = fullName
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((w) => w[0]?.toUpperCase() || '')
+                    .join('') || '?';
                   const serviceMeta = visit.serviceType ? SERVICE_META[visit.serviceType] : null;
                   const rdtCount = (visit.rapidTestResults || []).length;
                   const isRdtRequested = Array.isArray(visit.rapidTestsRequested) && visit.rapidTestsRequested.length > 0;
@@ -646,11 +653,15 @@ export default function NurseDashboard() {
                       key={visit._id}
                       className="p-4 hover:bg-slate-50/70 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                     >
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="font-semibold text-sm text-slate-950 truncate">
-                            {patientName(patient)}
-                          </p>
+                      <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                        <div className="h-10 w-10 rounded-full bg-teal-50 border border-teal-200/70 text-teal-800 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                          {initials}
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="font-semibold text-sm text-slate-950 truncate">
+                              {fullName}
+                            </p>
                           <span className="text-xs text-slate-500">
                             {patient?.age ? `${patient.age}y` : ''}
                             {patient?.gender ? ` · ${patient.gender[0].toUpperCase()}` : ''}
@@ -712,6 +723,7 @@ export default function NurseDashboard() {
                               {rdtCount} RDT recorded
                             </span>
                           )}
+                        </div>
                         </div>
                       </div>
 

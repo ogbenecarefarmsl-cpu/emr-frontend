@@ -50,8 +50,8 @@ export function QuickActionBar({
           disabled={disabled}
           className="h-7.5 px-2.5 text-xs font-medium bg-white text-slate-800 border-slate-300 hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-700 shadow-2xs gap-1.5 shrink-0"
         >
-          <Pill className="h-3.5 w-3.5 text-blue-600" />
-          <span>+ Prescribe</span>
+          <Pill className="h-3.5 w-3.5 text-teal-700" />
+          <span>+ Prescribe (CAF)</span>
         </Button>
 
         <Button
@@ -60,10 +60,10 @@ export function QuickActionBar({
           variant="outline"
           onClick={onOpenRdt}
           disabled={disabled}
-          className="h-7.5 px-2.5 text-xs font-medium bg-white text-slate-800 border-slate-300 hover:border-emerald-400 hover:bg-emerald-50/50 hover:text-emerald-700 shadow-2xs gap-1.5 shrink-0"
+          className="h-7.5 px-2.5 text-xs font-medium bg-white text-slate-800 border-slate-200 hover:border-teal-400 hover:bg-teal-50/50 hover:text-teal-800 shadow-2xs gap-1.5 shrink-0"
         >
-          <FlaskConical className="h-3.5 w-3.5 text-emerald-600" />
-          <span>+ Rapid Test</span>
+          <FlaskConical className="h-3.5 w-3.5 text-amber-600" />
+          <span>+ Bedside RDT</span>
         </Button>
 
         <Button
@@ -72,10 +72,10 @@ export function QuickActionBar({
           variant="outline"
           onClick={onOpenLab}
           disabled={disabled}
-          className="h-7.5 px-2.5 text-xs font-medium bg-white text-slate-800 border-slate-300 hover:border-teal-400 hover:bg-teal-50/50 hover:text-teal-700 shadow-2xs gap-1.5 shrink-0"
+          className="h-7.5 px-2.5 text-xs font-medium bg-white text-slate-800 border-slate-200 hover:border-teal-400 hover:bg-teal-50/50 hover:text-teal-800 shadow-2xs gap-1.5 shrink-0"
         >
-          <FlaskConical className="h-3.5 w-3.5 text-teal-600" />
-          <span>+ Lab Order</span>
+          <FlaskConical className="h-3.5 w-3.5 text-sky-600" />
+          <span>+ Lab Order (LIS)</span>
         </Button>
 
         <Button

@@ -267,223 +267,178 @@ export default function ReceptionDashboard() {
 
   return (
     <RoleLayout
-      title="Clinic Front-Desk & Reception Station"
-      subtitle="Patient arrival check-in, triage queue management, consultation room flow, doctor treatment plans & checkout billing"
+      title="Reception Front Desk"
+      subtitle="Patient check-in, entrance fee collection, clinic flow & clinical checkout"
       role="receptionist"
       userName={profile?.fullName}
     >
-      {/* ───────── 1. CLINIC PATIENT JOURNEY PULSE RIBBON (7 TILES) ───────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2.5 mb-5">
-        {/* Total Clinic Check-ins */}
-        <div
-          onClick={() => navigate('/reception/patients')}
-          className="cursor-pointer rounded-xl border bg-card p-3 flex flex-col justify-between hover:shadow-xs transition-all"
+      {/* ───────── 1. 4 TACTILE PRIMARY ACTIONS + LIVE TILL STRIP (STITCH DESIGN) ───────── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <button
+          type="button"
+          onClick={() => navigate('/reception/register')}
+          className="group rounded-xl border border-slate-200 bg-white p-4 text-left hover:border-teal-500/60 hover:shadow-xs transition-all flex items-center justify-between gap-3"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Total Visits</span>
-            <Users className="w-4 h-4 text-primary" />
+          <div>
+            <p className="font-semibold text-sm text-slate-900">Register Patient</p>
+            <p className="text-xs text-slate-500 mt-0.5">New PID &amp; demographics</p>
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold">{visitStats?.totalVisits ?? 0}</span>
-            <span className="text-[10px] text-muted-foreground">today</span>
+          <div className="h-10 w-10 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 group-hover:bg-teal-600 group-hover:text-white transition-colors">
+            <UserPlus className="w-5 h-5" />
           </div>
-        </div>
+        </button>
 
-        {/* Entrance Queue (Awaiting Consultation Fee) */}
-        <div
-          onClick={() => setActiveTab('care_flow')}
-          className={cn(
-            'cursor-pointer rounded-xl border p-3 flex flex-col justify-between hover:shadow-xs transition-all',
-            pendingConsultationVisits.length > 0
-              ? 'border-amber-300 bg-amber-50/70 dark:bg-amber-950/20 text-amber-900 dark:text-amber-200'
-              : 'border bg-card text-foreground',
-          )}
+        <button
+          type="button"
+          onClick={() => navigate('/reception/visit-registration')}
+          className="group rounded-xl border border-slate-200 bg-white p-4 text-left hover:border-sky-500/60 hover:shadow-xs transition-all flex items-center justify-between gap-3"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Entrance Pay</span>
-            <CreditCard className={cn('w-4 h-4', pendingConsultationVisits.length > 0 ? 'text-amber-600' : 'text-muted-foreground')} />
+          <div>
+            <p className="font-semibold text-sm text-slate-900">Start Visit</p>
+            <p className="text-xs text-slate-500 mt-0.5">Check-in &amp; triage routing</p>
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className={cn('text-2xl font-bold', pendingConsultationVisits.length > 0 ? 'text-amber-600' : '')}>
-              {pendingConsultationVisits.length}
-            </span>
-            <span className="text-[10px] text-muted-foreground">consult fee</span>
+          <div className="h-10 w-10 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center shrink-0 group-hover:bg-sky-600 group-hover:text-white transition-colors">
+            <ClipboardCheck className="w-5 h-5" />
           </div>
-        </div>
+        </button>
 
-        {/* Ready for Nurse Vitals */}
-        <div
-          onClick={() => setActiveTab('care_flow')}
-          className={cn(
-            'cursor-pointer rounded-xl border p-3 flex flex-col justify-between hover:shadow-xs transition-all',
-            awaitingTriageCount > 0 ? 'border-blue-300 bg-blue-50/70 dark:bg-blue-950/20' : 'border bg-card',
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Nurse Vitals</span>
-            <Activity className="w-4 h-4 text-blue-600" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className={cn('text-2xl font-bold', awaitingTriageCount > 0 ? 'text-blue-600' : '')}>
-              {awaitingTriageCount}
-            </span>
-            <span className="text-[10px] text-muted-foreground">in triage</span>
-          </div>
-        </div>
-
-        {/* Doctor Consultation Queue */}
-        <div
-          onClick={() => setActiveTab('care_flow')}
-          className="cursor-pointer rounded-xl border bg-card p-3 flex flex-col justify-between hover:shadow-xs transition-all"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">With Doctor</span>
-            <Stethoscope className="w-4 h-4 text-purple-600" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold">{doctorQueue.length}</span>
-            <span className="text-[10px] text-muted-foreground">in consult</span>
-          </div>
-        </div>
-
-        {/* Checkout & Pharmacy Due (Healthcare Billing) */}
-        <div
+        <button
+          type="button"
           onClick={() => {
             setActiveTab('billing');
             setCheckoutSubTab('treatment_plans');
           }}
-          className={cn(
-            'cursor-pointer rounded-xl border p-3 flex flex-col justify-between hover:shadow-xs transition-all',
-            totalCheckoutCount > 0 ? 'border-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/20' : 'border bg-card',
-          )}
+          className="group rounded-xl border border-slate-200 bg-white p-4 text-left hover:border-amber-500/60 hover:shadow-xs transition-all flex items-center justify-between gap-3"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Checkout Due</span>
-            <ReceiptText className="w-4 h-4 text-emerald-600" />
+          <div>
+            <p className="font-semibold text-sm text-slate-900">Collect Payment</p>
+            <p className="text-xs text-slate-500 mt-0.5">Cash, Orange &amp; Afrimoney</p>
           </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className={cn('text-2xl font-bold', totalCheckoutCount > 0 ? 'text-emerald-600' : '')}>
-              {totalCheckoutCount}
-            </span>
-            <span className="text-[10px] text-muted-foreground">plans & meds</span>
+          <div className="h-10 w-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0 group-hover:bg-amber-600 group-hover:text-white transition-colors">
+            <CreditCard className="w-5 h-5" />
           </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/reception/walk-in-receipt')}
+          className="group rounded-xl border border-slate-200 bg-white p-4 text-left hover:border-slate-400 hover:shadow-xs transition-all flex items-center justify-between gap-3"
+        >
+          <div>
+            <p className="font-semibold text-sm text-slate-900">Walk-in Sale</p>
+            <p className="text-xs text-slate-500 mt-0.5">Direct pharmacy &amp; OTC</p>
+          </div>
+          <div className="h-10 w-10 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 group-hover:bg-slate-800 group-hover:text-white transition-colors">
+            <ShoppingBag className="w-5 h-5" />
+          </div>
+        </button>
+      </div>
+
+      {/* ───────── 2. HORIZONTAL CLINIC FLOW STRIP + LIVE TILL PILL ───────── */}
+      <div className="rounded-xl border border-slate-200 bg-white p-3 mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('care_flow')}
+            className={cn(
+              'inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium border transition-colors',
+              pendingConsultationVisits.length > 0
+                ? 'bg-amber-50 border-amber-200 text-amber-900'
+                : 'bg-slate-50 border-slate-200 text-slate-700',
+            )}
+          >
+            <span className={cn('h-1.5 w-1.5 rounded-full', pendingConsultationVisits.length > 0 ? 'bg-amber-500' : 'bg-slate-400')} />
+            Waiting Payment
+            <span className="font-mono font-bold">{pendingConsultationVisits.length}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('care_flow')}
+            className="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium bg-sky-50/70 border border-sky-200/70 text-sky-900 hover:bg-sky-50 transition-colors"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
+            At Triage
+            <span className="font-mono font-bold">{awaitingTriageCount}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('care_flow')}
+            className="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium bg-teal-50/70 border border-teal-200/70 text-teal-900 hover:bg-teal-50 transition-colors"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-teal-600" />
+            Doctor Queue
+            <span className="font-mono font-bold">{doctorQueue.length}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('billing');
+              setCheckoutSubTab('treatment_plans');
+            }}
+            className="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100 transition-colors"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
+            Checkout Due
+            <span className="font-mono font-bold">{totalCheckoutCount}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/reception/patients')}
+            className="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium bg-emerald-50/70 border border-emerald-200/70 text-emerald-900 hover:bg-emerald-50 transition-colors"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+            Visits Today
+            <span className="font-mono font-bold">{visitStats?.totalVisits ?? 0}</span>
+          </button>
         </div>
 
-        {/* Inpatient Ward Admissions Glance */}
-        <div
-          onClick={() => setActiveTab('debtors_appointments')}
-          className="cursor-pointer rounded-xl border bg-card p-3 flex flex-col justify-between hover:shadow-xs transition-all"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Ward Beds</span>
-            <BedDouble className="w-4 h-4 text-indigo-600" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold">{activeAdmissions.length}</span>
-            <span className="text-[10px] text-muted-foreground">admitted</span>
-          </div>
-        </div>
-
-        {/* Live Cash Till Drawer Position */}
-        <div
-          onClick={() => navigate('/reception/reconciliation')}
-          className="cursor-pointer rounded-xl border border-primary/30 bg-primary/5 p-3 flex flex-col justify-between hover:shadow-xs transition-all"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Today's Till</span>
-            <Banknote className="w-4 h-4 text-primary" />
-          </div>
-          <div className="mt-1">
-            <p className="text-lg font-extrabold text-foreground truncate">
-              Le {todayIncome.totalIncome.toLocaleString()}
-            </p>
-            <div className="flex items-center gap-1.5 mt-0.5 text-[9px] text-muted-foreground">
-              <span>Cash: Le {todayIncome.cashPayments.toLocaleString()}</span>
-              <span>• MoMo: Le {(todayIncome.orangeMoneyPayments + todayIncome.afrimoneyPayments).toLocaleString()}</span>
-            </div>
-          </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('/reception/reconciliation')}
+            title={`Cash: Le ${todayIncome.cashPayments.toLocaleString()} · MoMo: Le ${(todayIncome.orangeMoneyPayments + todayIncome.afrimoneyPayments).toLocaleString()}`}
+            className="inline-flex items-center gap-2 rounded-lg border border-teal-200 bg-teal-50/60 px-3 py-1.5 text-xs font-semibold text-teal-900 hover:bg-teal-50 transition-colors"
+          >
+            <Banknote className="w-3.5 h-3.5 text-teal-700" />
+            <span>Today&apos;s Till:</span>
+            <span className="font-mono font-bold">Le {todayIncome.totalIncome.toLocaleString()}</span>
+          </button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 text-slate-500"
+            onClick={handleRefreshAll}
+            title="Refresh front-desk queues"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+          </Button>
         </div>
       </div>
 
-      {/* ───────── 2. UNIVERSAL PATIENT LOOKUP & CLINIC COMMAND TOOLBAR ───────── */}
-      <div className="mb-5 bg-card border rounded-xl p-3.5 shadow-xs space-y-3">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {/* Live Patient Search Input */}
-          <div className="relative flex-1 max-w-xl">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Patient lookup by name, phone number, or patient code..."
-              value={patientSearchTerm}
-              onChange={(e) => setPatientSearchTerm(e.target.value)}
-              className="pl-9 h-9 text-sm"
-            />
-            {patientSearchTerm && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="absolute right-1 top-1 h-7 px-2 text-xs"
-                onClick={() => setPatientSearchTerm('')}
-              >
-                Clear
-              </Button>
-            )}
-          </div>
-
-          {/* Quick Clinic Jump Actions */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <Button
-              size="sm"
-              className="h-9 text-xs gap-1.5 font-semibold"
-              onClick={() => navigate('/reception/register')}
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              Register Patient
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9 text-xs gap-1.5"
-              onClick={() => navigate('/reception/visit-registration')}
-            >
-              <ClipboardCheck className="w-3.5 h-3.5 text-blue-600" />
-              Start Visit
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9 text-xs gap-1.5 font-medium"
-              onClick={() => {
-                setActiveTab('billing');
-                setCheckoutSubTab('treatment_plans');
-              }}
-            >
-              <ClipboardList className="w-3.5 h-3.5 text-purple-600" />
-              Treatment Plans
-              {pendingReceptionPlans.length > 0 && (
-                <Badge className="ml-1 text-[10px] h-4.5 bg-purple-600">
-                  {pendingReceptionPlans.length}
-                </Badge>
-              )}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9 text-xs gap-1.5"
-              onClick={() => navigate('/reception/walk-in-receipt')}
-            >
-              <ShoppingBag className="w-3.5 h-3.5 text-amber-600" />
-              Walk-in Pharmacy
-            </Button>
+      {/* ───────── 3. COMPACT PATIENT QUICK LOOKUP ───────── */}
+      <div className="mb-4 bg-white border border-slate-200 rounded-xl p-3 space-y-2.5">
+        <div className="relative max-w-xl">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <Input
+            placeholder="Quick patient lookup by name, phone, or PID..."
+            value={patientSearchTerm}
+            onChange={(e) => setPatientSearchTerm(e.target.value)}
+            className="pl-9 h-9 text-sm bg-slate-50/70 border-slate-200 focus:bg-white"
+          />
+          {patientSearchTerm && (
             <Button
               variant="ghost"
               size="sm"
-              className="h-9 text-xs gap-1 text-muted-foreground"
-              onClick={handleRefreshAll}
-              title="Refresh all front-desk queues"
+              className="absolute right-1 top-1 h-7 px-2 text-xs"
+              onClick={() => setPatientSearchTerm('')}
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              Clear
             </Button>
-          </div>
+          )}
         </div>
 
         {/* Live Search Results Dropdown */}
