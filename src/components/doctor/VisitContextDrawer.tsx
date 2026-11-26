@@ -2,21 +2,21 @@ import { useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  ArrowRight,
   BedDouble,
   Check,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
   Edit3,
-  FileText,
   FlaskConical,
   Loader2,
   Pill,
   RefreshCw,
-  Send,
+  ShieldCheck,
   Stethoscope,
+  TestTube,
   X,
-  Zap,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -72,16 +72,16 @@ function describeLabOrderState(order: any): {
   const lisSync = order.lisSyncStatus;
 
   if (status === 'completed') {
-    return { label: 'Results Ready', tone: 'border-emerald-200 bg-emerald-50 text-emerald-700', canPullResults: lisSync === 'synced' };
+    return { label: 'Ready', tone: 'border-emerald-200 bg-emerald-50 text-emerald-700', canPullResults: lisSync === 'synced' };
   }
   if (lisSync === 'failed') {
     return { label: 'LIS Sync Failed', tone: 'border-red-200 bg-red-50 text-red-700', canRetrySync: true };
   }
   if (!paid) {
-    return { label: 'Awaiting Reception Pay', tone: 'border-amber-200 bg-amber-50 text-amber-700' };
+    return { label: 'Unpaid', tone: 'border-amber-200 bg-amber-50 text-amber-800' };
   }
   if (lisSync === 'synced') {
-    return { label: 'At Lab (LIS)', tone: 'border-blue-200 bg-blue-50 text-blue-700', canPullResults: true };
+    return { label: 'At Lab (LIS)', tone: 'border-sky-200 bg-sky-50 text-sky-700', canPullResults: true };
   }
   return { label: 'Paid · Queued', tone: 'border-slate-200 bg-slate-50 text-slate-700', canRetrySync: true };
 }
@@ -112,28 +112,27 @@ export function VisitContextDrawer({
   onOpenLab,
   onOpenTreatmentPlan,
   onOpenAdmit,
-  onOpenRefer,
 }: VisitContextDrawerProps) {
   const [editingVitals, setEditingVitals] = useState(false);
   const disabled = isReadOnly || !canWriteConsultation;
 
   if (collapsed) {
     return (
-      <aside className="hidden w-12 shrink-0 flex-col items-center gap-2.5 border-l border-slate-200 bg-slate-50/70 py-3 lg:flex">
-        <Button variant="ghost" size="icon" onClick={onToggleCollapse} className="h-8 w-8 text-slate-600" title="Expand clinical companion">
+      <aside className="hidden w-12 shrink-0 flex-col items-center gap-2.5 border-l border-slate-200 bg-white py-3 lg:flex">
+        <Button variant="ghost" size="icon" onClick={onToggleCollapse} className="h-8 w-8 text-slate-600" title="Expand live context rail">
           <ChevronLeft className="h-4 w-4" />
         </Button>
         <div className="my-1 h-px w-6 bg-slate-200" />
-        <Button variant="ghost" size="icon" onClick={onOpenLab} disabled={disabled} className="h-8 w-8 text-blue-600 hover:bg-blue-50" title="Order LIS Lab Tests">
+        <Button variant="ghost" size="icon" onClick={onOpenLab} disabled={disabled} className="h-8 w-8 text-sky-600 hover:bg-sky-50" title="Order LIS Lab Tests">
           <FlaskConical className="h-4 w-4" />
         </Button>
-        <Button variant="ghost" size="icon" onClick={onOpenRdt} disabled={disabled} className="h-8 w-8 text-amber-600 hover:bg-amber-50" title="Order Bedside Rapid Test (RDT)">
+        <Button variant="ghost" size="icon" onClick={onOpenRdt} disabled={disabled} className="h-8 w-8 text-amber-600 hover:bg-amber-50" title="Order Bedside Rapid Test">
           <Stethoscope className="h-4 w-4" />
         </Button>
-        <Button variant="ghost" size="icon" onClick={onOpenPrescribe} disabled={disabled} className="h-8 w-8 text-teal-700 hover:bg-teal-50" title="Prescribe Outpatient Medication">
+        <Button variant="ghost" size="icon" onClick={onOpenPrescribe} disabled={disabled} className="h-8 w-8 text-teal-700 hover:bg-teal-50" title="Prescribe (CAF)">
           <Pill className="h-4 w-4" />
         </Button>
-        <Button variant="ghost" size="icon" onClick={onOpenTreatmentPlan} disabled={disabled} className="h-8 w-8 text-indigo-600 hover:bg-indigo-50" title="Bundled Treatment Plan">
+        <Button variant="ghost" size="icon" onClick={onOpenTreatmentPlan} disabled={disabled} className="h-8 w-8 text-indigo-600 hover:bg-indigo-50" title="Treatment Plan">
           <ClipboardList className="h-4 w-4" />
         </Button>
         <Button variant="ghost" size="icon" onClick={onOpenAdmit} disabled={disabled} className="h-8 w-8 text-rose-600 hover:bg-rose-50" title="Admit Inpatient">
@@ -145,15 +144,22 @@ export function VisitContextDrawer({
 
   const tempNum = Number(vitalsForm.temperature || selectedVisit?.temperature || 0);
   const vitalsList = [
-    { key: 'temperature', label: 'Temperature', value: vitalsForm.temperature || selectedVisit?.temperature || '—', unit: '°C', alert: tempNum >= 38 },
+    { key: 'temperature', label: 'Temperature', value: vitalsForm.temperature || selectedVisit?.temperature || '—', unit: '°C', alert: tempNum >= 37.8 },
     { key: 'bloodPressure', label: 'Blood pressure', value: vitalsForm.bloodPressure || selectedVisit?.bloodPressure || '—', unit: 'mmHg' },
     { key: 'heartRate', label: 'Heart rate', value: vitalsForm.heartRate || selectedVisit?.heartRate || '—', unit: 'bpm' },
-    { key: 'respiratoryRate', label: 'Respiratory rate', value: vitalsForm.respiratoryRate || selectedVisit?.respiratoryRate || '—', unit: '/min' },
+    { key: 'respiratoryRate', label: 'Resp. rate', value: vitalsForm.respiratoryRate || selectedVisit?.respiratoryRate || '—', unit: '/min' },
     { key: 'oxygenSaturation', label: 'SpO₂', value: vitalsForm.oxygenSaturation || selectedVisit?.oxygenSaturation || '—', unit: '%' },
   ];
 
   const labOrders = currentVisitOrders.filter((o: any) => (o.orderType || o.order_type || 'lab') === 'lab');
-  const medicationLines = currentVisitPrescriptions.flatMap((prescription: any) => prescription.items || prescription.medications || []);
+  const rapidTests = Array.isArray(selectedVisit?.rapidTestResults) ? selectedVisit.rapidTestResults : [];
+  const medicationLines = currentVisitPrescriptions.flatMap((prescription: any) =>
+    (prescription.items || prescription.medications || []).map((item: any) => ({
+      ...item,
+      rxStatus: prescription.status,
+      rxPaid: prescription.isPaid,
+    })),
+  );
 
   const handleFinishEditingVitals = () => {
     setEditingVitals(false);
@@ -163,52 +169,68 @@ export function VisitContextDrawer({
   };
 
   return (
-    <aside className="fixed inset-y-0 right-0 z-50 flex w-full max-w-sm shrink-0 flex-col overflow-hidden border-l border-slate-200 bg-white shadow-2xl lg:static lg:z-auto lg:w-[360px] lg:max-w-none lg:shadow-none">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-slate-200 px-4">
-        <div className="flex items-center gap-2">
-          <FileText className="h-4 w-4 text-teal-700" />
-          <h2 className="text-sm font-semibold text-slate-950">Clinical Companion</h2>
-        </div>
-        <Button variant="ghost" size="icon" onClick={onToggleCollapse} className="h-8 w-8 text-slate-500" title="Collapse companion">
+    <aside className="fixed inset-y-0 right-0 z-50 flex w-full max-w-sm shrink-0 flex-col overflow-hidden border-l border-slate-200 bg-background shadow-2xl lg:static lg:z-auto lg:w-[360px] lg:max-w-none lg:shadow-none">
+      {/* Slim Rail Header */}
+      <header className="flex h-11 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4">
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+          Visit Context
+        </span>
+        <Button variant="ghost" size="icon" onClick={onToggleCollapse} className="h-7 w-7 text-slate-500" title="Collapse context rail">
           <X className="h-4 w-4 lg:hidden" />
           <ChevronRight className="hidden h-4 w-4 lg:block" />
         </Button>
       </header>
 
-      <div className="flex-1 overflow-y-auto">
-        {/* 1. Clinical Orders & Disposition FIRST so actions are never pushed below the fold */}
-        <section className="border-b border-slate-200 bg-slate-50/50 px-4 py-3.5">
-          <div className="mb-2.5 flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <Zap className="h-3.5 w-3.5 text-teal-700" />
-              <h3 className="text-xs font-semibold text-slate-900">Orders &amp; Disposition</h3>
-            </div>
-            <span className="text-[10px] text-slate-400">Sent to Reception / LIS</span>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <ClinicalAction icon={<FlaskConical className="h-4 w-4" />} label="LIS Lab Order" detail="Send tests to LIS" onClick={onOpenLab} disabled={disabled} />
-            <ClinicalAction icon={<Stethoscope className="h-4 w-4" />} label="Bedside RDT" detail="Nurse POC strip" onClick={onOpenRdt} disabled={disabled} />
-            <ClinicalAction icon={<Pill className="h-4 w-4" />} label="Outpatient Rx" detail="Pharmacy dispense" onClick={onOpenPrescribe} disabled={disabled} />
-            <ClinicalAction icon={<ClipboardList className="h-4 w-4" />} label="Treatment Plan" detail="Bundled quote & IVs" onClick={onOpenTreatmentPlan} disabled={disabled} />
-            <ClinicalAction icon={<BedDouble className="h-4 w-4" />} label="Admit Ward" detail="Inpatient bed" onClick={onOpenAdmit} disabled={disabled} />
-            <ClinicalAction icon={<Send className="h-4 w-4" />} label="Refer" detail="To specialist" onClick={onOpenRefer} disabled={disabled} />
-          </div>
-        </section>
-
-        {/* 2. Live LIS & Investigation Pipeline */}
-        <section className="border-b border-slate-200 px-4 py-3.5">
-          <div className="mb-2.5 flex items-center justify-between">
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+        {/* CARD 1: LIVE LIS LAB RESULTS & BEDSIDE RDTs */}
+        <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <FlaskConical className="h-4 w-4 text-blue-600" />
-              <h3 className="text-xs font-semibold text-slate-900">Lab &amp; LIS Status</h3>
+              <FlaskConical className="h-4 w-4 text-teal-700" />
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-800">
+                Live LIS Lab Results
+              </h3>
             </div>
-            {onOpenResults ? (
-              <button type="button" onClick={onOpenResults} className="text-[11px] font-medium text-teal-700 hover:underline">
-                Open results
-              </button>
-            ) : null}
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Live
+            </span>
           </div>
 
+          {/* Bedside Rapid Test Results */}
+          {rapidTests.length > 0 && (
+            <div className="space-y-1.5">
+              {rapidTests.map((rdt: any, idx: number) => (
+                <div
+                  key={idx}
+                  className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-2.5 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-900 capitalize flex items-center gap-1.5">
+                      <TestTube className="h-3 w-3 text-amber-600 shrink-0" />
+                      {String(rdt.testType || 'RDT').replace(/_/g, ' ')}
+                    </p>
+                    {rdt.notes && (
+                      <p className="text-[11px] text-slate-500 truncate mt-0.5">{rdt.notes}</p>
+                    )}
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      'text-[10px] h-5 uppercase font-bold shrink-0',
+                      rdt.result === 'positive'
+                        ? 'border-red-200 bg-red-50 text-red-700'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-700',
+                    )}
+                  >
+                    {rdt.result}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* External LIS Lab Orders */}
           {labOrders.length > 0 ? (
             <div className="space-y-2">
               {labOrders.map((order: any) => {
@@ -216,9 +238,9 @@ export function VisitContextDrawer({
                 const state = describeLabOrderState(order);
                 const isPending = lisActionPendingId === orderId;
                 return (
-                  <div key={orderId} className="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 text-xs">
+                  <div key={orderId} className="rounded-lg border border-slate-200/80 bg-slate-50/60 p-2.5 text-xs space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11px] font-semibold text-slate-800">
+                      <span className="font-mono text-[11px] font-semibold text-slate-900">
                         {order.orderNumber || 'Lab Order'}
                       </span>
                       <Badge variant="outline" className={cn('h-5 px-1.5 text-[10px] font-medium', state.tone)}>
@@ -226,12 +248,12 @@ export function VisitContextDrawer({
                       </Badge>
                     </div>
                     {order.lisSyncStatus === 'failed' && order.lisSyncError && (
-                      <p className="mt-1 flex items-center gap-1 text-[10px] text-red-600 truncate" title={order.lisSyncError}>
+                      <p className="flex items-center gap-1 text-[10px] text-red-600 truncate" title={order.lisSyncError}>
                         <AlertTriangle className="h-3 w-3 shrink-0" /> {order.lisSyncError}
                       </p>
                     )}
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-slate-500">
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="font-mono text-[11px] text-slate-500">
                         Le {Number(order.totalAmount || 0).toLocaleString()}
                       </span>
                       {state.canRetrySync && onRetryLisSync && (
@@ -262,32 +284,114 @@ export function VisitContextDrawer({
               })}
             </div>
           ) : latestResult ? (
-            <button type="button" onClick={onOpenResults} className="flex w-full items-start gap-2.5 rounded-lg border border-slate-100 p-2 text-left hover:bg-slate-50">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700"><FlaskConical className="h-4 w-4" /></span>
-              <span className="min-w-0">
-                <span className="block text-xs font-semibold text-slate-900">{latestResult.testName || latestResult.testCode || 'Result'}</span>
-                <span className="mt-0.5 block text-xs font-medium text-slate-700">{latestResult.value} {latestResult.unit || ''}</span>
-              </span>
+            <div className="rounded-lg border border-slate-200/80 bg-slate-50/70 p-2.5">
+              <p className="text-xs font-semibold text-slate-900">{latestResult.testName || latestResult.testCode || 'Result'}</p>
+              <p className="mt-0.5 font-mono text-xs text-slate-700">
+                {latestResult.value} {latestResult.unit || ''}
+              </p>
+            </div>
+          ) : rapidTests.length === 0 ? (
+            <p className="text-xs text-slate-400">No LIS or bedside tests ordered in this encounter.</p>
+          ) : null}
+
+          {onOpenResults && (labOrders.length > 0 || latestResult || rapidTests.length > 0) && (
+            <button
+              type="button"
+              onClick={onOpenResults}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-800 hover:underline"
+            >
+              View Full LIS Lab Report
+              <ArrowRight className="h-3.5 w-3.5" />
             </button>
-          ) : (
-            <p className="text-xs text-slate-400">No LIS or bedside investigations ordered in this visit.</p>
           )}
         </section>
 
-        {/* 3. Current Vitals */}
-        <section className="border-b border-slate-200 px-4 py-3.5">
-          <div className="mb-2.5 flex items-center justify-between">
+        {/* CARD 2: PRESCRIPTIONS & BILLING (CAF LIVE) */}
+        <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-blue-600" />
-              <h3 className="text-xs font-semibold text-slate-900">Current vitals</h3>
-              <span className="text-[11px] text-slate-400">{formatTime(selectedVisit?.triagedAt) || 'Latest'}</span>
+              <Pill className="h-4 w-4 text-teal-700" />
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-800">
+                Prescriptions &amp; Billing
+              </h3>
             </div>
-            {!disabled ? (
+            <span className="text-[10px] font-medium text-slate-400">CAF Live</span>
+          </div>
+
+          {medicationLines.length > 0 ? (
+            <div className="space-y-2">
+              {medicationLines.slice(0, 6).map((item: any, index: number) => (
+                <div
+                  key={item._id || item.medicationId || index}
+                  className="rounded-lg border border-slate-200/80 bg-slate-50/60 p-2.5 flex items-start justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-900 truncate">
+                      {item.medicationName || item.name || 'Medication'}
+                    </p>
+                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                      {item.strengthPerDose || item.dosage || item.instructions || 'As directed'}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0 space-y-1">
+                    {item.quantity && (
+                      <p className="font-mono text-[11px] text-slate-600">Qty: {item.quantity}</p>
+                    )}
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        'h-4.5 px-1.5 text-[10px]',
+                        item.rxStatus === 'dispensed'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : item.rxPaid
+                            ? 'border-teal-200 bg-teal-50 text-teal-700'
+                            : 'border-slate-200 bg-white text-slate-600',
+                      )}
+                    >
+                      {item.rxStatus === 'dispensed' ? 'Dispensed' : item.rxPaid ? 'Paid · Pharmacy' : 'Sent to Reception'}
+                    </Badge>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : currentVisitPlans.length > 0 ? (
+            <p className="text-xs text-teal-800">
+              {currentVisitPlans.length} bundled treatment plan{currentVisitPlans.length === 1 ? '' : 's'} sent to reception.
+            </p>
+          ) : (
+            <p className="text-xs text-slate-400">No medications or bundled plans ordered yet.</p>
+          )}
+
+          {selectedVisit?.insurance?.programCode && (
+            <div className="rounded-lg border border-sky-200/70 bg-sky-50/50 p-2.5 flex items-start gap-2 text-xs">
+              <ShieldCheck className="h-4 w-4 text-sky-700 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="font-semibold text-slate-900">Insurance Verified</p>
+                <p className="text-[11px] text-slate-600 truncate">
+                  {selectedVisit.insurance.programCode}
+                  {selectedVisit.insurance.memberNumber ? ` · ${selectedVisit.insurance.memberNumber}` : ''}
+                </p>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* CARD 3: TRIAGE VITALS (INLINE EDITABLE) */}
+        <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-teal-700" />
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-800">
+                Current Vitals
+              </h3>
+              <span className="text-[10px] text-slate-400">{formatTime(selectedVisit?.triagedAt) || 'Latest'}</span>
+            </div>
+            {!disabled && (
               <button
                 type="button"
                 onClick={() => (editingVitals ? handleFinishEditingVitals() : setEditingVitals(true))}
                 disabled={savingVitals}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700 hover:underline"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 hover:underline"
               >
                 {savingVitals ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -296,9 +400,9 @@ export function VisitContextDrawer({
                 ) : (
                   <Edit3 className="h-3.5 w-3.5" />
                 )}
-                {editingVitals ? 'Save vitals' : 'Edit'}
+                {editingVitals ? 'Save' : 'Edit'}
               </button>
-            ) : null}
+            )}
           </div>
 
           {editingVitals ? (
@@ -317,7 +421,7 @@ export function VisitContextDrawer({
                     type={field.type}
                     value={vitalsForm[field.key] || ''}
                     onChange={(event) => setVitalsForm({ ...vitalsForm, [field.key]: event.target.value })}
-                    className={cn('mt-1 h-8 bg-slate-50 text-xs', vitalsErrors[field.key] && 'border-red-400')}
+                    className={cn('mt-1 h-8 bg-slate-50 font-mono text-xs', vitalsErrors[field.key] && 'border-red-400')}
                   />
                   {vitalsErrors[field.key] && (
                     <p className="mt-0.5 text-[10px] text-red-600">{vitalsErrors[field.key]}</p>
@@ -327,7 +431,9 @@ export function VisitContextDrawer({
               <div className="col-span-2">
                 <Label className="text-[10px] text-slate-500">Triage priority</Label>
                 <Select value={triageOverride || selectedVisit?.triagePriority || ''} onValueChange={setTriageOverride}>
-                  <SelectTrigger className="mt-1 h-8 bg-slate-50 text-xs"><SelectValue placeholder="Set priority" /></SelectTrigger>
+                  <SelectTrigger className="mt-1 h-8 bg-slate-50 text-xs">
+                    <SelectValue placeholder="Set priority" />
+                  </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="esi_1_emergency">ESI 1 - Emergency</SelectItem>
                     <SelectItem value="esi_2_urgent">ESI 2 - Urgent</SelectItem>
@@ -343,73 +449,20 @@ export function VisitContextDrawer({
               {vitalsList.map((vital) => (
                 <div key={vital.key} className="flex items-center justify-between py-1.5">
                   <dt className="text-slate-500">{vital.label}</dt>
-                  <dd className={cn('font-medium text-slate-800', vital.alert && 'rounded bg-red-50 px-2 py-0.5 text-red-700')}>
-                    {vital.value} {vital.unit}
+                  <dd
+                    className={cn(
+                      'font-mono font-medium text-slate-900',
+                      vital.alert && 'rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900',
+                    )}
+                  >
+                    {vital.value} {vital.value !== '—' ? vital.unit : ''}
                   </dd>
                 </div>
               ))}
             </dl>
           )}
         </section>
-
-        {/* 4. Medications & Bundled Plans in this visit */}
-        <section className="px-4 py-3.5">
-          <div className="mb-2 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Pill className="h-4 w-4 text-teal-700" />
-              <h3 className="text-xs font-semibold text-slate-900">Visit Medications &amp; Plans</h3>
-            </div>
-            <span className="text-[11px] text-slate-400">
-              {medicationLines.length} Rx · {currentVisitPlans.length} Plan{currentVisitPlans.length === 1 ? '' : 's'}
-            </span>
-          </div>
-          {medicationLines.length > 0 ? (
-            <div className="divide-y divide-slate-100">
-              {medicationLines.slice(0, 5).map((item: any, index: number) => (
-                <div key={item._id || item.medicationId || index} className="flex items-start justify-between gap-3 py-1.5 text-xs">
-                  <span className="font-medium text-slate-700">{item.medicationName || item.name || 'Medication'}</span>
-                  <span className="text-right text-[11px] text-slate-400">{item.strengthPerDose || item.dosage || item.instructions || ''}</span>
-                </div>
-              ))}
-            </div>
-          ) : currentVisitPlans.length > 0 ? (
-            <p className="text-xs text-teal-800">
-              {currentVisitPlans.length} bundled treatment plan{currentVisitPlans.length === 1 ? '' : 's'} sent to reception.
-            </p>
-          ) : (
-            <p className="text-xs text-slate-400">No prescriptions or bundled plans added yet.</p>
-          )}
-        </section>
       </div>
     </aside>
-  );
-}
-
-function ClinicalAction({
-  icon,
-  label,
-  detail,
-  onClick,
-  disabled,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  detail: string;
-  onClick: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className="group flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-2.5 text-left transition-colors hover:border-teal-300 hover:bg-teal-50/40 disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      <span className="mt-0.5 shrink-0 text-blue-600 group-hover:text-teal-700">{icon}</span>
-      <span className="min-w-0">
-        <span className="block text-xs font-semibold text-slate-900 leading-tight">{label}</span>
-        <span className="mt-0.5 block text-[10px] text-slate-500 leading-tight">{detail}</span>
-      </span>
-    </button>
   );
 }
