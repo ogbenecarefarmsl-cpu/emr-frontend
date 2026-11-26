@@ -1,9 +1,8 @@
 name = "emr-frontend"
 compatibility_date = "2024-01-01"
 
-# Uses VITE_API_URL from Cloudflare Pages/Workers Environment Variables (or .env.production fallback)
 [build]
-command = "pnpm install --frozen-lockfile && pnpm run build"
+command = "pnpm install --frozen-lockfile && pnpm exec cross-env VITE_API_URL=https://3-8-177-123.sslip.io VITE_CLOUD_API_URL=https://3-8-177-123.sslip.io pnpm run build"
 
 [assets]
 directory = "./dist"
