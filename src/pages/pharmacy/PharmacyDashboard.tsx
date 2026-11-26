@@ -280,15 +280,21 @@ export default function PharmacyDashboard() {
               title={cafStatus.hint}
               className={cn(
                 'h-7 gap-1.5 px-2.5 text-[11px] font-medium',
-                cafStatus.cafConfigured
+                cafStatus.cafConfigured && cafStatus.cafConnected !== false && !cafStatus.userBranchMismatch && (cafStatus.cafProductCount ?? cafCatalog.length) > 0
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
                   : 'border-amber-300 bg-amber-50 text-amber-800',
               )}
             >
               <PlugZap className="w-3.5 h-3.5" />
-              {cafStatus.cafConfigured
-                ? `CAF Tenant Active (${cafCatalog.length} SKUs)`
-                : 'CAF Tenant Not Configured'}
+              {!cafStatus.cafConfigured
+                ? 'CAF Not Configured'
+                : cafStatus.cafConnected === false
+                  ? 'CAF Connection Error'
+                  : cafStatus.userBranchMismatch
+                    ? 'CAF Branch Mismatch'
+                    : (cafStatus.cafProductCount ?? cafCatalog.length) === 0
+                      ? 'CAF Connected (0 SKUs in branch)'
+                      : `CAF Live (${cafStatus.cafProductCount ?? cafCatalog.length} SKUs)`}
             </Badge>
           )}
         </div>

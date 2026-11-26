@@ -80,8 +80,15 @@ export default function BranchManagementPage() {
       const result = kind === 'caf'
         ? await testCaf.mutateAsync(editingBranch._id)
         : await testLis.mutateAsync(editingBranch._id);
-      if (result?.ok) toast.success(result.message || `${kind.toUpperCase()} connection ok`);
-      else toast.error(result?.message || `${kind.toUpperCase()} connection failed`);
+      if (result?.ok) {
+        if (kind === 'caf' && result?.productCount === 0) {
+          toast.warning(result.message || 'CAF connected, but 0 products found in this CAF branch');
+        } else {
+          toast.success(result.message || `${kind.toUpperCase()} connection ok`);
+        }
+      } else {
+        toast.error(result?.message || `${kind.toUpperCase()} connection failed`);
+      }
     } catch (e: any) {
       toast.error(e?.response?.data?.message || e?.message || `${kind.toUpperCase()} connection failed`);
     }
@@ -162,7 +169,21 @@ export default function BranchManagementPage() {
                         <img src={LIS_LOGO_URL} alt={LIS_LOGO_ALT} className="w-10 h-10 object-contain" />
                       </div>
                       <div>
-                        <p className="font-semibold">{branch.name}</p>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="font-semibold">{branch.name}</p>
+                          <Badge
+                            variant="outline"
+                            className={branch.cafEnabled && branch.cafBranchId ? 'border-emerald-200 bg-emerald-50 text-emerald-700 text-[10px]' : 'border-amber-200 bg-amber-50 text-amber-800 text-[10px]'}
+                          >
+                            {branch.cafEnabled && branch.cafBranchId ? 'CAF Connected' : 'CAF Setup Needed'}
+                          </Badge>
+                          <Badge
+                            variant="outline"
+                            className={branch.lisEnabled && branch.lisBaseUrl ? 'border-cyan-200 bg-cyan-50 text-cyan-700 text-[10px]' : 'border-slate-200 bg-slate-50 text-slate-600 text-[10px]'}
+                          >
+                            {branch.lisEnabled && branch.lisBaseUrl ? 'LIS Connected' : 'LIS Setup Needed'}
+                          </Badge>
+                        </div>
                         <p className="text-xs text-muted-foreground">
                           {branch.code} · {branch.address || 'No address set'}
                         </p>

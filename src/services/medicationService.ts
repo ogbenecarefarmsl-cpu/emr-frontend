@@ -108,7 +108,16 @@ export const medicationService = {
     return response.data;
   },
 
-  async getMyCafStatus(): Promise<{ jwtBranchId: string | null; cafConfigured: boolean; hint: string }> {
+  async getMyCafStatus(): Promise<{
+    jwtBranchId: string | null;
+    cafConfigured: boolean;
+    cafConnected?: boolean;
+    cafBranchId?: string | null;
+    cafProductCount?: number;
+    userBranchMismatch?: boolean;
+    error?: string | null;
+    hint: string;
+  }> {
     const response = await api.get('/medications/my-caf-status');
     return response.data;
   },

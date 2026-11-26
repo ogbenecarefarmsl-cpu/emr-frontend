@@ -42,11 +42,17 @@ export function MarDialog({ prescription, open, onOpenChange }: MarDialogProps) 
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Reset selected item index whenever switching to a different prescription
+  useEffect(() => {
+    setSelectedItemIndex(0);
+  }, [prescription?._id]);
+
   // Reset form when prescription changes or selected item changes
   useEffect(() => {
     if (prescription) {
       const items = prescription.items || [];
-      const item = items[selectedItemIndex] || items[0];
+      const safeIdx = selectedItemIndex < items.length ? selectedItemIndex : 0;
+      const item = items[safeIdx] || items[0];
       setForm({
         medicationName: item?.medicationName || '',
         dosage: item?.strengthPerDose || item?.dosage || '',

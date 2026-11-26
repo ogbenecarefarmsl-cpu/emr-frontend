@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { AdmissionList } from '@/components/nurse/AdmissionList';
@@ -9,9 +10,28 @@ import { Stethoscope } from 'lucide-react';
 
 export default function NurseAdmissionsPage() {
   const { profile } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { data: dashboard, isLoading } = useAdmissionsDashboard(false);
   const activeAdmissions = dashboard?.activeAdmissions || [];
-  const [selectedAdmissionId, setSelectedAdmissionId] = useState<string | null>(null);
+  const [selectedAdmissionId, setSelectedAdmissionId] = useState<string | null>(
+    () => searchParams.get('admissionId'),
+  );
+
+  useEffect(() => {
+    const paramId = searchParams.get('admissionId');
+    if (paramId && paramId !== selectedAdmissionId) {
+      setSelectedAdmissionId(paramId);
+    }
+  }, [searchParams]);
+
+  const handleSelectAdmission = (id: string | null) => {
+    setSelectedAdmissionId(id);
+    if (id) {
+      setSearchParams({ admissionId: id }, { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
+  };
 
   return (
     <RoleLayout
@@ -26,7 +46,7 @@ export default function NurseAdmissionsPage() {
             admissions={activeAdmissions}
             isLoading={isLoading}
             selectedAdmissionId={selectedAdmissionId}
-            onSelect={(admission) => setSelectedAdmissionId(admission._id)}
+            onSelect={(admission) => handleSelectAdmission(admission._id)}
           />
         </div>
 
@@ -34,8 +54,8 @@ export default function NurseAdmissionsPage() {
           {selectedAdmissionId ? (
             <AdmissionWorkspace
               admissionId={selectedAdmissionId}
-              onClose={() => setSelectedAdmissionId(null)}
-              onDischarged={() => setSelectedAdmissionId(null)}
+              onClose={() => handleSelectAdmission(null)}
+              onDischarged={() => handleSelectAdmission(null)}
             />
           ) : (
             <div className="bg-card border rounded-xl shadow-sm flex flex-col items-center justify-center h-96 text-muted-foreground p-6 text-center">
@@ -45,7 +65,7 @@ export default function NurseAdmissionsPage() {
                 Select an active admission to open vitals, MAR, fluids, nursing notes, handover and care plan.
               </p>
               {activeAdmissions.length > 0 && (
-                <Button variant="outline" className="mt-4" onClick={() => setSelectedAdmissionId(activeAdmissions[0]._id)}>
+                <Button variant="outline" className="mt-4" onClick={() => handleSelectAdmission(activeAdmissions[0]._id)}>
                   Open first admission
                 </Button>
               )}

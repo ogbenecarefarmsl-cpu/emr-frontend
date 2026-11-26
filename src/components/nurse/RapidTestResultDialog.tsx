@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Check, Loader2, TestTube, X } from 'lucide-react';
@@ -56,6 +56,18 @@ export function RapidTestResultDialog({ visit, open, onOpenChange }: RapidTestRe
   const [glucoseUnit, setGlucoseUnit] = useState<'mg/dL' | 'mmol/L'>('mg/dL');
   const [antigen, setAntigen] = useState('');
   const [notes, setNotes] = useState('');
+
+  useEffect(() => {
+    if (open && visit) {
+      const req = (visit.rapidTestsRequested || []) as string[];
+      setTestType(req[0] || 'malaria');
+      setResult('negative');
+      setParasiteCount('');
+      setGlucoseValue('');
+      setAntigen('');
+      setNotes('');
+    }
+  }, [visit?._id, open]);
 
   const existing = (visit?.rapidTestResults || []) as any[];
 
@@ -146,35 +158,37 @@ export function RapidTestResultDialog({ visit, open, onOpenChange }: RapidTestRe
             </Select>
           </div>
 
-          <div>
-            <Label>Result *</Label>
-            <div className="grid grid-cols-2 gap-2 mt-1">
-              <button
-                type="button"
-                onClick={() => setResult('positive')}
-                className={cn(
-                  'flex items-center justify-center gap-2 px-3 py-3 rounded-md border-2 text-sm font-semibold transition-colors',
-                  result === 'positive'
-                    ? 'bg-red-50 border-red-500 text-red-700'
-                    : 'border-border text-muted-foreground hover:border-red-300',
-                )}
-              >
-                <X className="w-4 h-4" /> POSITIVE
-              </button>
-              <button
-                type="button"
-                onClick={() => setResult('negative')}
-                className={cn(
-                  'flex items-center justify-center gap-2 px-3 py-3 rounded-md border-2 text-sm font-semibold transition-colors',
-                  result === 'negative'
-                    ? 'bg-emerald-50 border-emerald-500 text-emerald-700'
-                    : 'border-border text-muted-foreground hover:border-emerald-300',
-                )}
-              >
-                <Check className="w-4 h-4" /> NEGATIVE
-              </button>
+          {testType !== 'blood_glucose' && (
+            <div>
+              <Label>Result *</Label>
+              <div className="grid grid-cols-2 gap-2 mt-1">
+                <button
+                  type="button"
+                  onClick={() => setResult('positive')}
+                  className={cn(
+                    'flex items-center justify-center gap-2 px-3 py-3 rounded-md border-2 text-sm font-semibold transition-colors',
+                    result === 'positive'
+                      ? 'bg-red-50 border-red-500 text-red-700'
+                      : 'border-border text-muted-foreground hover:border-red-300',
+                  )}
+                >
+                  <X className="w-4 h-4" /> POSITIVE
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setResult('negative')}
+                  className={cn(
+                    'flex items-center justify-center gap-2 px-3 py-3 rounded-md border-2 text-sm font-semibold transition-colors',
+                    result === 'negative'
+                      ? 'bg-emerald-50 border-emerald-500 text-emerald-700'
+                      : 'border-border text-muted-foreground hover:border-emerald-300',
+                  )}
+                >
+                  <Check className="w-4 h-4" /> NEGATIVE
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {testType === 'malaria' && (
             <div>

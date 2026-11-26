@@ -139,28 +139,20 @@ const receptionistGroupedNav: NavGroup[] = [
 
 const nurseGroupedNav: NavGroup[] = [
   {
-    label: 'Outpatient Clinic',
+    label: 'Patient Care',
     items: [
       { to: '/nurse', icon: LayoutDashboard, label: 'Nurse Station' },
-      { to: '/nurse/triage', icon: ClipboardCheck, label: 'Vitals & Triage' },
-      { to: '/nurse/procedures', icon: ClipboardList, label: 'Procedures' },
-      { to: '/patient/search', icon: Users, label: 'Patient Lookup' },
-    ],
-  },
-  {
-    label: 'Inpatient & Ward',
-    items: [
       { to: '/nurse/admissions', icon: BedDouble, label: 'Ward Admissions' },
-      { to: '/nurse/mar', icon: Pill, label: 'Medication Rounds (MAR)' },
-      { to: '/nurse/observation', icon: HeartPulse, label: '4h Observation' },
+      { to: '/nurse/mar', icon: Pill, label: 'Medication Rounds' },
+      { to: '/nurse/observation', icon: HeartPulse, label: 'Observation & Procedures' },
     ],
   },
   {
-    label: 'Clinical Orders',
+    label: 'Orders & Lookup',
     items: [
       { to: '/nurse/lab-requests', icon: FlaskConical, label: 'LIS Lab Orders' },
       { to: '/nurse/prescriptions', icon: Pill, label: 'Bedside Prescriptions' },
-      { to: '/nurse/treatment-plans', icon: ClipboardList, label: 'Treatment Plans' },
+      { to: '/patient/search', icon: Users, label: 'Patient Lookup' },
     ],
   },
 ];

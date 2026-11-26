@@ -51,7 +51,7 @@ export function useVisitsByRoom(roomType: string | null | undefined) {
   return useQuery({
     queryKey: ['visits', 'room', roomType],
     queryFn: async () => {
-      return await visitsAPI.getAll({ roomType, status: 'in_progress' });
+      return await visitsAPI.getAll({ roomType, activeOnly: true });
     },
     enabled: !!roomType,
     staleTime: 15 * 1000,
@@ -196,7 +196,7 @@ export function useAddRapidTestResult() {
   return useMutation({
     mutationFn: async ({ visitId, data }: {
       visitId: string;
-      data: { testType: 'malaria' | 'typhoid'; result: 'positive' | 'negative'; parasiteCount?: number; antigen?: string; notes?: string };
+      data: { testType: string; result: 'positive' | 'negative'; parasiteCount?: number; antigen?: string; notes?: string };
     }) => {
       return await visitsAPI.addRapidTestResult(visitId, data);
     },

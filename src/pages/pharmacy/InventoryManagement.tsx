@@ -86,21 +86,27 @@ export default function InventoryManagement() {
       <div
         className={cn(
           'rounded-xl border p-4 mb-5 flex flex-wrap items-center justify-between gap-3',
-          cafStatus?.cafConfigured === false
+          cafStatus?.cafConfigured === false || cafStatus?.cafConnected === false || cafStatus?.userBranchMismatch || (cafStatus?.cafConfigured && cafCount === 0)
             ? 'bg-amber-50 border-amber-200 text-amber-950'
             : 'bg-purple-50/60 border-purple-200 text-slate-900',
         )}
       >
         <div className="flex items-start gap-3">
-          <PlugZap className={cn('w-5 h-5 shrink-0 mt-0.5', cafStatus?.cafConfigured === false ? 'text-amber-600' : 'text-purple-700')} />
+          <PlugZap className={cn('w-5 h-5 shrink-0 mt-0.5', cafStatus?.cafConfigured === false || cafStatus?.cafConnected === false || cafCount === 0 ? 'text-amber-600' : 'text-purple-700')} />
           <div>
             <p className="text-sm font-semibold">
               {cafStatus?.cafConfigured === false
                 ? 'CAF Tenant Connection Needed for This Branch'
-                : `Synced with CAF Pharmacy Tenant (${cafCount} CAF SKUs loaded)`}
+                : cafStatus?.cafConnected === false
+                  ? 'CAF Connection Error — Check Branch Credentials'
+                  : cafStatus?.userBranchMismatch
+                    ? 'CAF Branch Mismatch Detected'
+                    : cafCount === 0
+                      ? `CAF Connected — 0 Products in CAF Branch ${cafStatus?.cafBranchId || ''}`
+                      : `Synced with CAF Pharmacy Tenant (${cafCount} CAF SKUs loaded)`}
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Stock receipts, supplier purchasing, batches, and price updates are managed directly inside <strong>CAF</strong>. Dispensing a prescription in EMR automatically deducts stock in CAF.
+              {cafStatus?.hint || 'Stock receipts, supplier purchasing, batches, and price updates are managed directly inside CAF. Dispensing a prescription in EMR automatically deducts stock in CAF.'}
             </p>
           </div>
         </div>
