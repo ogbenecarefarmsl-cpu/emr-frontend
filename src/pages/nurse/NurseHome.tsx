@@ -30,7 +30,7 @@ const isPhone = () => typeof window !== 'undefined' && window.matchMedia?.('(max
 
 /**
  * Nurse station on the shared clinical shell: worklist (Triage / Due / Beds) on the left,
- * workspace (home, triage, bed, outpatient dose, handover) on the right. Pilot: /nurse?ui=new.
+ * workspace (home, triage, bed, outpatient dose, handover) on the right. Default; ?ui=classic for the old screen.
  */
 export default function NurseHome() {
   const { user, profile } = useAuth();

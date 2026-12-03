@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 
 /**
  * Per-computer choice between a role's classic screen and its new workspace.
- * Pilot switch: `?ui=new` or `?ui=classic` in the address sets it for the screen being opened;
- * each workspace also has a menu item to go back.
+ * The new workspace is the default. `?ui=classic` (or the workspace's "Switch to classic view"
+ * menu item) keeps the classic screen on that computer; `?ui=new` switches back.
  */
 export type WorkspaceVersion = 'classic' | 'new';
 export type WorkspaceArea = 'doctor' | 'nurse' | 'reception';
@@ -20,9 +20,9 @@ const EVENT = 'emr:ui-preference-changed';
 
 function read(area: WorkspaceArea): WorkspaceVersion {
   try {
-    return window.localStorage.getItem(STORAGE_KEYS[area]) === 'new' ? 'new' : 'classic';
+    return window.localStorage.getItem(STORAGE_KEYS[area]) === 'classic' ? 'classic' : 'new';
   } catch {
-    return 'classic';
+    return 'new';
   }
 }
 
