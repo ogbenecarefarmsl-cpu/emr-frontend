@@ -33,13 +33,17 @@ interface ClinicalShellProps {
   onOpenAlert?: (alert: ShellAlert) => void;
   /** Optional strip under the top bar (open encounters in the doctor workspace) */
   subbar?: ReactNode;
+  /** Role-specific controls in the top bar, before system health (e.g. reception's till button) */
+  topbarExtra?: ReactNode;
+  /** Short context shown in the top bar on wide screens (e.g. "Ward A · Day shift") */
+  context?: ReactNode;
 }
 
 /**
  * The shared frame for clinical roles: top bar (search, system health, alerts, user),
  * slim icon rail, and a full-height content area that each role fills with worklist + workspace.
  */
-export function ClinicalShell({ rail, children, menuItems = [], alertsDoctorId, onOpenAlert, subbar }: ClinicalShellProps) {
+export function ClinicalShell({ rail, children, menuItems = [], alertsDoctorId, onOpenAlert, subbar, topbarExtra, context }: ClinicalShellProps) {
   const { user, profile, roles, signOut } = useAuth();
   const name = user?.fullName || profile?.full_name || profile?.email || 'Signed in';
   const initials =
@@ -63,6 +67,10 @@ export function ClinicalShell({ rail, children, menuItems = [], alertsDoctorId, 
           <PatientSearchBox />
         </div>
         <span className="flex-1 md:hidden" />
+        {context && (
+          <span className="hidden h-8 items-center whitespace-nowrap rounded-full border border-white/20 px-3 text-sm xl:inline-flex">{context}</span>
+        )}
+        {topbarExtra}
         <SystemHealthButton roles={roles as string[]} />
         <AlertsBell doctorId={alertsDoctorId} onOpen={onOpenAlert} />
         <DropdownMenu>

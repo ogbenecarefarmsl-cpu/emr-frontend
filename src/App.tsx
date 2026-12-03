@@ -17,7 +17,7 @@ import Login from "./pages/Login";
 import NotFound from "./pages/NotFound";
 
 // Reception Pages
-import ReceptionDashboard from "./pages/reception/ReceptionDashboard";
+import ReceptionEntry from "./pages/reception/ReceptionEntry";
 import PatientDetails from "./pages/reception/PatientDetails";
 import RegisterPatient from "./pages/reception/RegisterPatient";
 import PatientsPage from "./pages/reception/PatientsPage";
@@ -79,7 +79,7 @@ import DoctorEntry from "./pages/doctor/DoctorEntry";
 
 
 // Nurse Pages
-import NurseDashboard from "./pages/nurse/NurseDashboard";
+import NurseEntry from "./pages/nurse/NurseEntry";
 import NurseAdmissionsPage from "./pages/nurse/NurseAdmissionsPage";
 import NurseMarPage from "./pages/nurse/NurseMarPage";
 import NurseLabRequestsPage from "./pages/nurse/NurseLabRequestsPage";
@@ -185,7 +185,7 @@ function AppRoutes() {
 
       {/* Reception Routes */}
       <Route path="/reception" element={
-        <RoleGuard allowedRoles={['receptionist', 'admin']}><ReceptionDashboard /></RoleGuard>
+        <RoleGuard allowedRoles={['receptionist', 'admin']}><ReceptionEntry /></RoleGuard>
       } />
       <Route path="/reception/register" element={
         <RoleGuard allowedRoles={['receptionist', 'admin']}><RegisterPatient /></RoleGuard>
@@ -419,7 +419,7 @@ function AppRoutes() {
 
       {/* Nurse Routes */}
       <Route path="/nurse" element={
-        <RoleGuard allowedRoles={['nurse', 'admin']}><NurseDashboard /></RoleGuard>
+        <RoleGuard allowedRoles={['nurse', 'admin']}><NurseEntry /></RoleGuard>
       } />
       <Route path="/nurse/triage" element={
         <RoleGuard allowedRoles={['nurse', 'admin']}><NurseTriagePage /></RoleGuard>

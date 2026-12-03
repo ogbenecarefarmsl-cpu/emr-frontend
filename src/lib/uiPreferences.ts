@@ -1,38 +1,47 @@
 import { useCallback, useEffect, useState } from 'react';
 
 /**
- * Per-computer choice between the classic doctor screen and the new workspace.
- * Pilot switch: `?ui=new` or `?ui=classic` in the address sets it; the shell has a button too.
+ * Per-computer choice between a role's classic screen and its new workspace.
+ * Pilot switch: `?ui=new` or `?ui=classic` in the address sets it for the screen being opened;
+ * each workspace also has a menu item to go back.
  */
-export type DoctorWorkspaceVersion = 'classic' | 'new';
+export type WorkspaceVersion = 'classic' | 'new';
+export type WorkspaceArea = 'doctor' | 'nurse' | 'reception';
 
-const STORAGE_KEY = 'emr.ui.doctorWorkspace';
+/** Kept for existing imports. */
+export type DoctorWorkspaceVersion = WorkspaceVersion;
+
+const STORAGE_KEYS: Record<WorkspaceArea, string> = {
+  doctor: 'emr.ui.doctorWorkspace',
+  nurse: 'emr.ui.nurseWorkspace',
+  reception: 'emr.ui.receptionWorkspace',
+};
 const EVENT = 'emr:ui-preference-changed';
 
-function read(): DoctorWorkspaceVersion {
+function read(area: WorkspaceArea): WorkspaceVersion {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) === 'new' ? 'new' : 'classic';
+    return window.localStorage.getItem(STORAGE_KEYS[area]) === 'new' ? 'new' : 'classic';
   } catch {
     return 'classic';
   }
 }
 
-function write(value: DoctorWorkspaceVersion) {
+function write(area: WorkspaceArea, value: WorkspaceVersion) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, value);
+    window.localStorage.setItem(STORAGE_KEYS[area], value);
   } catch {
     // Storage blocked: the choice lasts for this page only.
   }
-  window.dispatchEvent(new CustomEvent(EVENT, { detail: value }));
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: { area, value } }));
 }
 
 /** Applies `?ui=new|classic` from the current address once, then removes it from the address bar. */
-function consumeUrlOverride(): DoctorWorkspaceVersion | null {
+function consumeUrlOverride(area: WorkspaceArea): WorkspaceVersion | null {
   try {
     const url = new URL(window.location.href);
     const ui = url.searchParams.get('ui');
     if (ui !== 'new' && ui !== 'classic') return null;
-    write(ui);
+    write(area, ui);
     url.searchParams.delete('ui');
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
     return ui;
@@ -41,19 +50,26 @@ function consumeUrlOverride(): DoctorWorkspaceVersion | null {
   }
 }
 
-export function useDoctorWorkspaceVersion(): [DoctorWorkspaceVersion, (value: DoctorWorkspaceVersion) => void] {
-  const [version, setVersion] = useState<DoctorWorkspaceVersion>(() => consumeUrlOverride() ?? read());
+export function useWorkspaceVersion(area: WorkspaceArea): [WorkspaceVersion, (value: WorkspaceVersion) => void] {
+  const [version, setVersion] = useState<WorkspaceVersion>(() => consumeUrlOverride(area) ?? read(area));
 
   useEffect(() => {
-    const onChange = (e: Event) => setVersion((e as CustomEvent<DoctorWorkspaceVersion>).detail);
+    const onChange = (e: Event) => {
+      const detail = (e as CustomEvent<{ area: WorkspaceArea; value: WorkspaceVersion }>).detail;
+      if (detail?.area === area) setVersion(detail.value);
+    };
     window.addEventListener(EVENT, onChange);
     return () => window.removeEventListener(EVENT, onChange);
-  }, []);
+  }, [area]);
 
-  const set = useCallback((value: DoctorWorkspaceVersion) => {
-    write(value);
+  const set = useCallback((value: WorkspaceVersion) => {
+    write(area, value);
     setVersion(value);
-  }, []);
+  }, [area]);
 
   return [version, set];
+}
+
+export function useDoctorWorkspaceVersion() {
+  return useWorkspaceVersion('doctor');
 }
