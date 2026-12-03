@@ -115,12 +115,17 @@ export const prescriptionService = {
 
   async administer(id: string, data: {
     medicationName: string;
+    /** Which prescription item this dose is for. */
+    itemIndex?: number;
     dosage: string;
     route: string;
     given?: boolean;
     refused?: boolean;
     refusalReason?: string;
     notes?: string;
+    /** Give a dose the server would block as too early or past the course. Needs a reason. */
+    override?: boolean;
+    overrideReason?: string;
   }): Promise<Prescription> {
     const response = await api.post(`/prescriptions/${id}/administer`, data);
     return response.data;

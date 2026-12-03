@@ -75,7 +75,7 @@ import ManagementKpisPage from "./pages/admin/ManagementKpisPage";
 import ServicePricingPage from "./pages/admin/ServicePricingPage";
 
 // Doctor Pages
-import DoctorDashboard from "./pages/doctor/DoctorDashboard";
+import DoctorEntry from "./pages/doctor/DoctorEntry";
 
 
 // Nurse Pages
@@ -405,7 +405,7 @@ function AppRoutes() {
 
       {/* Doctor Routes */}
       <Route path="/doctor" element={
-        <RoleGuard allowedRoles={['doctor', 'specialist', 'admin']}><DoctorDashboard /></RoleGuard>
+        <RoleGuard allowedRoles={['doctor', 'specialist', 'admin']}><DoctorEntry /></RoleGuard>
       } />
       <Route path="/doctor/prescribe/:consultationId" element={
         <RoleGuard allowedRoles={['doctor', 'specialist', 'admin']}><Navigate to="/doctor" replace /></RoleGuard>

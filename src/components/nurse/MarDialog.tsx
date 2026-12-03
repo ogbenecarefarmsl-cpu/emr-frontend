@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { prescriptionService } from '@/services/prescriptionService';
+import { apiErrorMessage, apiErrorStatus } from '@/lib/apiError';
 
 interface MarDialogProps {
   prescription: any | null;
@@ -41,11 +42,19 @@ export function MarDialog({ prescription, open, onOpenChange }: MarDialogProps) 
     notes: '',
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Set when the server blocks a dose as too early; the nurse can give it anyway with a reason.
+  const [blocked, setBlocked] = useState<string | null>(null);
+  const [overrideReason, setOverrideReason] = useState('');
 
   // Reset selected item index whenever switching to a different prescription
   useEffect(() => {
     setSelectedItemIndex(0);
   }, [prescription?._id]);
+
+  useEffect(() => {
+    setBlocked(null);
+    setOverrideReason('');
+  }, [prescription?._id, selectedItemIndex, open]);
 
   // Reset form when prescription changes or selected item changes
   useEffect(() => {
@@ -77,13 +86,17 @@ export function MarDialog({ prescription, open, onOpenChange }: MarDialogProps) 
     : 0;
   const isCompleted = prescription.status === 'completed';
 
-  const submit = async () => {
+  const submit = async (withOverride = false) => {
     if (!form.medicationName || !form.dosage) {
       toast.error('Medication name and dose are required');
       return;
     }
-    if (form.refused && !form.refusalReason) {
+    if (form.refused && !form.refusalReason.trim()) {
       toast.error('Please record a reason for the refusal');
+      return;
+    }
+    if (withOverride && !overrideReason.trim()) {
+      toast.error('Write why this dose is being given now');
       return;
     }
 
@@ -91,16 +104,21 @@ export function MarDialog({ prescription, open, onOpenChange }: MarDialogProps) 
     try {
       await prescriptionService.administer(prescription._id, {
         medicationName: form.medicationName,
+        itemIndex: items.length > 0 ? Math.min(selectedItemIndex, items.length - 1) : undefined,
         dosage: form.dosage,
         route: form.route,
         given: !form.refused,
         refused: form.refused,
-        refusalReason: form.refused ? form.refusalReason : undefined,
+        refusalReason: form.refused ? form.refusalReason.trim() : undefined,
         notes: form.notes || undefined,
+        override: withOverride || undefined,
+        overrideReason: withOverride ? overrideReason.trim() : undefined,
       });
 
-      toast.success(form.refused ? 'Refusal recorded' : 'Medication administered');
+      toast.success(form.refused ? 'Refusal recorded' : withOverride ? 'Dose recorded with your reason' : 'Medication administered');
       qc.invalidateQueries({ queryKey: ['prescriptions', 'mar-worklist'] });
+      setBlocked(null);
+      setOverrideReason('');
       onOpenChange(false);
 
       // Reset form but keep same medication
@@ -110,8 +128,13 @@ export function MarDialog({ prescription, open, onOpenChange }: MarDialogProps) 
         refusalReason: '',
         notes: '',
       }));
-    } catch (e: any) {
-      toast.error(e?.response?.data?.message || 'Failed to record administration');
+    } catch (e: unknown) {
+      if (apiErrorStatus(e) === 409 && !form.refused && !withOverride) {
+        // Too early, or the course is already complete. Show it in the dialog so the nurse can decide.
+        setBlocked(apiErrorMessage(e, 'This dose looks too early.'));
+      } else {
+        toast.error(apiErrorMessage(e, 'Failed to record administration'));
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -187,8 +210,9 @@ export function MarDialog({ prescription, open, onOpenChange }: MarDialogProps) 
             <h4 className="text-sm font-semibold">Record Administration</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <Label>Medication *</Label>
-                <Input value={form.medicationName} onChange={(e) => setForm({ ...form, medicationName: e.target.value })} placeholder="e.g., Paracetamol 500mg" />
+                <Label>Medication</Label>
+                {/* Fixed to the prescribed item: the server only accepts doses of what was prescribed. */}
+                <Input value={form.medicationName} readOnly aria-readonly="true" className="bg-muted/60" />
               </div>
               <div>
                 <Label>Dose *</Label>
@@ -222,6 +246,29 @@ export function MarDialog({ prescription, open, onOpenChange }: MarDialogProps) 
               <Label>Notes</Label>
               <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} rows={2} placeholder="Site, patient response, etc." />
             </div>
+            {blocked && (
+              <div role="alert" className="space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-3">
+                <p className="text-sm font-medium">Not recorded: {blocked}</p>
+                <p className="text-sm text-muted-foreground">
+                  If this dose is meant to be given now (for example a doctor's instruction), write why and give it anyway. The reason is saved with the dose.
+                </p>
+                <Label htmlFor="mar-override-reason">Reason for giving now *</Label>
+                <Input
+                  id="mar-override-reason"
+                  value={overrideReason}
+                  onChange={(e) => setOverrideReason(e.target.value)}
+                  placeholder="e.g. Dr. Koroma asked for an extra dose at 10:40"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => submit(true)} disabled={isSubmitting || !overrideReason.trim()}>
+                    Give anyway
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => { setBlocked(null); setOverrideReason(''); }}>
+                    Don't give
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Administration history */}
@@ -259,7 +306,7 @@ export function MarDialog({ prescription, open, onOpenChange }: MarDialogProps) 
 
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
-          <Button onClick={submit} disabled={isSubmitting || isCompleted}>
+          <Button onClick={() => submit(false)} disabled={isSubmitting || isCompleted || Boolean(blocked)}>
             {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Check className="w-4 h-4 mr-1" />}
             {isCompleted ? 'Course Complete' : (form.refused ? 'Record Refusal' : 'Mark as Given')}
           </Button>

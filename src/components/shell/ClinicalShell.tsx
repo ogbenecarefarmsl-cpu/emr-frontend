@@ -1,0 +1,139 @@
+import type { ComponentType, ReactNode } from 'react';
+import { NavLink } from 'react-router-dom';
+import { LogOut, Plus } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { cn } from '@/lib/utils';
+import { PatientSearchBox } from './PatientSearchBox';
+import { SystemHealthButton } from './SystemHealthButton';
+import { AlertsBell, type ShellAlert } from './AlertsBell';
+
+export interface RailItem {
+  to: string;
+  label: string;
+  icon: ComponentType<{ className?: string }>;
+  /** Match only the exact path (for the role's home) */
+  end?: boolean;
+}
+
+interface ClinicalShellProps {
+  rail: RailItem[];
+  children: ReactNode;
+  /** Extra items for the user menu (e.g. "Switch to classic view") */
+  menuItems?: Array<{ label: string; onSelect: () => void }>;
+  /** Only show alerts for this doctor's patients */
+  alertsDoctorId?: string | null;
+  onOpenAlert?: (alert: ShellAlert) => void;
+  /** Optional strip under the top bar (open encounters in the doctor workspace) */
+  subbar?: ReactNode;
+}
+
+/**
+ * The shared frame for clinical roles: top bar (search, system health, alerts, user),
+ * slim icon rail, and a full-height content area that each role fills with worklist + workspace.
+ */
+export function ClinicalShell({ rail, children, menuItems = [], alertsDoctorId, onOpenAlert, subbar }: ClinicalShellProps) {
+  const { user, profile, roles, signOut } = useAuth();
+  const name = user?.fullName || profile?.full_name || profile?.email || 'Signed in';
+  const initials =
+    name
+      .split(/\s+/)
+      .filter((part) => /^[A-Za-z]/.test(part) && !/^dr\.?$/i.test(part))
+      .slice(0, 2)
+      .map((part) => part.charAt(0).toUpperCase())
+      .join('') || '?';
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden bg-background">
+      <header className="flex h-[52px] shrink-0 items-center gap-3 bg-[hsl(188_50%_12%)] px-4 text-white">
+        <span className="flex items-center gap-2 whitespace-nowrap text-[15px] font-semibold">
+          <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+            <Plus className="h-4 w-4" strokeWidth={3} />
+          </span>
+          <span className="hidden sm:inline">Clinic EMR</span>
+        </span>
+        <div className="ml-2 hidden min-w-0 flex-1 md:block">
+          <PatientSearchBox />
+        </div>
+        <span className="flex-1 md:hidden" />
+        <SystemHealthButton roles={roles as string[]} />
+        <AlertsBell doctorId={alertsDoctorId} onOpen={onOpenAlert} />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              aria-label="Account menu"
+            >
+              <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+                {initials}
+              </span>
+              <span className="hidden max-w-[160px] truncate text-sm lg:inline">{name}</span>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuLabel className="truncate font-medium">{name}</DropdownMenuLabel>
+            {menuItems.length > 0 && <DropdownMenuSeparator />}
+            {menuItems.map((item) => (
+              <DropdownMenuItem key={item.label} onSelect={item.onSelect}>
+                {item.label}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => void signOut()}>
+              <LogOut className="mr-2 h-4 w-4" aria-hidden="true" /> Sign out
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </header>
+
+      {subbar}
+
+      <div className="flex min-h-0 flex-1">
+        <nav aria-label="Main" className="hidden w-[72px] shrink-0 flex-col items-center gap-1 border-r bg-card py-3 md:flex">
+          {rail.map(({ to, label, icon: Icon, end }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                cn(
+                  'flex h-14 w-[60px] flex-col items-center justify-center gap-1 rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  isActive ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                )
+              }
+            >
+              <Icon className="h-5 w-5" aria-hidden="true" />
+              {label}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {/* Small screens: the rail becomes a row of links under the top bar */}
+          <nav aria-label="Main" className="flex gap-1 overflow-x-auto border-b bg-card px-2 py-1.5 md:hidden">
+            {rail.map(({ to, label, end }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={({ isActive }) =>
+                  cn('whitespace-nowrap rounded-md px-3 py-2 text-sm', isActive ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground')
+                }
+              >
+                {label}
+              </NavLink>
+            ))}
+          </nav>
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}

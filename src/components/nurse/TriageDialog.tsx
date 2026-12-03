@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { Activity, AlertCircle, BedDouble, Heart, Loader2, Send, Users } from 'lucide-react';
 import { ESI_LEVELS, checkAbnormalVitals, patientName, triagePriorityFromEsi } from './nurseUtils';
+import { apiErrorMessage, apiErrorStatus } from '@/lib/apiError';
 
 interface TriageDialogProps {
   visit: any | null;
@@ -101,12 +102,17 @@ export function TriageDialog({ visit, open, onOpenChange, onCompleted }: TriageD
       toast.error('Select a doctor before sending the patient to queue');
       return;
     }
+    const bp = vitals.bloodPressure.trim();
+    if (bp && !/^\d{2,3}\s*\/\s*\d{2,3}$/.test(bp)) {
+      toast.error('Write blood pressure as top/bottom, for example 120/80');
+      return;
+    }
     try {
       await completeTriage.mutateAsync({
         visitId: visit._id,
         data: {
           temperature: vitals.temperature ? parseFloat(vitals.temperature) : undefined,
-          bloodPressure: vitals.bloodPressure || undefined,
+          bloodPressure: bp ? bp.replace(/\s+/g, '') : undefined,
           heartRate: vitals.heartRate ? parseInt(vitals.heartRate, 10) : undefined,
           respiratoryRate: vitals.respiratoryRate ? parseInt(vitals.respiratoryRate, 10) : undefined,
           weight: vitals.weight ? parseFloat(vitals.weight) : undefined,
@@ -123,8 +129,16 @@ export function TriageDialog({ visit, open, onOpenChange, onCompleted }: TriageD
       toast.success('Triage complete - patient sent to selected doctor');
       onOpenChange(false);
       onCompleted?.();
-    } catch {
-      toast.error('Failed to complete triage');
+    } catch (e) {
+      if (apiErrorStatus(e) === 409) {
+        // Another nurse already triaged this patient, or the visit moved on. Close and refresh the list.
+        toast.info(apiErrorMessage(e, 'This patient has already been triaged.'));
+        qc.invalidateQueries({ queryKey: ['visits'] });
+        onOpenChange(false);
+        onCompleted?.();
+        return;
+      }
+      toast.error(apiErrorMessage(e, 'Failed to complete triage'));
     }
   };
 
@@ -181,7 +195,7 @@ export function TriageDialog({ visit, open, onOpenChange, onCompleted }: TriageD
       onOpenChange(false);
       onCompleted?.();
     } catch (e: any) {
-      toast.error(e?.response?.data?.message || 'Failed to admit patient');
+      toast.error(apiErrorMessage(e, 'Failed to admit patient'));
     } finally {
       setIsAdmitting(false);
     }
@@ -370,7 +384,7 @@ export function TriageDialog({ visit, open, onOpenChange, onCompleted }: TriageD
           </Button>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button onClick={submitTriage} disabled={completeTriage.isPending || doctorsLoading || doctorsError || !doctorId || availableDoctors.length === 0}>
+            <Button onClick={submitTriage} disabled={completeTriage.isPending || doctorsLoading || Boolean(doctorsError) || !doctorId || availableDoctors.length === 0}>
               {completeTriage.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
               Send to Selected Doctor
             </Button>

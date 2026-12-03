@@ -36,6 +36,8 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
 import { VitalsTrends } from '@/components/doctor/VitalsTrends';
+import { apiErrorMessage } from '@/lib/apiError';
+import { admissionLocation, patientName } from '@/components/nurse/nurseUtils';
 
 import {
   Activity, Pill, Droplet, FileText, ClipboardList, AlertTriangle,
@@ -211,16 +213,20 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
       toast.success('Vitals recorded');
       setVitalsOpen(false);
       setVitalsForm({ temperature: '', bloodPressure: '', heartRate: '', respiratoryRate: '', oxygenSaturation: '', painScale: '', bloodGlucose: '', consciousnessLevel: '', notes: '' });
-    } catch { toast.error('Failed to record vitals'); }
+    } catch (e) { toast.error(apiErrorMessage(e, 'Failed to record vitals')); }
   };
 
   const submitMed = async () => {
+    if (medForm.refused && !medForm.refusalReason.trim()) {
+      toast.error('Write why the medicine was not given');
+      return;
+    }
     try {
       await recordMedication.mutateAsync(medForm);
       toast.success(medForm.refused ? 'Refusal recorded' : 'Medication administered');
       setMedsOpen(false);
       setMedForm({ medicationName: '', dosage: '', route: 'PO', prescriptionId: '', medicationId: '', refused: false, refusalReason: '', notes: '' });
-    } catch { toast.error('Failed to record administration'); }
+    } catch (e) { toast.error(apiErrorMessage(e, 'Failed to record administration')); }
   };
 
   const submitFluid = async () => {
@@ -235,7 +241,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
       toast.success('Fluid entry recorded');
       setFluidOpen(false);
       setFluidForm({ direction: fluidForm.direction, fluidType: '', volumeMl: '', route: '', notes: '' });
-    } catch { toast.error('Failed to record fluid'); }
+    } catch (e) { toast.error(apiErrorMessage(e, 'Failed to record fluid')); }
   };
 
   const submitNote = async () => {
@@ -244,7 +250,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
       toast.success('Nursing note saved');
       setNoteOpen(false);
       setNoteForm({ subjective: '', objective: '', assessment: '', plan: '', narrative: '' });
-    } catch { toast.error('Failed to save note'); }
+    } catch (e) { toast.error(apiErrorMessage(e, 'Failed to save note')); }
   };
 
   const submitHandover = async () => {
@@ -264,7 +270,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
         receivingNurse: '',
         notes: '',
       });
-    } catch { toast.error('Failed to save handover'); }
+    } catch (e) { toast.error(apiErrorMessage(e, 'Failed to save handover')); }
   };
 
   const submitCarePlan = async () => {
@@ -278,7 +284,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
       toast.success('Care plan item added');
       setCarePlanOpen(false);
       setCarePlanForm({ problem: '', goal: '', interventions: '', evaluation: '' });
-    } catch { toast.error('Failed to add care plan'); }
+    } catch (e) { toast.error(apiErrorMessage(e, 'Failed to add care plan')); }
   };
 
   const submitIncident = async () => {
@@ -287,7 +293,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
       toast.success('Incident reported');
       setIncidentOpen(false);
       setIncidentForm({ incidentType: 'fall', description: '', severity: 'minor', actionTaken: '' });
-    } catch { toast.error('Failed to report incident'); }
+    } catch (e) { toast.error(apiErrorMessage(e, 'Failed to report incident')); }
   };
 
   const submitTransfer = async () => {
@@ -299,7 +305,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
       });
       toast.success('Patient transferred');
       setTransferOpen(false);
-    } catch { toast.error('Failed to transfer'); }
+    } catch (e) { toast.error(apiErrorMessage(e, 'Failed to transfer')); }
   };
 
   const submitDischarge = async () => {
@@ -308,7 +314,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
       toast.success('Patient discharged');
       setDischargeOpen(false);
       onDischarged?.();
-    } catch { toast.error('Failed to discharge'); }
+    } catch (e) { toast.error(apiErrorMessage(e, 'Failed to discharge')); }
   };
 
   const submitOxygen = async () => {
@@ -324,14 +330,14 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
       toast.success(`Oxygen therapy started — Le ${totalCost.toLocaleString()} (${totalHours}h × Le ${oxygenHourlyRate.toLocaleString()}/h)`);
       setOxygenOpen(false);
       setOxygenForm({ litersPerMinute: 5, hoursPerDay: 8, days: 7, notes: '' });
-    } catch { toast.error('Failed to start oxygen therapy'); }
+    } catch (e) { toast.error(apiErrorMessage(e, 'Failed to start oxygen therapy')); }
   };
 
   const handleStopOxygen = async (index: number) => {
     try {
       await stopOxygen.mutateAsync(index);
       toast.success('Oxygen therapy stopped');
-    } catch { toast.error('Failed to stop oxygen therapy'); }
+    } catch (e) { toast.error(apiErrorMessage(e, 'Failed to stop oxygen therapy')); }
   };
 
   const oxygenTherapies = admission?.oxygenTherapy || [];
@@ -977,7 +983,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
                           try {
                             await resolveCarePlan.mutateAsync({ index: i, evaluation });
                             toast.success('Item resolved');
-                          } catch { toast.error('Failed'); }
+                          } catch (e) { toast.error(apiErrorMessage(e, 'Failed')); }
                         }}
                       >
                         <CheckCircle className="w-3.5 h-3.5 mr-1.5" />Resolve
@@ -1046,7 +1052,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
             <div><Label className="text-xs">Resp. Rate</Label><Input value={vitalsForm.respiratoryRate} onChange={(e) => setVitalsForm({...vitalsForm, respiratoryRate: e.target.value})} placeholder="16" className="h-8" /></div>
             <div><Label className="text-xs">SpO2 (%)</Label><Input value={vitalsForm.oxygenSaturation} onChange={(e) => setVitalsForm({...vitalsForm, oxygenSaturation: e.target.value})} placeholder="98" className="h-8" /></div>
             <div><Label className="text-xs">Pain (0-10)</Label><Input value={vitalsForm.painScale} onChange={(e) => setVitalsForm({...vitalsForm, painScale: e.target.value})} placeholder="0" className="h-8" /></div>
-            <div><Label className="text-xs">Blood Glucose (mmol/L)</Label><Input value={vitalsForm.bloodGlucose} onChange={(e) => setVitalsForm({...vitalsForm, bloodGlucose: e.target.value})} placeholder="5.5" className="h-8" /></div>
+            <div><Label className="text-xs">Blood glucose (mmol/L, not mg/dL)</Label><Input value={vitalsForm.bloodGlucose} onChange={(e) => setVitalsForm({...vitalsForm, bloodGlucose: e.target.value})} placeholder="5.5" className="h-8" /></div>
             <div>
               <Label className="text-xs">LOC (AVPU or GCS)</Label>
               <Select value={vitalsForm.consciousnessLevel} onValueChange={(v) => setVitalsForm({...vitalsForm, consciousnessLevel: v})}>
@@ -1128,7 +1134,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
               <Label htmlFor="refused" className="cursor-pointer">Patient refused / not given</Label>
             </div>
             {medForm.refused && (
-              <div><Label>Reason for refusal</Label><Input value={medForm.refusalReason} onChange={(e) => setMedForm({...medForm, refusalReason: e.target.value})} /></div>
+              <div><Label>Reason not given *</Label><Input value={medForm.refusalReason} onChange={(e) => setMedForm({...medForm, refusalReason: e.target.value})} /></div>
             )}
             <div><Label>Notes</Label><Textarea value={medForm.notes} onChange={(e) => setMedForm({...medForm, notes: e.target.value})} rows={2} /></div>
           </div>
