@@ -7,10 +7,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/dashboard/DashboardKit';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { toast } from 'sonner';
 import { Pill, Loader2, AlertTriangle, Check, Search } from 'lucide-react';
 import { medicationService } from '@/services/medicationService';
@@ -409,9 +409,11 @@ export default function ReceptionDispensePage() {
 
   if (rxLoading) {
     return (
-      <RoleLayout title="Dispense Prescription" subtitle="CAF pack & substitute dispense" role={activeRole} userName={profile?.fullName}>
-        <div className="flex items-center justify-center p-12">
-          <Loader2 className="w-6 h-6 animate-spin" />
+      <RoleLayout title="Dispense prescription" subtitle="Choose packs or substitutes, then dispense" role={activeRole} userName={profile?.fullName}>
+        <div className="max-w-5xl space-y-4">
+          <Skeleton className="h-20 w-full rounded-lg" />
+          <Skeleton className="h-48 w-full rounded-lg" />
+          <Skeleton className="h-48 w-full rounded-lg" />
         </div>
       </RoleLayout>
     );
@@ -419,117 +421,117 @@ export default function ReceptionDispensePage() {
 
   if (rxError || !rx) {
     return (
-      <RoleLayout title="Dispense Prescription" subtitle="CAF pack & substitute dispense" role={activeRole} userName={profile?.fullName}>
-        <Card>
-          <CardContent className="p-6 text-center">
-            <AlertTriangle className="w-8 h-8 mx-auto text-amber-500 mb-2" />
-            <p className="text-sm text-muted-foreground">Prescription not found.</p>
-            <Button variant="outline" className="mt-3" onClick={() => navigate(activeRole === 'pharmacist' ? '/pharmacy' : '/reception/payments')}>
-              Back
-            </Button>
-          </CardContent>
-        </Card>
+      <RoleLayout title="Dispense prescription" subtitle="Choose packs or substitutes, then dispense" role={activeRole} userName={profile?.fullName}>
+        <div className="rounded-lg border bg-card">
+          <EmptyState
+            icon={AlertTriangle}
+            title="Prescription not found"
+            description="It may already be dispensed or removed. Go back and open it again from the list."
+            action={
+              <Button variant="outline" className="h-10" onClick={() => navigate(activeRole === 'pharmacist' ? '/pharmacy' : '/reception/payments')}>
+                Back
+              </Button>
+            }
+          />
+        </div>
       </RoleLayout>
     );
   }
 
   return (
     <RoleLayout
-      title="Dispense Prescription (CAF Checkout)"
-      subtitle={rxBundle.length > 1 ? `Pack & substitute dispense for ${rxBundle.length} prescriptions` : `Pack & substitute dispense for ${rx.prescriptionNumber}`}
+      title="Dispense prescription"
+      subtitle={rxBundle.length > 1 ? `Packs and substitutes for ${rxBundle.length} prescriptions` : `Packs and substitutes for ${rx.prescriptionNumber}`}
       role={activeRole}
       userName={profile?.fullName}
     >
       <div className="max-w-5xl space-y-4">
         {/* Patient + prescription header */}
-        <Card>
-          <CardContent className="p-4 flex items-center justify-between">
-            <div>
-              <p className="text-sm text-muted-foreground">Patient</p>
-              <p className="font-semibold text-lg">
-                {rx.patientId?.firstName} {rx.patientId?.lastName}{' '}
-                <span className="text-sm text-muted-foreground font-normal">
-                  ({rx.patientId?.patientId})
-                </span>
+        <section className="flex flex-wrap items-start justify-between gap-3 rounded-lg border bg-card p-4">
+          <div className="min-w-0">
+            <p className="text-xs text-muted-foreground">Patient</p>
+            <p className="text-base font-semibold">
+              {rx.patientId?.firstName} {rx.patientId?.lastName}{' '}
+              <span className="text-sm font-normal text-muted-foreground">
+                ({rx.patientId?.patientId})
+              </span>
+            </p>
+            {rx.patientId?.allergies && rx.patientId.allergies.length > 0 && (
+              <p className="mt-1 flex items-center gap-1 text-xs font-medium text-critical">
+                <AlertTriangle className="h-3.5 w-3.5" aria-hidden /> Allergies: {rx.patientId.allergies.join(', ')}
               </p>
-              {rx.patientId?.allergies && rx.patientId.allergies.length > 0 && (
-                <p className="text-xs text-red-600 mt-1 flex items-center gap-1">
-                  <AlertTriangle className="w-3 h-3" /> Allergies: {rx.patientId.allergies.join(', ')}
-                </p>
-              )}
-            </div>
-            <div className="text-right">
-              <p className="text-sm text-muted-foreground">Prescribed total</p>
-              <p className="text-lg font-semibold">Le {prescribedTotal.toLocaleString()}</p>
-              <p className="text-xs text-muted-foreground">
-                {rxBundle.length} prescription{rxBundle.length !== 1 ? 's' : ''}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+            )}
+          </div>
+          <div className="text-right">
+            <p className="text-xs text-muted-foreground">Prescribed total</p>
+            <p className="text-base font-semibold tabular-nums">Le {prescribedTotal.toLocaleString()}</p>
+            <p className="text-xs tabular-nums text-muted-foreground">
+              {rxBundle.length} prescription{rxBundle.length !== 1 ? 's' : ''}
+            </p>
+          </div>
+        </section>
 
         {/* Per-item dispense rows */}
         {lines.length === 0 ? (
-          <Card>
-            <CardContent className="p-12 text-center text-muted-foreground">
-              No items in this prescription.
-            </CardContent>
-          </Card>
+          <div className="rounded-lg border bg-card">
+            <EmptyState
+              icon={Pill}
+              title="No items to dispense"
+              description="This prescription has no medicines left. Go back to the list."
+              action={<Button variant="outline" className="h-10" onClick={() => navigate(-1)}>Back</Button>}
+            />
+          </div>
         ) : (
-          <ScrollArea className="h-[calc(100vh-280px)] pr-3">
-          <div className="space-y-4">
+          <div className="space-y-3">
           {lines.map((line) => {
             const med = line.medication;
             const packSizes = med?.packSizes || [];
             return (
-              <Card key={line.lineId}>
-                <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <CardTitle className="text-base flex items-center gap-2">
-                        <Pill className="w-4 h-4 text-primary" />
-                        {line.medicationName}
-                        {rxBundle.length > 1 && (
-                          <Badge variant="secondary" className="text-[10px]">{line.prescriptionNumber}</Badge>
-                        )}
-                        {line.isSubstitute && (
-                          <Badge variant="outline" className="text-[10px]">Substitute</Badge>
-                        )}
-                      </CardTitle>
-                      {med && (
-                        <p className="text-xs text-muted-foreground mt-1">
-                          Stock: <strong>{med.stockQuantity}</strong> {med.baseUnit || 'units'} · Base unit price: Le {med.unitPrice?.toLocaleString() || 0}
-                        </p>
+              <section key={line.lineId} className="rounded-lg border bg-card">
+                <header className="flex flex-wrap items-start justify-between gap-2 border-b px-4 py-3">
+                  <div className="min-w-0">
+                    <h2 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                      {line.medicationName}
+                      {rxBundle.length > 1 && (
+                        <Badge variant="neutral">{line.prescriptionNumber}</Badge>
                       )}
-                      {line.doctorInstruction && (
-                        <p className="mt-2 rounded-md bg-blue-50 px-2 py-1 text-xs text-blue-900">
-                          Doctor instruction: <strong>{line.doctorInstruction}</strong>
-                        </p>
+                      {line.isSubstitute && (
+                        <Badge variant="info">Substitute</Badge>
                       )}
-                      {line.pharmacistNote && (
-                        <p className="mt-1 text-xs text-amber-700">Pharmacist note: {line.pharmacistNote}</p>
-                      )}
-                    </div>
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => startSubstitute(line.lineId)}>
-                        Substitute
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => removeLine(line.lineId)}>
-                        Remove
-                      </Button>
-                    </div>
+                    </h2>
+                    {med && (
+                      <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+                        Stock: <span className="font-medium text-foreground">{med.stockQuantity}</span> {med.baseUnit || 'units'} · Base unit price: Le {med.unitPrice?.toLocaleString() || 0}
+                      </p>
+                    )}
+                    {line.doctorInstruction && (
+                      <p className="mt-2 rounded-md bg-info/10 px-2 py-1 text-xs text-foreground">
+                        Doctor instruction: <span className="font-medium">{line.doctorInstruction}</span>
+                      </p>
+                    )}
+                    {line.pharmacistNote && (
+                      <p className="mt-1 text-xs text-warning">Pharmacist note: {line.pharmacistNote}</p>
+                    )}
                   </div>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                  <div className="flex gap-2">
+                    <Button variant="outline" className="h-10" onClick={() => startSubstitute(line.lineId)}>
+                      Substitute
+                    </Button>
+                    <Button variant="ghost" className="h-10 text-muted-foreground hover:text-critical" onClick={() => removeLine(line.lineId)}>
+                      Remove
+                    </Button>
+                  </div>
+                </header>
+                <div className="space-y-3 p-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
                     {/* Mode toggle */}
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <Label className="text-xs">Charge mode</Label>
                       <Select
                         value={line.dispenseMode}
                         onValueChange={(v: 'individual' | 'pack') => setDispenseMode(line.lineId, v)}
                       >
-                        <SelectTrigger className="h-9">
+                        <SelectTrigger className="h-10">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -543,13 +545,13 @@ export default function ReceptionDispensePage() {
 
                     {/* Pack selector (if pack mode) */}
                     {line.dispenseMode === 'pack' && packSizes.length > 0 && (
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <Label className="text-xs">Pack size</Label>
                         <Select
                           value={String(line.packSizeIndex ?? 0)}
                           onValueChange={(v) => setPackSize(line.lineId, Number(v))}
                         >
-                          <SelectTrigger className="h-9">
+                          <SelectTrigger className="h-10">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -565,30 +567,30 @@ export default function ReceptionDispensePage() {
 
                     {line.dispenseMode === 'individual' && (
                       <>
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           <Label className="text-xs">Charge as</Label>
                           <Input
                             value={line.manualSellUnitLabel}
                             onChange={(e) => setManualField(line.lineId, 'manualSellUnitLabel', e.target.value)}
                             placeholder="card, tube, bottle"
-                            className="h-9"
+                            className="h-10"
                           />
                         </div>
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           <Label className="text-xs">Unit price</Label>
                           <Input
                             type="number"
                             min={0}
                             value={line.manualPricePerSellUnit}
                             onChange={(e) => setManualField(line.lineId, 'manualPricePerSellUnit', Number(e.target.value))}
-                            className="h-9"
+                            className="h-10 tabular-nums"
                           />
                         </div>
                       </>
                     )}
 
                     {/* Sell units */}
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <Label className="text-xs">
                         {line.dispenseMode === 'pack'
                           ? `How many ${packSizes[line.packSizeIndex ?? 0]?.unit || 'packs'} to dispense`
@@ -599,18 +601,18 @@ export default function ReceptionDispensePage() {
                         min={0}
                         value={line.sellUnits}
                         onChange={(e) => setSellUnits(line.lineId, Number(e.target.value))}
-                        className="h-9"
+                        className="h-10 tabular-nums"
                       />
                     </div>
                     {line.dispenseMode === 'individual' && (
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <Label className="text-xs">Stock units per charge unit</Label>
                         <Input
                           type="number"
                           min={0}
                           value={line.manualBaseUnitsPerSellUnit}
                           onChange={(e) => setManualField(line.lineId, 'manualBaseUnitsPerSellUnit', Number(e.target.value))}
-                          className="h-9"
+                          className="h-10 tabular-nums"
                         />
                       </div>
                     )}
@@ -618,19 +620,19 @@ export default function ReceptionDispensePage() {
 
                   {/* Stock check warning */}
                   {line.error && (
-                    <p className="text-xs text-red-600 flex items-center gap-1">
-                      <AlertTriangle className="w-3 h-3" />
+                    <p className="flex items-center gap-1 text-xs font-medium text-critical">
+                      <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
                       {line.error}
                     </p>
                   )}
 
                   {/* Line total */}
-                  <div className="flex items-center justify-between border-t pt-3">
-                    <div className="text-xs text-muted-foreground">
+                  <div className="flex items-end justify-between gap-3 border-t pt-3">
+                    <div className="min-w-0 text-xs tabular-nums text-muted-foreground">
                       <p>
-                        Prescribed: <strong>{line.prescribedBaseUnits} {med?.baseUnit || 'units'}</strong>
+                        Prescribed: <span className="font-medium text-foreground">{line.prescribedBaseUnits} {med?.baseUnit || 'units'}</span>
                         {' → '}
-                        Dispensing: <strong>{line.baseUnits} {med?.baseUnit || 'units'}</strong>
+                        Dispensing: <span className="font-medium text-foreground">{line.baseUnits} {med?.baseUnit || 'units'}</span>
                         {line.dispenseMode === 'pack' && packSizes[line.packSizeIndex ?? 0] && (
                           <> ({line.sellUnits} × {getUnitsPerPack(packSizes[line.packSizeIndex ?? 0])})</>
                         )}
@@ -642,62 +644,62 @@ export default function ReceptionDispensePage() {
                         @ Le {line.pricePerSellUnit.toLocaleString()} per {line.dispenseMode === 'pack' ? (packSizes[line.packSizeIndex ?? 0]?.name || 'pack') : (line.manualSellUnitLabel || 'unit')}
                       </p>
                     </div>
-                    <p className="font-semibold">Le {line.lineTotal.toLocaleString()}</p>
+                    <p className="whitespace-nowrap font-semibold tabular-nums">Le {line.lineTotal.toLocaleString()}</p>
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </section>
             );
           })}
           </div>
-          </ScrollArea>
         )}
 
         {/* Total + actions */}
         {lines.length > 0 && (
-          <Card>
-            <CardContent className="p-4 flex items-center justify-between">
+          <section className="space-y-3 rounded-lg border bg-card p-4">
+            <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <p className="text-sm text-muted-foreground">Total bill (recalculated from your dispense selections)</p>
-                <p className="text-2xl font-bold">Le {totalAmount.toLocaleString()}</p>
+                <p className="text-sm text-muted-foreground">Total bill</p>
+                <p className="text-2xl font-semibold tabular-nums">Le {totalAmount.toLocaleString()}</p>
                 {Math.abs(totalAmount - prescribedTotal) > 0.01 && (
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Doctor estimated Le {prescribedTotal.toLocaleString()} - difference is the actual pack/individual selection.
+                  <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+                    Doctor estimated Le {prescribedTotal.toLocaleString()}. The difference comes from the packs and units chosen.
                   </p>
                 )}
               </div>
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-                <div className="space-y-1">
-                  <Label className="text-xs">Payment method</Label>
-                  <Select value={paymentMethod} onValueChange={setPaymentMethod}>
-                    <SelectTrigger className="h-9 w-44">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="cash">Cash</SelectItem>
-                      <SelectItem value="orange_money">Orange Money</SelectItem>
-                      <SelectItem value="afrimoney">Afrimoney</SelectItem>
-                      <SelectItem value="qmoney">QMoney</SelectItem>
-                      <SelectItem value="card">Card</SelectItem>
-                      <SelectItem value="bank_transfer">Bank Transfer</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                {(rx.patientId as any)?.insurance?.programCode ? (
-                  <p className="max-w-sm text-xs text-amber-700">
-                    This dispense screen records patient payments only. Insurance cannot be selected as a payment method without a linked claim.
-                  </p>
-                ) : null}
-                <Button variant="outline" onClick={() => navigate(-1)}>Cancel</Button>
-                <Button
-                  onClick={() => setConfirmOpen(true)}
-                  disabled={!canSubmit || isSubmitting}
-                >
-                  {isSubmitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Check className="w-4 h-4 mr-2" />}
-                  Dispense & Finalize
-                </Button>
+              <div className="w-full space-y-1.5 sm:w-44">
+                <Label htmlFor="dispense-method" className="text-xs">Payment method</Label>
+                <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+                  <SelectTrigger id="dispense-method" className="h-10">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="cash">Cash</SelectItem>
+                    <SelectItem value="orange_money">Orange Money</SelectItem>
+                    <SelectItem value="afrimoney">Afrimoney</SelectItem>
+                    <SelectItem value="qmoney">QMoney</SelectItem>
+                    <SelectItem value="card">Card</SelectItem>
+                    <SelectItem value="bank_transfer">Bank transfer</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
-            </CardContent>
-          </Card>
+            </div>
+            {(rx.patientId as any)?.insurance?.programCode ? (
+              <p className="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
+                This screen records patient payments only. Insurance cannot be used as a payment method without a linked claim.
+              </p>
+            ) : null}
+            <div className="flex flex-col-reverse gap-2 border-t pt-3 sm:flex-row sm:justify-end">
+              <Button variant="outline" className="h-10" onClick={() => navigate(-1)}>Cancel</Button>
+              <Button
+                className="h-10 gap-2"
+                onClick={() => setConfirmOpen(true)}
+                disabled={!canSubmit || isSubmitting}
+              >
+                {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}
+                Dispense and finish
+              </Button>
+            </div>
+          </section>
         )}
       </div>
 
@@ -705,39 +707,43 @@ export default function ReceptionDispensePage() {
       <Dialog open={!!substituteFor} onOpenChange={(open) => { if (!open) { setSubstituteFor(null); setSearchResults([]); setSearchTerm(''); } }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Substitute Medication</DialogTitle>
+            <DialogTitle className="text-lg">Substitute medication</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <Input
-                placeholder="Search medication to substitute..."
+                placeholder="Search medication to substitute"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-9"
+                className="h-10 pl-9"
                 autoFocus
               />
             </div>
-            {isSearching && <Loader2 className="w-4 h-4 animate-spin mx-auto" />}
-            <div className="max-h-72 overflow-y-auto space-y-1">
+            {isSearching && (
+              <div className="space-y-1">
+                {[0, 1, 2].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
+              </div>
+            )}
+            <div className="max-h-72 space-y-1 overflow-y-auto">
               {searchResults.map((m) => (
                 <button
                   key={m._id}
-                  className="w-full text-left p-2 rounded hover:bg-muted border"
+                  className="w-full rounded-md border p-2.5 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => chooseSubstitute(m)}
                 >
-                  <div className="flex items-center justify-between">
-                    <p className="font-medium text-sm">{m.name}</p>
-                    <Badge variant="outline" className="text-[10px]">{m.stockQuantity} in stock</Badge>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-medium">{m.name}</p>
+                    <Badge variant={m.stockQuantity > 0 ? 'neutral' : 'critical'} className="shrink-0 tabular-nums">{m.stockQuantity} in stock</Badge>
                   </div>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs tabular-nums text-muted-foreground">
                     {m.baseUnit} · Le {m.unitPrice?.toLocaleString()} per {m.baseUnit}
                     {m.packSizes && m.packSizes.length > 0 && ` · ${m.packSizes.length} pack option(s)`}
                   </p>
                 </button>
               ))}
               {searchTerm.length >= 2 && !isSearching && searchResults.length === 0 && (
-                <p className="text-center text-sm text-muted-foreground py-4">No matches</p>
+                <p className="py-4 text-center text-sm text-muted-foreground">No matches. Try another name.</p>
               )}
             </div>
           </div>
@@ -748,23 +754,23 @@ export default function ReceptionDispensePage() {
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Confirm Dispense</DialogTitle>
+            <DialogTitle className="text-lg">Confirm dispense</DialogTitle>
           </DialogHeader>
-          <div className="space-y-2">
+          <div className="space-y-3">
             <p className="text-sm">
-              You are about to dispense <strong>{rxBundle.length} prescription{rxBundle.length !== 1 ? 's' : ''}</strong> for{' '}
-              <strong>{rx.patientId?.firstName} {rx.patientId?.lastName}</strong>.
+              You are about to dispense <span className="font-semibold">{rxBundle.length} prescription{rxBundle.length !== 1 ? 's' : ''}</span> for{' '}
+              <span className="font-semibold">{rx.patientId?.firstName} {rx.patientId?.lastName}</span>.
             </p>
-              <div className="border rounded-lg p-3 space-y-1 text-sm">
+            <div className="space-y-1 rounded-lg border p-3 text-sm tabular-nums">
               {lines.map((l, idx) => (
-                <div key={idx} className="flex justify-between">
-                  <span>
+                <div key={idx} className="flex justify-between gap-3">
+                  <span className="min-w-0">
                     {l.medicationName} <span className="text-muted-foreground">× {l.sellUnits}</span>
                   </span>
-                  <span>Le {l.lineTotal.toLocaleString()}</span>
+                  <span className="whitespace-nowrap">Le {l.lineTotal.toLocaleString()}</span>
                 </div>
               ))}
-              <div className="border-t pt-1 mt-1 flex justify-between font-semibold">
+              <div className="mt-1 flex justify-between border-t pt-1 font-semibold">
                 <span>Total</span>
                 <span>Le {totalAmount.toLocaleString()}</span>
               </div>
@@ -774,15 +780,15 @@ export default function ReceptionDispensePage() {
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              Stock will be deducted and the bill will be saved as the actual dispensed total.
-              {rx.visitId ? ' The visit will move to doctor\'s review.' : ''}
+              Stock will be deducted and the bill saved as the dispensed total.
+              {rx.visitId ? ' The visit will move to the doctor\'s review.' : ''}
             </p>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmOpen(false)}>Cancel</Button>
-            <Button onClick={handleConfirm} disabled={isSubmitting}>
-              {isSubmitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Check className="w-4 h-4 mr-2" />}
-              Confirm & Dispense
+            <Button variant="outline" className="h-10" onClick={() => setConfirmOpen(false)}>Cancel</Button>
+            <Button className="h-10 gap-2" onClick={handleConfirm} disabled={isSubmitting}>
+              {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}
+              Confirm and dispense
             </Button>
           </DialogFooter>
         </DialogContent>

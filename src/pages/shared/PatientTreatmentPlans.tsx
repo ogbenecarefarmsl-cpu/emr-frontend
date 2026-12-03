@@ -1,21 +1,23 @@
 import { useQuery } from '@tanstack/react-query';
-import { Badge } from '@/components/ui/badge';
+import { Badge, type BadgeProps } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/dashboard/DashboardKit';
 import { treatmentPlanService } from '@/services/treatmentPlanService';
 import type { TreatmentPlan } from '@/types/treatment-plan';
-import { Loader2, Pill, FlaskConical, Beaker, Scissors, FileText, DollarSign } from 'lucide-react';
+import { Pill, FlaskConical, Beaker, Scissors, FileText } from 'lucide-react';
 
-const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
-  draft: { label: 'Draft', color: 'bg-gray-100 text-gray-700' },
-  sent_to_reception: { label: 'Sent', color: 'bg-blue-100 text-blue-700' },
-  paid: { label: 'Paid', color: 'bg-green-100 text-green-700' },
-  completed: { label: 'Completed', color: 'bg-emerald-100 text-emerald-700' },
-  cancelled: { label: 'Cancelled', color: 'bg-red-100 text-red-700' },
+const STATUS_CONFIG: Record<string, { label: string; variant: BadgeProps['variant'] }> = {
+  draft: { label: 'Draft, not sent', variant: 'neutral' },
+  sent_to_reception: { label: 'Sent to reception', variant: 'info' },
+  paid: { label: 'Paid', variant: 'success' },
+  completed: { label: 'Completed', variant: 'success' },
+  cancelled: { label: 'Cancelled', variant: 'neutral' },
 };
 
-const PAYMENT_STATUS_CONFIG: Record<string, { label: string; color: string }> = {
-  unpaid: { label: 'Unpaid', color: 'bg-red-100 text-red-700' },
-  partial: { label: 'Partial', color: 'bg-amber-100 text-amber-700' },
-  paid: { label: 'Paid', color: 'bg-green-100 text-green-700' },
+const PAYMENT_STATUS_CONFIG: Record<string, { label: string; variant: BadgeProps['variant'] }> = {
+  unpaid: { label: 'Unpaid', variant: 'warning' },
+  partial: { label: 'Part paid', variant: 'warning' },
+  paid: { label: 'Paid', variant: 'success' },
 };
 
 const TYPE_ICONS: Record<string, any> = {
@@ -40,16 +42,22 @@ export function PatientTreatmentPlans({ patientId }: PatientTreatmentPlansProps)
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-8">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+      <div className="space-y-3" aria-busy="true" aria-label="Loading treatment plans">
+        {Array.from({ length: 2 }).map((_, i) => (
+          <div key={i} className="space-y-2 rounded-lg border bg-card p-4">
+            <Skeleton className="h-4 w-1/3" />
+            <Skeleton className="h-3 w-2/3" />
+            <Skeleton className="h-3 w-1/2" />
+          </div>
+        ))}
       </div>
     );
   }
 
   if (plans.length === 0) {
     return (
-      <div className="text-center py-8 text-muted-foreground text-sm">
-        No treatment plans for this patient.
+      <div className="rounded-lg border bg-card">
+        <EmptyState icon={FileText} title="No treatment plans" description="Plans a doctor or nurse writes for this patient appear here." />
       </div>
     );
   }
@@ -62,79 +70,63 @@ export function PatientTreatmentPlans({ patientId }: PatientTreatmentPlansProps)
         const creator = typeof plan.createdBy === 'object' ? plan.createdBy : null;
         const remaining = (plan.totalAmount || 0) - (plan.amountPaid || 0);
         return (
-          <div key={plan._id} className="border rounded-lg p-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-mono text-xs">{plan.planNumber}</span>
-                <Badge variant="outline" className={`text-[10px] ${status.color}`}>
-                  {status.label}
-                </Badge>
-                {payStatus && (
-                  <Badge variant="outline" className={`text-[10px] ${payStatus.color}`}>
-                    {payStatus.label}
-                  </Badge>
-                )}
+          <section key={plan._id} className="space-y-3 rounded-lg border bg-card p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold tabular-nums">{plan.planNumber}</span>
+                  <Badge variant={status.variant}>{status.label}</Badge>
+                  {payStatus && <Badge variant={payStatus.variant}>{payStatus.label}</Badge>}
+                </div>
+                {creator && <p className="mt-0.5 text-xs text-muted-foreground">Created by {creator.fullName}</p>}
               </div>
-              <span className="text-xs text-muted-foreground">
+              <span className="text-xs tabular-nums text-muted-foreground">
                 {new Date(plan.createdAt).toLocaleDateString()}
               </span>
             </div>
 
-            {creator && (
-              <div className="text-xs text-muted-foreground">
-                Created by {creator.fullName}
-              </div>
-            )}
-
             {/* Items */}
-            <div className="space-y-1">
+            <div className="overflow-hidden rounded-md border">
               {plan.items.map((item, idx) => {
                 const Icon = TYPE_ICONS[item.type] || FileText;
                 return (
-                  <div
-                    key={idx}
-                    className="flex items-center justify-between text-sm p-1.5 bg-muted/50 rounded"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Icon className="h-3 w-3 text-muted-foreground shrink-0" />
+                  <div key={idx} className="flex items-center justify-between gap-3 border-b px-3 py-2 text-sm last:border-b-0">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                       <span className="truncate">{item.description}</span>
                     </div>
-                    <span className="text-muted-foreground shrink-0">
-                      Le {item.amount.toLocaleString()}
-                    </span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">Le {item.amount.toLocaleString()}</span>
                   </div>
                 );
               })}
             </div>
 
             {/* Financial summary */}
-            <div className="border-t pt-2 space-y-1 text-sm">
+            <dl className="space-y-1 text-sm">
               <div className="flex justify-between font-medium">
-                <span>Total:</span>
-                <span>Le {(plan.totalAmount || 0).toLocaleString()}</span>
+                <dt>Total</dt>
+                <dd className="tabular-nums">Le {(plan.totalAmount || 0).toLocaleString()}</dd>
               </div>
               {plan.amountPaid > 0 && (
-                <div className="flex justify-between text-green-700">
-                  <span className="flex items-center gap-1">
-                    <DollarSign className="h-3 w-3" /> Paid:
-                  </span>
-                  <span>Le {plan.amountPaid.toLocaleString()}</span>
+                <div className="flex justify-between text-muted-foreground">
+                  <dt>Paid</dt>
+                  <dd className="tabular-nums">Le {plan.amountPaid.toLocaleString()}</dd>
                 </div>
               )}
               {remaining > 0 && plan.amountPaid > 0 && (
-                <div className="flex justify-between text-amber-700">
-                  <span>Balance:</span>
-                  <span>Le {remaining.toLocaleString()}</span>
+                <div className="flex justify-between font-medium text-warning">
+                  <dt>Balance due</dt>
+                  <dd className="tabular-nums">Le {remaining.toLocaleString()}</dd>
                 </div>
               )}
-            </div>
+            </dl>
 
             {plan.notes && (
-              <div className="text-xs text-muted-foreground">
-                <strong>Notes:</strong> {plan.notes}
-              </div>
+              <p className="text-xs text-muted-foreground">
+                <span className="font-medium text-foreground">Notes:</span> {plan.notes}
+              </p>
             )}
-          </div>
+          </section>
         );
       })}
     </div>

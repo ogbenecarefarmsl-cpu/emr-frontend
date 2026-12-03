@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { format } from 'date-fns';
-import { FileText, Loader2, Printer, Search, Stethoscope } from 'lucide-react';
+import { FileText, Printer, Search, Stethoscope } from 'lucide-react';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { EmptyState, Panel } from '@/components/dashboard/DashboardKit';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useAuth } from '@/context/AuthContext';
 import { useVisits } from '@/hooks/useVisits';
@@ -68,7 +70,7 @@ export default function ReferralLettersPage() {
 
   return (
     <RoleLayout
-      title="Referral Letters"
+      title="Referral letters"
       subtitle="Print doctor-generated referral letters for patients leaving reception"
       role={primaryRole || 'receptionist'}
       userName={profile?.fullName}
@@ -82,79 +84,122 @@ export default function ReferralLettersPage() {
         }
       `}</style>
 
-      <div className="no-print flex items-center justify-between gap-4 mb-6">
-        <div className="relative w-full max-w-xl">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search patient, hospital number, doctor, or referral reason"
-            className="pl-10"
-          />
-        </div>
-        <Badge variant="secondary">{filteredVisits.length} referral(s)</Badge>
-      </div>
-
-      <div className="no-print bg-card border rounded-lg overflow-hidden">
-        {isLoading ? (
-          <div className="py-12 flex items-center justify-center">
-            <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+      <div className="no-print space-y-4">
+        <Panel
+          title="Referred visits"
+          count={filteredVisits.length}
+          flush
+        >
+          <div className="border-b p-3">
+            <div className="relative w-full sm:max-w-md">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Filter by patient, number, doctor or reason"
+                className="h-10 pl-9"
+                aria-label="Filter referrals"
+              />
+            </div>
           </div>
-        ) : filteredVisits.length === 0 ? (
-          <div className="py-12 text-center text-muted-foreground">No referred visits found.</div>
-        ) : (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Patient</th>
-                <th>Visit</th>
-                <th>Referring Doctor</th>
-                <th>Receiving Doctor</th>
-                <th>Reason</th>
-                <th className="text-center">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredVisits.map((visit: any) => {
-                const patient = getPatient(visit);
-                const doctor = getDoctor(visit);
-                const visitId = visit._id || visit.id;
 
-                return (
-                  <tr key={visitId}>
-                    <td>
-                      <p className="font-medium">{getPatientName(visit)}</p>
-                      <p className="text-xs text-muted-foreground">{patient?.patientId || patient?.mrn || 'No hospital number'}</p>
-                    </td>
-                    <td>
-                      <p className="font-mono text-sm">{visit.visitNumber || '-'}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {visit.createdAt ? format(new Date(visit.createdAt), 'MMM dd, yyyy') : '-'}
-                      </p>
-                    </td>
-                    <td>{doctor?.fullName || 'Doctor'}</td>
-                    <td>{getReferralTarget(visit)}</td>
-                    <td className="max-w-xs truncate">{visit.referralReason || '-'}</td>
-                    <td>
-                      <div className="flex justify-center">
-                        <Button size="sm" onClick={() => printLetter(visit)} className="gap-2">
-                          <Printer className="w-4 h-4" />
-                          Print Letter
-                        </Button>
+          {isLoading ? (
+            <div className="space-y-2 p-4">
+              {[0, 1, 2].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
+            </div>
+          ) : filteredVisits.length === 0 ? (
+            <EmptyState
+              icon={FileText}
+              title={search ? 'No matching referrals' : 'No referred visits'}
+              description={search ? 'Try another name or number.' : 'When a doctor refers a patient, the letter shows up here to print.'}
+              action={search ? <Button variant="outline" className="h-10" onClick={() => setSearch('')}>Clear filter</Button> : undefined}
+            />
+          ) : (
+            <>
+              {/* Phone: stacked rows */}
+              <div className="md:hidden">
+                {filteredVisits.map((visit: any) => {
+                  const patient = getPatient(visit);
+                  const doctor = getDoctor(visit);
+                  const visitId = visit._id || visit.id;
+                  return (
+                    <div key={visitId} className="space-y-2 border-b px-4 py-3 last:border-b-0">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{getPatientName(visit)}</p>
+                          <p className="text-xs text-muted-foreground">{patient?.patientId || patient?.mrn || 'No hospital number'}</p>
+                        </div>
+                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                          {visit.createdAt ? format(new Date(visit.createdAt), 'MMM dd, yyyy') : '-'}
+                        </span>
                       </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
+                      <p className="text-xs text-muted-foreground">
+                        {doctor?.fullName || 'Doctor'} to {getReferralTarget(visit)}
+                      </p>
+                      {visit.referralReason && <p className="line-clamp-2 text-sm">{visit.referralReason}</p>}
+                      <Button onClick={() => printLetter(visit)} className="h-10 w-full gap-2">
+                        <Printer className="h-4 w-4" aria-hidden />
+                        Print letter
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden md:block">
+                <Table>
+                  <TableHeader className="bg-muted/50">
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="h-10 text-xs">Patient</TableHead>
+                      <TableHead className="h-10 text-xs">Visit</TableHead>
+                      <TableHead className="h-10 text-xs">Referring doctor</TableHead>
+                      <TableHead className="h-10 text-xs">Referred to</TableHead>
+                      <TableHead className="h-10 text-xs">Reason</TableHead>
+                      <TableHead className="h-10 text-right text-xs">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredVisits.map((visit: any) => {
+                      const patient = getPatient(visit);
+                      const doctor = getDoctor(visit);
+                      const visitId = visit._id || visit.id;
+
+                      return (
+                        <TableRow key={visitId}>
+                          <TableCell className="py-3">
+                            <p className="font-medium">{getPatientName(visit)}</p>
+                            <p className="text-xs text-muted-foreground">{patient?.patientId || patient?.mrn || 'No hospital number'}</p>
+                          </TableCell>
+                          <TableCell className="py-3">
+                            <p className="font-mono text-sm">{visit.visitNumber || '-'}</p>
+                            <p className="text-xs tabular-nums text-muted-foreground">
+                              {visit.createdAt ? format(new Date(visit.createdAt), 'MMM dd, yyyy') : '-'}
+                            </p>
+                          </TableCell>
+                          <TableCell className="py-3">{doctor?.fullName || 'Doctor'}</TableCell>
+                          <TableCell className="py-3">{getReferralTarget(visit)}</TableCell>
+                          <TableCell className="max-w-xs truncate py-3">{visit.referralReason || '-'}</TableCell>
+                          <TableCell className="py-3 text-right">
+                            <Button onClick={() => printLetter(visit)} className="h-10 gap-2">
+                              <Printer className="h-4 w-4" aria-hidden />
+                              Print letter
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            </>
+          )}
+        </Panel>
       </div>
 
       <Dialog open={!!selectedVisit} onOpenChange={(open) => !open && setSelectedVisit(null)}>
         <DialogContent className="max-w-3xl">
           <DialogHeader className="no-print">
-            <DialogTitle>Referral Letter Preview</DialogTitle>
+            <DialogTitle>Referral letter preview</DialogTitle>
           </DialogHeader>
 
           {selectedVisit && (

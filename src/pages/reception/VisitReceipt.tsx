@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { RoleLayout } from '@/components/layout/RoleLayout';
-import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Printer, Check, ArrowLeft, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -208,31 +207,29 @@ export default function VisitReceipt() {
 
   return (
     <RoleLayout
-      title="Visit Receipt"
-      subtitle={receiptData ? `${receiptData.visitNumber} — paid` : 'Loading'}
+      title="Visit receipt"
+      subtitle={receiptData ? `${receiptData.visitNumber} · paid` : 'Loading'}
       role="receptionist"
       userName={profile?.fullName}
     >
       <div className="max-w-2xl space-y-4">
         {/* Action bar */}
-        <Card className="p-4">
-          <div className="flex items-center justify-between">
-            <Button onClick={() => navigate(-1)} variant="outline">
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back
-            </Button>
-            <Button onClick={handlePrint} disabled={isPrinting || !receiptData}>
-              {isPrinting ? (
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              ) : printed ? (
-                <Check className="w-4 h-4 mr-2" />
-              ) : (
-                <Printer className="w-4 h-4 mr-2" />
-              )}
-              {printed ? 'Printed' : 'Print Receipt'}
-            </Button>
-          </div>
-        </Card>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button onClick={() => navigate(-1)} variant="outline" className="h-10 gap-2">
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+            Back
+          </Button>
+          <Button onClick={handlePrint} disabled={isPrinting || !receiptData} className="h-10 gap-2">
+            {isPrinting ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            ) : printed ? (
+              <Check className="h-4 w-4" aria-hidden />
+            ) : (
+              <Printer className="h-4 w-4" aria-hidden />
+            )}
+            {printed ? 'Printed' : 'Print receipt'}
+          </Button>
+        </div>
 
         {/* Printable receipt */}
         {receiptData && <style>{thermalPrintStyles}</style>}
@@ -242,9 +239,9 @@ export default function VisitReceipt() {
               <Loader2 className="w-6 h-6 mx-auto animate-spin" />
             </div>
           ) : !visitId ? (
-            <div className="text-center p-8 text-muted-foreground">No visitId query parameter.</div>
+            <div className="p-8 text-center text-sm text-muted-foreground">No visit was given. Open the receipt from the patient's visit.</div>
           ) : !visit ? (
-            <div className="text-center p-8 text-muted-foreground">Visit not found.</div>
+            <div className="p-8 text-center text-sm text-muted-foreground">Visit not found. Go back and open it again.</div>
           ) : receiptData ? (
             <>
               {/* Header (branch letterhead) */}

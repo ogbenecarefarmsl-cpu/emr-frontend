@@ -1,7 +1,9 @@
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { AlertTriangle, Clock, Loader2, Stethoscope, TestTube, Scissors, UserCog, Check } from 'lucide-react';
+import { Skeleton } from '@/components/ui/skeleton';
+import { PriorityChip } from '@/components/clinical/StatusChip';
+import { AlertTriangle, Clock, Stethoscope, TestTube, Scissors, UserCog, Check } from 'lucide-react';
 import { EmptyState, Panel } from '@/components/dashboard/DashboardKit';
 import { patientName } from './nurseUtils';
 import { InsuranceStatusBadge } from '@/components/insurance/InsuranceStatusBadge';
@@ -32,11 +34,19 @@ export function TriageQueuePanel({
     <Panel icon={Clock} title="Awaiting triage" count={visits.length} flush className="overflow-hidden">
       <ScrollArea className={maxHeightClassName}>
         {isLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          <div className="space-y-4 p-4" aria-busy="true" aria-label="Loading triage queue">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="flex items-center justify-between gap-3">
+                <div className="flex-1 space-y-1.5">
+                  <Skeleton className="h-4 w-1/2" />
+                  <Skeleton className="h-3 w-1/3" />
+                </div>
+                <Skeleton className="h-10 w-20" />
+              </div>
+            ))}
           </div>
         ) : visits.length === 0 ? (
-          <EmptyState title="No patients waiting for triage" />
+          <EmptyState icon={Clock} title="No patients waiting for triage" description="Patients appear here once reception has collected the consultation fee." />
         ) : (
           <div className="divide-y">
             {visits.map((visit) => {
@@ -49,15 +59,16 @@ export function TriageQueuePanel({
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <p className="truncate text-sm font-medium text-foreground">{patientName(visit.patientId)}</p>
+                        <PriorityChip priority={visit.triagePriority} />
                         {svc && (
                           <Badge variant="neutral" className="gap-1">
-                            <Icon className="h-3 w-3" />
+                            <Icon className="h-3 w-3" aria-hidden="true" />
                             {svc.label}
                           </Badge>
                         )}
                         {hasResult && (
                           <Badge variant="neutral" className="gap-1">
-                            <Check className="h-3 w-3" /> Result on file
+                            <Check className="h-3 w-3" aria-hidden="true" /> Result on file
                           </Badge>
                         )}
                         <InsuranceStatusBadge
@@ -67,8 +78,8 @@ export function TriageQueuePanel({
                           className="h-5 px-1.5 py-0 text-xs"
                         />
                       </div>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {visit.visitNumber} - {visit.patientId?.patientId}
+                      <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                        {visit.visitNumber} · {visit.patientId?.patientId}
                       </p>
                       {visit.procedureType && (
                         <p className="mt-0.5 text-xs font-medium text-foreground">Procedure: {visit.procedureType}</p>
@@ -79,35 +90,35 @@ export function TriageQueuePanel({
                         </p>
                       )}
                       {visit.chiefComplaint && (
-                        <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                          "{visit.chiefComplaint}"
+                        <p className="mt-0.5 line-clamp-2 text-sm text-foreground/80">
+                          {visit.chiefComplaint}
                         </p>
                       )}
                       {visit.patientId?.allergies?.length > 0 && (
                         <div className="mt-1 flex items-center gap-1">
-                          <AlertTriangle className="h-3 w-3 text-critical" />
-                          <span className="truncate text-xs font-medium text-critical">
-                            {visit.patientId.allergies.join(', ')}
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-critical" aria-hidden="true" />
+                          <span className="truncate text-xs font-semibold text-critical">
+                            Allergy: {visit.patientId.allergies.join(', ')}
                           </span>
                         </div>
                       )}
                     </div>
-                    <div className="flex flex-shrink-0 flex-col gap-1">
+                    <div className="flex flex-shrink-0 flex-col gap-2">
                       {(svc?.needsTestEntry || (visit.rapidTestsRequested && visit.rapidTestsRequested.length > 0)) && onOpenRapidTest && (
                         <Button
                           size="sm"
-                          variant={hasResult ? 'outline' : 'default'}
-                          className="h-8 text-xs"
+                          variant="outline"
+                          className="h-10"
                           onClick={() => onOpenRapidTest(visit)}
                         >
-                          <TestTube className="mr-1 h-3 w-3" />
+                          <TestTube className="mr-1.5 h-4 w-4" aria-hidden="true" />
                           {hasResult ? 'Update result' : 'Enter result'}
                         </Button>
                       )}
                       <Button
                         size="sm"
                         variant={svc?.needsTestEntry ? 'outline' : 'default'}
-                        className="h-8 text-xs"
+                        className="h-10"
                         onClick={() => onOpenTriage(visit)}
                       >
                         Triage

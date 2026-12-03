@@ -114,7 +114,7 @@ export default function RegisterPatient() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!formData.firstName || !formData.lastName || !formData.age || !formData.gender || !formData.phone.trim()) {
       toast.error('Please fill in all required fields (phone number is required)');
       return;
@@ -192,25 +192,23 @@ export default function RegisterPatient() {
 
   if (createdPatient) {
     return (
-      <RoleLayout 
-        title="Patient Registered" 
+      <RoleLayout
+        title="Patient registered"
         subtitle="Registration successful"
         role="receptionist"
         userName={profile?.fullName}
       >
-        <div className="max-w-lg mx-auto">
-          <div className="bg-card border rounded-xl p-8 text-center">
-            <div className="w-16 h-16 rounded-full bg-status-normal/10 flex items-center justify-center mx-auto mb-4">
-              <UserPlus className="w-8 h-8 text-status-normal" />
-            </div>
-            <h2 className="text-2xl font-bold mb-2">Registration Complete!</h2>
-            <p className="text-muted-foreground mb-6">
-              Patient has been successfully registered in the system.
+        <div className="mx-auto max-w-lg">
+          <div className="rounded-lg border bg-card p-6 text-center sm:p-8">
+            <UserPlus className="mx-auto mb-3 h-8 w-8 text-success" aria-hidden />
+            <h2 className="mb-1 text-lg font-semibold">Registration complete</h2>
+            <p className="mb-6 text-sm text-muted-foreground">
+              The patient is now registered.
             </p>
-            
-            <div className="bg-muted rounded-lg p-4 mb-6">
+
+            <div className="mb-6 rounded-lg bg-muted p-4">
               <p className="text-sm text-muted-foreground">Patient ID</p>
-              <p className="text-2xl font-mono font-bold text-primary">
+              <p className="font-mono text-2xl font-semibold">
                 {createdPatient.patientId}
               </p>
               <p className="text-sm text-muted-foreground mt-2">
@@ -218,9 +216,9 @@ export default function RegisterPatient() {
               </p>
             </div>
 
-            <div className="flex gap-3">
-              <Button variant="outline" onClick={resetForm} className="flex-1">
-                Register Another
+            <div className="flex flex-col-reverse gap-3 sm:flex-row">
+              <Button variant="outline" onClick={resetForm} className="h-10 flex-1">
+                Register another
               </Button>
               <Button
                 onClick={() => {
@@ -231,10 +229,10 @@ export default function RegisterPatient() {
                   }
                   navigate(`/reception/visit-registration?patient=${patientObjectId}`);
                 }}
-                className="flex-1"
+                className="h-10 flex-1"
               >
-                Create Visit
-                <ArrowRight className="w-4 h-4 ml-2" />
+                Create visit
+                <ArrowRight className="ml-2 h-4 w-4" aria-hidden />
               </Button>
             </div>
           </div>
@@ -244,18 +242,18 @@ export default function RegisterPatient() {
   }
 
   return (
-    <RoleLayout 
-      title="Register Patient" 
+    <RoleLayout
+      title="Register patient"
       subtitle="Add a new patient to the system"
       role="receptionist"
       userName={profile?.fullName}
     >
-      <div className="max-w-2xl mx-auto">
-        <form onSubmit={handleSubmit} className="bg-card border rounded-xl p-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* First Name */}
+      <div className="mx-auto max-w-2xl">
+        <form onSubmit={handleSubmit} className="rounded-lg border bg-card p-4 sm:p-6">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            {/* First name */}
             <div className="space-y-2">
-              <Label htmlFor="firstName">First Name *</Label>
+              <Label htmlFor="firstName">First name *</Label>
               <Input
                 id="firstName"
                 value={formData.firstName}
@@ -265,9 +263,9 @@ export default function RegisterPatient() {
               />
             </div>
 
-            {/* Last Name */}
+            {/* Last name */}
             <div className="space-y-2">
-              <Label htmlFor="lastName">Last Name *</Label>
+              <Label htmlFor="lastName">Last name *</Label>
               <Input
                 id="lastName"
                 value={formData.lastName}
@@ -308,7 +306,7 @@ export default function RegisterPatient() {
               </div>
             </div>
 
-            <div className="md:col-span-2 flex items-center gap-3 rounded-lg border bg-muted/30 px-4 py-3">
+            <div className="flex items-center gap-3 rounded-lg border px-4 py-3 md:col-span-2">
               <Checkbox
                 id="isInsurancePatient"
                 checked={isInsurancePatient}
@@ -334,8 +332,8 @@ export default function RegisterPatient() {
             {/* Gender */}
             <div className="space-y-2">
               <Label>Gender *</Label>
-              <Select 
-                value={formData.gender} 
+              <Select
+                value={formData.gender}
                 onValueChange={value => setFormData(prev => ({ ...prev, gender: value as 'M' | 'F' | 'O' }))}
               >
                 <SelectTrigger>
@@ -351,16 +349,16 @@ export default function RegisterPatient() {
 
             {/* Phone */}
             <div className="space-y-2">
-              <Label htmlFor="phone">Phone Number *</Label>
-              <div className="flex items-center rounded-md border bg-background">
-                <span className="px-3 text-sm text-muted-foreground border-r">+232</span>
+              <Label htmlFor="phone">Phone number *</Label>
+              <div className="flex items-center rounded-md border border-input bg-background focus-within:ring-2 focus-within:ring-ring">
+                <span className="border-r px-3 text-sm text-muted-foreground tabular-nums">+232</span>
                 <Input
                   id="phone"
                   type="tel"
                   value={formData.phone}
                   onChange={e => setFormData(prev => ({ ...prev, phone: e.target.value.replace(/\D/g, '') }))}
                   placeholder="XXXXXXXX"
-                  className="border-0 focus-visible:ring-0"
+                  className="border-0 tabular-nums focus-visible:ring-0 focus-visible:ring-offset-0"
                   required
                 />
               </div>
@@ -391,7 +389,7 @@ export default function RegisterPatient() {
 
             {/* Blood Type */}
             <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="bloodType">Blood Type</Label>
+              <Label htmlFor="bloodType">Blood type</Label>
               <Select
                 value={formData.bloodType}
                 onValueChange={value => setFormData(prev => ({ ...prev, bloodType: value }))}
@@ -415,14 +413,14 @@ export default function RegisterPatient() {
             {/* Insurance Section */}
             {isInsurancePatient && (
             <div className="md:col-span-2 space-y-2">
-              <div className="flex items-center gap-2 text-sm font-medium text-primary">
-                <Shield className="w-4 h-4" />
-                Insurance Details
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <Shield className="h-4 w-4 text-muted-foreground" aria-hidden />
+                Insurance details
               </div>
-                <div className="border rounded-lg p-4 space-y-3 bg-muted/20">
-                  <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-3 rounded-lg border p-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="space-y-1">
-                      <Label>Insurance Program</Label>
+                      <Label>Insurance program</Label>
                       <Select
                         value={insuranceForm.programCode}
                         onValueChange={(val) => setInsuranceForm(prev => ({ ...prev, programCode: val, subEntityCode: '' }))}
@@ -438,7 +436,7 @@ export default function RegisterPatient() {
                       </Select>
                     </div>
                     <div className="space-y-1">
-                      <Label>Sub-Entity / Employer</Label>
+                      <Label>Sub-entity / employer</Label>
                       <Select
                         value={insuranceForm.subEntityCode}
                         onValueChange={(val) => setInsuranceForm(prev => ({ ...prev, subEntityCode: val }))}
@@ -457,9 +455,9 @@ export default function RegisterPatient() {
                       </Select>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="space-y-1">
-                      <Label>Member Number</Label>
+                      <Label>Member number</Label>
                       <Input
                         value={insuranceForm.memberNumber}
                         onChange={(e) => setInsuranceForm(prev => ({ ...prev, memberNumber: e.target.value }))}
@@ -467,7 +465,7 @@ export default function RegisterPatient() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label>Member Name</Label>
+                      <Label>Member name</Label>
                       <Input
                         value={insuranceForm.memberName}
                         onChange={(e) => setInsuranceForm(prev => ({ ...prev, memberName: e.target.value }))}
@@ -475,9 +473,9 @@ export default function RegisterPatient() {
                       />
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="space-y-1">
-                      <Label>Person Responsible</Label>
+                      <Label>Person responsible</Label>
                       <Input
                         value={insuranceForm.responsiblePerson}
                         onChange={(e) => setInsuranceForm(prev => ({ ...prev, responsiblePerson: e.target.value }))}
@@ -485,7 +483,7 @@ export default function RegisterPatient() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label>Responsible Phone</Label>
+                      <Label>Responsible phone</Label>
                       <Input
                         value={insuranceForm.responsiblePhone}
                         onChange={(e) => setInsuranceForm(prev => ({ ...prev, responsiblePhone: e.target.value }))}
@@ -494,7 +492,7 @@ export default function RegisterPatient() {
                     </div>
                   </div>
                   <div className="space-y-1">
-                    <Label>Responsible Address</Label>
+                    <Label>Responsible address</Label>
                     <Input
                       value={insuranceForm.responsibleAddress}
                       onChange={(e) => setInsuranceForm(prev => ({ ...prev, responsibleAddress: e.target.value }))}
@@ -508,29 +506,29 @@ export default function RegisterPatient() {
 
           {checkingDuplicates && (
             <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
-              <Loader2 className="w-4 h-4 animate-spin" /> Checking for existing patients…
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Checking for existing patients…
             </div>
           )}
 
           {duplicateMatches.length > 0 && (
-            <div className="mt-4 p-4 bg-amber-50 border border-amber-200 rounded-lg">
+            <div className="mt-4 rounded-lg border border-warning/30 bg-warning/10 p-4">
               <div className="flex items-start gap-3">
-                <AlertTriangle className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
-                <div className="flex-1">
-                  <p className="font-medium text-amber-800">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium text-foreground">
                     {duplicateMatches.length} potential duplicate{duplicateMatches.length > 1 ? 's' : ''} found
                   </p>
-                  <p className="text-sm text-amber-700 mt-1">
-                    A patient with similar details may already exist. Please review before registering.
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    A patient with similar details may already exist. Check the list below before you register.
                   </p>
                   <div className="mt-3 space-y-2">
                     {duplicateMatches.map((match) => (
-                      <div key={match.patientId} className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between bg-white rounded-md px-3 py-2 border border-amber-100 text-sm">
+                      <div key={match.patientId} className="flex flex-col gap-1 rounded-md border bg-card px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between">
                         <div>
                           <span className="font-medium">{match.firstName} {match.lastName}</span>
                           {match.phone && <span className="sm:ml-2 text-muted-foreground break-all">{match.phone}</span>}
                         </div>
-                        <span className="text-xs text-muted-foreground font-mono">{match.patientId}</span>
+                        <span className="font-mono text-xs text-muted-foreground">{match.patientId}</span>
                       </div>
                     ))}
                   </div>
@@ -539,20 +537,20 @@ export default function RegisterPatient() {
             </div>
           )}
 
-          <div className="flex justify-end gap-3 mt-6 pt-6 border-t">
-            <Button type="button" variant="outline" onClick={() => navigate('/reception')}>
+          <div className="mt-6 flex flex-col-reverse gap-3 border-t pt-6 sm:flex-row sm:justify-end">
+            <Button type="button" variant="outline" className="h-10" onClick={() => navigate('/reception')}>
               Cancel
             </Button>
-            <Button type="submit" disabled={createPatient.isPending}>
+            <Button type="submit" className="h-10" disabled={createPatient.isPending}>
               {createPatient.isPending ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Registering...
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                  Registering…
                 </>
               ) : (
                 <>
-                  <UserPlus className="w-4 h-4 mr-2" />
-                  Register Patient
+                  <UserPlus className="mr-2 h-4 w-4" aria-hidden />
+                  Register patient
                 </>
               )}
             </Button>

@@ -6,6 +6,8 @@ import { useOrders, useDeleteOrder } from '@/hooks/useOrders';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/dashboard/DashboardKit';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Search, CreditCard, Loader2, Eye, Trash2, FlaskConical, Pill, Stethoscope, ClipboardList, BedDouble, ReceiptText, RefreshCw, Cloud } from 'lucide-react';
@@ -82,37 +84,39 @@ export default function OrdersPage() {
   const endIndex = startIndex + pageSize;
   const paginatedOrders = filteredOrders.slice(startIndex, endIndex);
 
-  const statusStyles: Record<string, string> = {
-    awaiting_payment: 'bg-status-warning/10 text-status-warning border-status-warning/20',
-    paid: 'bg-status-normal/10 text-status-normal border-status-normal/20',
-    pending_collection: 'bg-primary/10 text-primary border-primary/20',
-    collected: 'bg-primary/10 text-primary border-primary/20',
-    processing: 'bg-status-warning/10 text-status-warning border-status-warning/20',
-    completed: 'bg-status-normal/10 text-status-normal border-status-normal/20',
-    cancelled: 'bg-muted text-muted-foreground border-muted',
+  type BadgeTone = 'neutral' | 'success' | 'warning' | 'critical' | 'info';
+
+  const statusTone: Record<string, BadgeTone> = {
+    awaiting_payment: 'warning',
+    paid: 'success',
+    pending_collection: 'info',
+    collected: 'info',
+    processing: 'info',
+    completed: 'success',
+    cancelled: 'neutral',
   };
 
-  const priorityStyles: Record<string, string> = {
-    routine: 'bg-muted text-muted-foreground',
-    urgent: 'bg-status-warning/10 text-status-warning',
-    stat: 'bg-status-critical/10 text-status-critical',
+  const priorityTone: Record<string, BadgeTone> = {
+    routine: 'neutral',
+    urgent: 'warning',
+    stat: 'critical',
   };
 
   const getOrderTypeBadge = (order: any) => {
     const type = order.orderType || 'lab';
-    const config: Record<string, { label: string; className: string; icon: any }> = {
-      consultation: { label: 'Consultation', className: 'bg-cyan-50 text-cyan-700 border-cyan-200', icon: Stethoscope },
-      lab: { label: 'Test', className: 'bg-blue-50 text-blue-700 border-blue-200', icon: FlaskConical },
-      pharmacy: { label: 'Pharmacy', className: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: Pill },
-      procedure: { label: 'Procedure', className: 'bg-purple-50 text-purple-700 border-purple-200', icon: ClipboardList },
-      admission: { label: 'Admission', className: 'bg-rose-50 text-rose-700 border-rose-200', icon: BedDouble },
-      other: { label: 'Other', className: 'bg-muted text-muted-foreground border-border', icon: ReceiptText },
+    const config: Record<string, { label: string; icon: any }> = {
+      consultation: { label: 'Consultation', icon: Stethoscope },
+      lab: { label: 'Test', icon: FlaskConical },
+      pharmacy: { label: 'Pharmacy', icon: Pill },
+      procedure: { label: 'Procedure', icon: ClipboardList },
+      admission: { label: 'Admission', icon: BedDouble },
+      other: { label: 'Other', icon: ReceiptText },
     };
     const item = config[type] || config.other;
     const Icon = item.icon;
     return (
-      <Badge variant="outline" className={cn('capitalize gap-1', item.className)}>
-        <Icon className="w-3 h-3" />
+      <Badge variant="neutral" className="gap-1 whitespace-nowrap">
+        <Icon className="h-3 w-3" aria-hidden />
         {item.label}
       </Badge>
     );
@@ -170,16 +174,11 @@ export default function OrdersPage() {
   const getLisBadge = (order: any) => {
     if ((order.orderType || 'lab') !== 'lab') return null;
     const status = order.lisSyncStatus || 'not_synced';
-    const className =
-      status === 'synced'
-        ? 'bg-status-normal/10 text-status-normal border-status-normal/20'
-        : status === 'failed'
-          ? 'bg-status-critical/10 text-status-critical border-status-critical/20'
-          : 'bg-muted text-muted-foreground border-muted';
+    const variant: BadgeTone = status === 'synced' ? 'success' : status === 'failed' ? 'critical' : 'neutral';
 
     return (
-      <Badge variant="outline" className={cn('gap-1', className)} title={order.lisSyncError || undefined}>
-        <Cloud className="w-3 h-3" />
+      <Badge variant={variant} className="gap-1 whitespace-nowrap" title={order.lisSyncError || undefined}>
+        <Cloud className="h-3 w-3" aria-hidden />
         LIS {status.replace('_', ' ')}
       </Badge>
     );
@@ -187,43 +186,44 @@ export default function OrdersPage() {
 
   return (
     <RoleLayout 
-      title="Clinical Orders" 
+      title="Clinical orders" 
       subtitle="Confirm payments for doctor-created services and route patients to the right department"
       role={currentRole}
       userName={profile?.fullName}
     >
-      {/* Filters */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input 
-              placeholder="Search orders..." 
-              className="pl-10 w-80"
+      <div className="space-y-4">
+        {/* Filters */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative min-w-0 flex-1 basis-full sm:basis-auto sm:max-w-xs">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input
+              placeholder="Filter orders"
+              aria-label="Filter orders"
+              className="h-10 pl-10"
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
             />
           </div>
           <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-48">
-              <SelectValue placeholder="All Statuses" />
+            <SelectTrigger className="h-10 w-[calc(50%-0.375rem)] sm:w-44" aria-label="Status">
+              <SelectValue placeholder="All statuses" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Statuses</SelectItem>
-              <SelectItem value="awaiting_payment">Awaiting Payment</SelectItem>
+              <SelectItem value="all">All statuses</SelectItem>
+              <SelectItem value="awaiting_payment">Awaiting payment</SelectItem>
               <SelectItem value="paid">Paid</SelectItem>
-              <SelectItem value="pending_collection">Test Queue</SelectItem>
+              <SelectItem value="pending_collection">Test queue</SelectItem>
               <SelectItem value="collected">Collected</SelectItem>
               <SelectItem value="processing">Processing</SelectItem>
               <SelectItem value="completed">Completed</SelectItem>
             </SelectContent>
           </Select>
           <Select value={typeFilter} onValueChange={setTypeFilter}>
-            <SelectTrigger className="w-44">
-              <SelectValue placeholder="All Types" />
+            <SelectTrigger className="h-10 w-[calc(50%-0.375rem)] sm:w-40" aria-label="Type">
+              <SelectValue placeholder="All types" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Types</SelectItem>
+              <SelectItem value="all">All types</SelectItem>
               <SelectItem value="consultation">Consultation</SelectItem>
               <SelectItem value="lab">Test</SelectItem>
               <SelectItem value="pharmacy">Pharmacy</SelectItem>
@@ -239,7 +239,7 @@ export default function OrdersPage() {
               setCurrentPage(1);
             }}
           >
-            <SelectTrigger className="w-36">
+            <SelectTrigger className="h-10 w-32 sm:ml-auto" aria-label="Rows per page">
               <SelectValue placeholder="Rows" />
             </SelectTrigger>
             <SelectContent>
@@ -250,176 +250,187 @@ export default function OrdersPage() {
             </SelectContent>
           </Select>
         </div>
-      </div>
 
-      {/* Orders Table */}
-      <div className="bg-card border rounded-lg overflow-hidden">
-        {isLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+        {/* Orders table */}
+        <section className="overflow-hidden rounded-lg border bg-card">
+          {isLoading ? (
+            <div className="space-y-2 p-4">
+              {[0, 1, 2, 3, 4].map(i => <Skeleton key={i} className="h-12 w-full" />)}
+            </div>
+          ) : !paginatedOrders || paginatedOrders.length === 0 ? (
+            <EmptyState
+              icon={ReceiptText}
+              title="No clinical orders found"
+              description={searchTerm || statusFilter !== 'all' || typeFilter !== 'all'
+                ? 'Clear the filters to see all orders.'
+                : 'Orders created by doctors and nurses show up here.'}
+              action={searchTerm || statusFilter !== 'all' || typeFilter !== 'all' ? (
+                <Button
+                  variant="outline"
+                  className="h-10"
+                  onClick={() => { setSearchTerm(''); setStatusFilter('all'); setTypeFilter('all'); }}
+                >
+                  Clear filters
+                </Button>
+              ) : undefined}
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="data-table min-w-[1100px]">
+                <thead>
+                  <tr>
+                    <th>Order #</th>
+                    <th>Type</th>
+                    <th>Patient</th>
+                    <th>Service / items</th>
+                    <th className="!text-right">Amount</th>
+                    <th>Priority</th>
+                    <th>Payment</th>
+                    <th>Department status</th>
+                    <th>LIS</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paginatedOrders.map(order => {
+                    const clinicalItems = getClinicalItems(order);
+                    const paymentStatus = order.paymentStatus || order.payment_status;
+                    return (
+                    <tr key={order.id || order._id}>
+                      <td>
+                        <div>
+                          <p className="font-mono text-sm">{order.orderNumber || order.order_number}</p>
+                          {order.visitId && <p className="text-xs text-muted-foreground">Visit attached</p>}
+                        </div>
+                      </td>
+                      <td>{getOrderTypeBadge(order)}</td>
+                      <td>
+                        <div>
+                          <p className="font-medium">
+                            {getPatientName(order)}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {order.patientId?.patientId || order.patients?.patient_id}
+                          </p>
+                        </div>
+                      </td>
+                      <td>
+                        <div>
+                          <p className="font-medium">{clinicalItems.title}</p>
+                          <p className="line-clamp-1 text-xs text-muted-foreground">{clinicalItems.detail}</p>
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap text-right font-medium tabular-nums">Le {Number(order.total || order.totalAmount).toLocaleString()}</td>
+                      <td>
+                        <Badge variant={priorityTone[order.priority] ?? 'neutral'} className="capitalize">
+                          {order.priority}
+                        </Badge>
+                      </td>
+                      <td>
+                        <Badge variant={paymentStatus === 'paid' ? 'success' : paymentStatus === 'pending' ? 'warning' : 'neutral'} className="capitalize">
+                          {paymentStatus}
+                        </Badge>
+                      </td>
+                      <td>
+                        <Badge variant={statusTone[order.status] ?? 'neutral'} className="capitalize">
+                          {getDestinationLabel(order)}
+                        </Badge>
+                      </td>
+                      <td>
+                        <div className="space-y-1">
+                          {getLisBadge(order)}
+                          {order.lisOrderNumber && (
+                            <p className="font-mono text-xs text-muted-foreground">{order.lisOrderNumber}</p>
+                          )}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap text-sm text-muted-foreground tabular-nums">
+                        {format(new Date(order.createdAt || order.created_at), 'MMM dd, HH:mm')}
+                      </td>
+                      <td>
+                        <div className="flex gap-1">
+                          <Button variant="ghost" size="sm" aria-label="View order" onClick={() => setViewOrder(order)}>
+                            <Eye className="h-4 w-4" aria-hidden />
+                          </Button>
+                          {paymentStatus !== 'paid' && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setSelectedOrder(order);
+                                setShowPaymentDialog(true);
+                              }}
+                            >
+                              <CreditCard className="mr-1 h-4 w-4" aria-hidden />
+                              Pay
+                            </Button>
+                          )}
+                          {isAdmin && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-critical hover:bg-critical/10 hover:text-critical"
+                              aria-label="Delete order"
+                              onClick={() => {
+                                setDeleteConfirmId(order.id || (order as any)._id);
+                                setDeleteConfirmNum(order.orderNumber || '');
+                              }}
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden />
+                            </Button>
+                          )}
+                          {(order.orderType || 'lab') === 'lab' && order.lisSyncStatus !== 'synced' && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => syncToLis.mutate(order.id || (order as any)._id)}
+                              disabled={syncToLis.isPending}
+                              title={order.lisSyncError || 'Sync to LIS'}
+                              aria-label="Sync to LIS"
+                            >
+                              <RefreshCw className={cn('h-4 w-4', syncToLis.isPending && 'animate-spin')} aria-hidden />
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )})}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {filteredOrders.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground tabular-nums">
+              Showing {startIndex + 1}-{Math.min(endIndex, filteredOrders.length)} of {filteredOrders.length} orders
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                className="h-10"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={safePage === 1}
+              >
+                Previous
+              </Button>
+              <span className="px-2 text-sm text-muted-foreground tabular-nums">
+                Page {safePage} of {totalPages}
+              </span>
+              <Button
+                variant="outline"
+                className="h-10"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={safePage === totalPages}
+              >
+                Next
+              </Button>
+            </div>
           </div>
-        ) : (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Order #</th>
-                <th>Type</th>
-                <th>Patient</th>
-                <th>Service / Items</th>
-                <th>Amount</th>
-                <th>Priority</th>
-                <th>Payment</th>
-                <th>Department Status</th>
-                <th>LIS</th>
-                <th>Created</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {paginatedOrders?.map(order => {
-                const clinicalItems = getClinicalItems(order);
-                return (
-                <tr key={order.id || order._id}>
-                  <td>
-                    <div>
-                      <p className="font-mono text-sm">{order.orderNumber || order.order_number}</p>
-                      {order.visitId && <p className="text-xs text-muted-foreground">Visit attached</p>}
-                    </div>
-                  </td>
-                  <td>{getOrderTypeBadge(order)}</td>
-                  <td>
-                    <div>
-                      <p className="font-medium">
-                        {getPatientName(order)}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {order.patientId?.patientId || order.patients?.patient_id}
-                      </p>
-                    </div>
-                  </td>
-                  <td>
-                    <div>
-                      <p className="font-medium">{clinicalItems.title}</p>
-                      <p className="text-xs text-muted-foreground line-clamp-1">{clinicalItems.detail}</p>
-                    </div>
-                  </td>
-                  <td className="font-medium">Le {Number(order.total || order.totalAmount).toLocaleString()}</td>
-                  <td>
-                    <Badge variant="outline" className={cn('capitalize', priorityStyles[order.priority])}>
-                      {order.priority}
-                    </Badge>
-                  </td>
-                  <td>
-                    <Badge variant="outline" className={cn(
-                      (order.paymentStatus || order.payment_status) === 'paid' ? 'bg-status-normal/10 text-status-normal' :
-                      (order.paymentStatus || order.payment_status) === 'pending' ? 'bg-status-warning/10 text-status-warning' :
-                      'bg-muted text-muted-foreground'
-                    )}>
-                      {order.paymentStatus || order.payment_status}
-                    </Badge>
-                  </td>
-                  <td>
-                    <Badge variant="outline" className={cn('capitalize', statusStyles[order.status])}>
-                      {getDestinationLabel(order)}
-                    </Badge>
-                  </td>
-                  <td>
-                    <div className="space-y-1">
-                      {getLisBadge(order)}
-                      {order.lisOrderNumber && (
-                        <p className="text-xs text-muted-foreground font-mono">{order.lisOrderNumber}</p>
-                      )}
-                    </div>
-                  </td>
-                  <td className="text-muted-foreground text-sm">
-                    {format(new Date(order.createdAt || order.created_at), 'MMM dd, HH:mm')}
-                  </td>
-                  <td>
-                    <div className="flex gap-1">
-                      <Button variant="ghost" size="sm" onClick={() => setViewOrder(order)}>
-                        <Eye className="w-4 h-4" />
-                      </Button>
-                      {(order.paymentStatus || order.payment_status) !== 'paid' && (
-                        <Button 
-                          variant="ghost" 
-                          size="sm"
-                          onClick={() => {
-                            setSelectedOrder(order);
-                            setShowPaymentDialog(true);
-                          }}
-                        >
-                          <CreditCard className="w-4 h-4 mr-1" />
-                          Pay
-                        </Button>
-                      )}
-                      {isAdmin && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-status-critical hover:text-status-critical hover:bg-status-critical/10"
-                          onClick={() => {
-                            setDeleteConfirmId(order.id || (order as any)._id);
-                            setDeleteConfirmNum(order.orderNumber || '');
-                          }}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
-                      )}
-                      {(order.orderType || 'lab') === 'lab' && order.lisSyncStatus !== 'synced' && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => syncToLis.mutate(order.id || (order as any)._id)}
-                          disabled={syncToLis.isPending}
-                          title={order.lisSyncError || 'Sync to LIS'}
-                        >
-                          <RefreshCw className={cn('w-4 h-4', syncToLis.isPending && 'animate-spin')} />
-                        </Button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              )})}
-              {(!paginatedOrders || paginatedOrders.length === 0) && (
-                <tr>
-                  <td colSpan={11} className="text-center py-8 text-muted-foreground">
-                    No clinical orders found
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
         )}
       </div>
-
-      {filteredOrders.length > 0 && (
-        <div className="flex items-center justify-between mt-4">
-          <p className="text-sm text-muted-foreground">
-            Showing {startIndex + 1}-{Math.min(endIndex, filteredOrders.length)} of {filteredOrders.length} orders
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={safePage === 1}
-            >
-              Previous
-            </Button>
-            <span className="text-sm text-muted-foreground px-2">
-              Page {safePage} of {totalPages}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={safePage === totalPages}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
-      )}
 
       {/* Payment Dialog */}
       {selectedOrder && (
@@ -453,14 +464,14 @@ export default function OrdersPage() {
       <Dialog open={!!viewOrder} onOpenChange={(open) => !open && setViewOrder(null)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Clinical Order Details</DialogTitle>
+            <DialogTitle>Clinical order details</DialogTitle>
             <DialogDescription>
               {viewOrder?.orderNumber || viewOrder?.order_number} - {viewOrder ? getPatientName(viewOrder) : ''}
             </DialogDescription>
           </DialogHeader>
           {viewOrder && (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                 <div>
                   <p className="text-muted-foreground">Type</p>
                   <div className="mt-1">{getOrderTypeBadge(viewOrder)}</div>
@@ -475,16 +486,16 @@ export default function OrdersPage() {
                 </div>
                 <div>
                   <p className="text-muted-foreground">Amount</p>
-                  <p className="font-medium">Le {Number(viewOrder.total || viewOrder.totalAmount || 0).toLocaleString()}</p>
+                  <p className="font-medium tabular-nums">Le {Number(viewOrder.total || viewOrder.totalAmount || 0).toLocaleString()}</p>
                 </div>
               </div>
-              <div className="border rounded-lg p-3">
-                <p className="text-sm font-medium mb-2">Items</p>
+              <div className="rounded-lg border p-3">
+                <p className="mb-2 text-sm font-medium">Items</p>
                 <div className="space-y-2">
                   {getClinicalItems(viewOrder).receiptItems.map((item, index) => (
-                    <div key={`${item.code}-${index}`} className="flex items-center justify-between text-sm">
+                    <div key={`${item.code}-${index}`} className="flex items-center justify-between gap-3 text-sm">
                       <span>{item.code ? `${item.code} - ` : ''}{item.name}</span>
-                      <span className="font-medium">Le {Number(item.price || 0).toLocaleString()}</span>
+                      <span className="whitespace-nowrap font-medium tabular-nums">Le {Number(item.price || 0).toLocaleString()}</span>
                     </div>
                   ))}
                 </div>
@@ -503,7 +514,7 @@ export default function OrdersPage() {
       <Dialog open={!!deleteConfirmId} onOpenChange={(open) => !open && setDeleteConfirmId(null)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Delete Order</DialogTitle>
+            <DialogTitle>Delete order</DialogTitle>
             <DialogDescription>
               Permanently delete clinical order <strong>{deleteConfirmNum}</strong>? This will also remove associated items and payments.
             </DialogDescription>
@@ -515,8 +526,8 @@ export default function OrdersPage() {
               onClick={handleDeleteOrder}
               disabled={deleteOrder.isPending}
             >
-              {deleteOrder.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-              Delete Order
+              {deleteOrder.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
+              Delete order
             </Button>
           </DialogFooter>
         </DialogContent>

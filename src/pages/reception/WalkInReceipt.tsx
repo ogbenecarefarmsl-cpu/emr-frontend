@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RoleLayout } from '@/components/layout/RoleLayout';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Panel } from '@/components/dashboard/DashboardKit';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -90,104 +91,103 @@ export default function WalkInReceipt() {
 
   return (
     <RoleLayout
-      title="Walk-in OTC Receipt"
-      subtitle="Print a receipt for ad-hoc / OTC sales (no patient file required)"
+      title="Walk-in receipt"
+      subtitle="Print a receipt for over-the-counter sales. No patient file needed."
       role={activeRole}
       userName={profile?.fullName}
     >
       <div className="max-w-3xl space-y-4">
         {/* Action bar */}
-        <Card className="p-4">
-          <div className="flex items-center justify-between">
-            <Button onClick={() => navigate(-1)} variant="outline">
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back
-            </Button>
-            <Button onClick={handlePrint} disabled={isPrinting || !canPrint}>
-              {isPrinting ? (
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              ) : printed ? (
-                <Check className="w-4 h-4 mr-2" />
-              ) : (
-                <Printer className="w-4 h-4 mr-2" />
-              )}
-              {printed ? 'Printed' : 'Print Receipt'}
-            </Button>
-          </div>
-        </Card>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button onClick={() => navigate(-1)} variant="outline" className="h-10 gap-2">
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+            Back
+          </Button>
+          <Button onClick={handlePrint} disabled={isPrinting || !canPrint} className="h-10 gap-2">
+            {isPrinting ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            ) : printed ? (
+              <Check className="h-4 w-4" aria-hidden />
+            ) : (
+              <Printer className="h-4 w-4" aria-hidden />
+            )}
+            {printed ? 'Printed' : 'Print receipt'}
+          </Button>
+        </div>
 
-        {/* Input form */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Walk-in details</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label>Customer name</Label>
-                <Input
-                  value={patientName}
-                  onChange={(e) => setPatientName(e.target.value)}
-                  placeholder="Walk-in Customer"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label>Payment method</Label>
-                <select
-                  className="h-9 w-full rounded border border-input bg-background px-3 text-sm"
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
-                >
-                  <option value="cash">Cash</option>
-                  <option value="card">Card</option>
-                  <option value="orange_money">Orange Money</option>
-                  <option value="afrimoney">Afrimoney</option>
-                  <option value="qmoney">QMoney</option>
-                  <option value="bank_transfer">Bank Transfer</option>
-                </select>
-              </div>
+        <Panel title="Walk-in details" bodyClassName="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="walkin-name">Customer name</Label>
+              <Input
+                id="walkin-name"
+                value={patientName}
+                onChange={(e) => setPatientName(e.target.value)}
+                placeholder="Walk-in Customer"
+                className="h-10"
+              />
             </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="walkin-method">Payment method</Label>
+              <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+                <SelectTrigger id="walkin-method" className="h-10">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cash">Cash</SelectItem>
+                  <SelectItem value="card">Card</SelectItem>
+                  <SelectItem value="orange_money">Orange Money</SelectItem>
+                  <SelectItem value="afrimoney">Afrimoney</SelectItem>
+                  <SelectItem value="qmoney">QMoney</SelectItem>
+                  <SelectItem value="bank_transfer">Bank transfer</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label>Items</Label>
-                <Button size="sm" variant="outline" onClick={addItem}>
-                  <Plus className="w-3 h-3 mr-1" /> Add row
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label>Items</Label>
+              <Button variant="outline" onClick={addItem} className="h-10 gap-1.5">
+                <Plus className="h-4 w-4" aria-hidden /> Add row
+              </Button>
+            </div>
+            {items.map((item, idx) => (
+              <div key={idx} className="flex items-center gap-2">
+                <Input
+                  placeholder="Description, e.g. wound dressing"
+                  value={item.description}
+                  onChange={(e) => updateItem(idx, 'description', e.target.value)}
+                  className="h-10 min-w-0 flex-1"
+                  aria-label={`Item ${idx + 1} description`}
+                />
+                <Input
+                  type="number"
+                  placeholder="0"
+                  min={0}
+                  value={item.amount || ''}
+                  onChange={(e) => updateItem(idx, 'amount', Number(e.target.value) || 0)}
+                  className="h-10 w-24 text-right tabular-nums sm:w-32"
+                  aria-label={`Item ${idx + 1} amount`}
+                />
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  onClick={() => removeItem(idx)}
+                  disabled={items.length === 1}
+                  className="h-10 w-10 shrink-0 text-muted-foreground hover:text-critical"
+                  aria-label={`Remove item ${idx + 1}`}
+                >
+                  <Trash2 className="h-4 w-4" />
                 </Button>
               </div>
-              {items.map((item, idx) => (
-                <div key={idx} className="flex gap-2 items-center">
-                  <Input
-                    placeholder="Description (e.g. Wound dressing, paracetamol 500mg)"
-                    value={item.description}
-                    onChange={(e) => updateItem(idx, 'description', e.target.value)}
-                    className="flex-1"
-                  />
-                  <Input
-                    type="number"
-                    placeholder="0"
-                    min={0}
-                    value={item.amount || ''}
-                    onChange={(e) => updateItem(idx, 'amount', Number(e.target.value) || 0)}
-                    className="w-32"
-                  />
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    onClick={() => removeItem(idx)}
-                    disabled={items.length === 1}
-                  >
-                    <Trash2 className="w-4 h-4 text-red-500" />
-                  </Button>
-                </div>
-              ))}
-              <div className="flex justify-between text-sm font-semibold pt-2 border-t">
-                <span>Total</span>
-                <span>{formatCurrency(total)}</span>
-              </div>
+            ))}
+            <div className="flex justify-between border-t pt-3 text-sm font-semibold">
+              <span>Total</span>
+              <span className="tabular-nums">{formatCurrency(total)}</span>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </Panel>
       </div>
     </RoleLayout>
   );

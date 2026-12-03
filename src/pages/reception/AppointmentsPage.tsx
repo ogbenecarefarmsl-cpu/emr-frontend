@@ -8,11 +8,13 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, ListRow, Panel } from '@/components/dashboard/DashboardKit';
 import { toast } from 'sonner';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
 import {
-  Calendar, Clock, UserPlus, Search, Loader2, ArrowRight, User, Stethoscope,
+  Calendar, Clock, UserPlus, Search, Loader2, User,
 } from 'lucide-react';
 
 export default function AppointmentsPage() {
@@ -31,7 +33,7 @@ export default function AppointmentsPage() {
   });
   const [patientSearch, setPatientSearch] = useState('');
 
-  const { data: appointments = [] } = useQuery({
+  const { data: appointments = [], isLoading: appointmentsLoading, isError: appointmentsError, refetch: refetchAppointments } = useQuery({
     queryKey: ['appointments'],
     queryFn: async () => {
       const res = await api.get('/appointments');
@@ -115,188 +117,190 @@ export default function AppointmentsPage() {
       role="receptionist"
       userName={profile?.fullName}
     >
-      {/* Quick Actions */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="relative max-w-md">
-          <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search appointments..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-8"
-          />
+      <div className="space-y-4">
+        {/* Toolbar */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative min-w-0 flex-1 sm:max-w-md">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input
+              placeholder="Filter appointments"
+              aria-label="Filter appointments"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="h-10 pl-9"
+            />
+          </div>
+          <Button className="h-10" variant={showForm ? 'outline' : 'default'} onClick={() => setShowForm(!showForm)}>
+            <Calendar className="mr-2 h-4 w-4" aria-hidden />
+            {showForm ? 'Cancel' : 'Book appointment'}
+          </Button>
         </div>
-        <Button onClick={() => setShowForm(!showForm)}>
-          <Calendar className="w-4 h-4 mr-2" />
-          {showForm ? 'Cancel' : 'Book Appointment'}
-        </Button>
-      </div>
 
-      {/* Booking Form */}
-      {showForm && (
-        <div className="bg-card border rounded-xl p-6 mb-6">
-          <h3 className="font-semibold text-sm mb-4 flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-primary" />
-            New Appointment
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <Label>Patient *</Label>
-              <div className="relative mt-1">
-                <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
+        {/* Booking form */}
+        {showForm && (
+          <Panel title="New appointment" icon={UserPlus}>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div>
+                <Label>Patient *</Label>
+                <div className="relative mt-1">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                  <Input
+                    value={patientSearch}
+                    onChange={(e) => setPatientSearch(e.target.value)}
+                    placeholder="Search patient"
+                    className="h-10 pl-9"
+                  />
+                </div>
+                {patientSearch && patients.length > 0 && (
+                  <div className="mt-1 max-h-40 overflow-y-auto rounded-md border">
+                    {patients.slice(0, 5).map((p: any) => (
+                      <button
+                        type="button"
+                        key={p._id}
+                        className="block w-full border-b px-3 py-2.5 text-left text-sm last:border-b-0 hover:bg-muted/50"
+                        onClick={() => {
+                          setForm({ ...form, patientId: p._id });
+                          setPatientSearch(`${p.firstName} ${p.lastName}`);
+                        }}
+                      >
+                        {p.firstName} {p.lastName} <span className="text-muted-foreground">({p.patientId})</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div>
+                <Label>Doctor *</Label>
+                <Select value={form.doctorId} onValueChange={(v) => setForm({ ...form, doctorId: v })}>
+                  <SelectTrigger className="mt-1 h-10">
+                    <SelectValue placeholder="Select doctor" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {doctors.map((d: any) => (
+                      <SelectItem key={d._id} value={d._id}>{d.fullName}{d.department ? ` — ${d.department}` : ''}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Date *</Label>
                 <Input
-                  value={patientSearch}
-                  onChange={(e) => setPatientSearch(e.target.value)}
-                  placeholder="Search patient..."
-                  className="pl-8"
+                  type="date"
+                  value={form.date}
+                  min={today}
+                  onChange={(e) => setForm({ ...form, date: e.target.value })}
+                  className="mt-1 h-10"
                 />
               </div>
-              {patientSearch && patients.length > 0 && (
-                <div className="mt-1 border rounded-lg max-h-32 overflow-y-auto">
-                  {patients.slice(0, 5).map((p: any) => (
-                    <div
-                      key={p._id}
-                      className="p-2 hover:bg-muted/50 cursor-pointer border-b text-sm"
-                      onClick={() => {
-                        setForm({ ...form, patientId: p._id });
-                        setPatientSearch(`${p.firstName} ${p.lastName}`);
-                      }}
-                    >
-                      {p.firstName} {p.lastName} ({p.patientId})
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div>
-              <Label>Doctor *</Label>
-              <Select value={form.doctorId} onValueChange={(v) => setForm({ ...form, doctorId: v })}>
-                <SelectTrigger className="mt-1">
-                  <SelectValue placeholder="Select doctor" />
-                </SelectTrigger>
-                <SelectContent>
-                  {doctors.map((d: any) => (
-                    <SelectItem key={d._id} value={d._id}>{d.fullName}{d.department ? ` — ${d.department}` : ''}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label>Date *</Label>
-              <Input
-                type="date"
-                value={form.date}
-                min={today}
-                onChange={(e) => setForm({ ...form, date: e.target.value })}
-                className="mt-1"
-              />
-            </div>
-            <div>
-              <Label>Time *</Label>
-              <Input
-                type="time"
-                value={form.time}
-                onChange={(e) => setForm({ ...form, time: e.target.value })}
-                className="mt-1"
-              />
-            </div>
-            <div className="md:col-span-2">
-              <Label>Reason</Label>
-              <Textarea
-                value={form.reason}
-                onChange={(e) => setForm({ ...form, reason: e.target.value })}
-                placeholder="Reason for appointment..."
-                className="mt-1"
-                rows={2}
-              />
-            </div>
-            <div className="md:col-span-2">
-              <Label>Notes</Label>
-              <Textarea
-                value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                placeholder="Additional notes..."
-                className="mt-1"
-                rows={2}
-              />
-            </div>
-          </div>
-          <div className="flex justify-end gap-3 mt-4">
-            <Button variant="outline" onClick={() => setShowForm(false)}>Cancel</Button>
-            <Button
-              onClick={() => createAppointment.mutate(form)}
-              disabled={createAppointment.isPending || !form.patientId || !form.doctorId || !form.date || !form.time}
-            >
-              {createAppointment.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Calendar className="w-4 h-4 mr-2" />}
-              Book Appointment
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Today's Appointments */}
-      {todayAppointments.length > 0 && (
-        <div className="bg-card border rounded-xl shadow-sm mb-6">
-          <div className="px-5 py-4 border-b">
-            <h3 className="font-semibold text-sm flex items-center gap-2">
-              <Clock className="w-4 h-4 text-primary" />
-              Today's Schedule
-            </h3>
-          </div>
-          <div className="divide-y">
-            {todayAppointments.map((apt: any) => (
-              <div key={apt._id} className="px-5 py-3.5 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                    <User className="w-5 h-5 text-primary" />
-                  </div>
-                  <div>
-                    <p className="font-medium text-sm">{apt.patientId?.firstName} {apt.patientId?.lastName}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {apt.time} · {apt.doctorId?.fullName} · {apt.reason || 'No reason specified'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant={apt.status === 'checked_in' ? 'default' : 'outline'} className="text-[10px] capitalize">
-                    {apt.status.replace('_', ' ')}
-                  </Badge>
-                  {apt.status === 'scheduled' && (
-                    <Button size="sm" className="text-xs h-7" onClick={() => checkIn.mutate(apt._id)}>
-                      Check In
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* All Appointments */}
-      <div className="bg-card border rounded-xl shadow-sm">
-        <div className="px-5 py-4 border-b">
-          <h3 className="font-semibold text-sm">All Appointments</h3>
-        </div>
-        <div className="divide-y">
-          {filteredAppointments.length > 0 ? filteredAppointments.slice(0, 20).map((apt: any) => (
-            <div key={apt._id} className="px-5 py-3.5 flex items-center justify-between gap-3">
               <div>
-                <p className="font-medium text-sm">{apt.patientId?.firstName} {apt.patientId?.lastName}</p>
-                <p className="text-xs text-muted-foreground">
-                  {apt.appointmentNumber} · {new Date(apt.date).toLocaleDateString()} {apt.time} · {apt.doctorId?.fullName}
-                </p>
+                <Label>Time *</Label>
+                <Input
+                  type="time"
+                  value={form.time}
+                  onChange={(e) => setForm({ ...form, time: e.target.value })}
+                  className="mt-1 h-10"
+                />
               </div>
-              <Badge variant={apt.status === 'completed' ? 'default' : apt.status === 'cancelled' ? 'destructive' : 'outline'} className="text-[10px] capitalize">
-                {apt.status.replace('_', ' ')}
-              </Badge>
+              <div className="md:col-span-2">
+                <Label>Reason</Label>
+                <Textarea
+                  value={form.reason}
+                  onChange={(e) => setForm({ ...form, reason: e.target.value })}
+                  placeholder="Reason for appointment"
+                  className="mt-1"
+                  rows={2}
+                />
+              </div>
+              <div className="md:col-span-2">
+                <Label>Notes</Label>
+                <Textarea
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  placeholder="Additional notes"
+                  className="mt-1"
+                  rows={2}
+                />
+              </div>
             </div>
+            <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="outline" className="h-10" onClick={() => setShowForm(false)}>Cancel</Button>
+              <Button
+                className="h-10"
+                onClick={() => createAppointment.mutate(form)}
+                disabled={createAppointment.isPending || !form.patientId || !form.doctorId || !form.date || !form.time}
+              >
+                {createAppointment.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : <Calendar className="mr-2 h-4 w-4" aria-hidden />}
+                Book appointment
+              </Button>
+            </div>
+          </Panel>
+        )}
+
+        {/* Today's appointments */}
+        {todayAppointments.length > 0 && (
+          <Panel title="Today's schedule" icon={Clock} count={todayAppointments.length} flush>
+            {todayAppointments.map((apt: any) => (
+              <ListRow
+                key={apt._id}
+                leading={
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted">
+                    <User className="h-4 w-4 text-muted-foreground" aria-hidden />
+                  </div>
+                }
+                title={`${apt.patientId?.firstName ?? ''} ${apt.patientId?.lastName ?? ''}`}
+                meta={<span className="tabular-nums">{apt.time} · {apt.doctorId?.fullName} · {apt.reason || 'No reason given'}</span>}
+                trailing={
+                  <>
+                    <Badge variant={apt.status === 'checked_in' ? 'success' : 'neutral'} className="capitalize">
+                      {apt.status.replace('_', ' ')}
+                    </Badge>
+                    {apt.status === 'scheduled' && (
+                      <Button size="sm" className="h-10" onClick={() => checkIn.mutate(apt._id)}>
+                        Check in
+                      </Button>
+                    )}
+                  </>
+                }
+              />
+            ))}
+          </Panel>
+        )}
+
+        {/* All appointments */}
+        <Panel title="All appointments" flush>
+          {appointmentsLoading ? (
+            <div className="space-y-2 p-4">
+              {[0, 1, 2].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
+            </div>
+          ) : appointmentsError ? (
+            <EmptyState
+              title="Appointments could not load"
+              description="Check the connection, then try again."
+              action={<Button variant="outline" className="h-10" onClick={() => refetchAppointments()}>Try again</Button>}
+            />
+          ) : filteredAppointments.length > 0 ? filteredAppointments.slice(0, 20).map((apt: any) => (
+            <ListRow
+              key={apt._id}
+              title={`${apt.patientId?.firstName ?? ''} ${apt.patientId?.lastName ?? ''}`}
+              meta={<span className="tabular-nums">{apt.appointmentNumber} · {new Date(apt.date).toLocaleDateString()} {apt.time} · {apt.doctorId?.fullName}</span>}
+              trailing={
+                <Badge
+                  variant={apt.status === 'completed' ? 'success' : apt.status === 'cancelled' ? 'critical' : apt.status === 'checked_in' ? 'info' : 'neutral'}
+                  className="capitalize"
+                >
+                  {apt.status.replace('_', ' ')}
+                </Badge>
+              }
+            />
           )) : (
-            <div className="px-5 py-10 text-center text-muted-foreground text-sm">
-              No appointments found
-            </div>
+            <EmptyState
+              icon={Calendar}
+              title={searchTerm ? 'No appointments match this filter' : 'No appointments yet'}
+              description={searchTerm ? 'Clear the filter to see all appointments.' : 'Book an appointment to see it here.'}
+              action={!searchTerm && !showForm ? <Button className="h-10" onClick={() => setShowForm(true)}>Book appointment</Button> : undefined}
+            />
           )}
-        </div>
+        </Panel>
       </div>
     </RoleLayout>
   );

@@ -9,7 +9,8 @@ import { RoleLayout } from '@/components/layout/RoleLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, Panel } from '@/components/dashboard/DashboardKit';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { InsuranceStatusBadge } from '@/components/insurance/InsuranceStatusBadge';
@@ -208,89 +209,93 @@ export default function VisitRegistration() {
 
   return (
     <RoleLayout
-      title="Start Visit"
+      title="Start visit"
       subtitle="Choose the patient, doctor or service, and how this visit will be paid"
       role="receptionist"
       userName={user?.fullName}
     >
-      <div className="max-w-2xl mx-auto space-y-6">
-        {/* Back Button */}
+      <div className="mx-auto max-w-2xl space-y-4">
+        {/* Back */}
         <Button
           variant="ghost"
           onClick={() => navigate('/reception')}
-          className="mb-4"
+          className="-ml-2 h-10"
         >
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          Back to Dashboard
+          <ArrowLeft className="mr-2 h-4 w-4" aria-hidden />
+          Back to reception
         </Button>
 
-        {/* Patient Selection */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Search className="h-5 w-5" />
-              Choose Patient
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
+        {/* Patient selection */}
+        <Panel title="Choose patient" icon={Search}>
             <div className="space-y-4">
               <div className="relative">
-                <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
                 <Input
-                  placeholder="Search patients by name, ID, or phone..."
+                  placeholder="Search patients by name, ID or phone"
+                  aria-label="Search patients"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-8"
+                  className="h-10 pl-9"
                 />
               </div>
 
               {searchLoading && (
-                <div className="flex items-center justify-center py-4">
-                  <Loader2 className="h-6 w-6 animate-spin" />
+                <div className="space-y-2">
+                  {[0, 1].map((i) => <Skeleton key={i} className="h-14 w-full" />)}
                 </div>
               )}
 
               {searchTerm.length > 0 && searchResults.length > 0 && !selectedPatient && (
-                <div className="border rounded-lg max-h-48 overflow-y-auto">
+                <div className="max-h-60 overflow-y-auto rounded-lg border">
                   {searchResults.slice(0, 5).map((p: any) => (
-                    <div
+                    <button
+                      type="button"
                       key={p._id || p.id}
-                      className="p-3 hover:bg-gray-100 cursor-pointer border-b"
+                      className="block w-full border-b p-3 text-left last:border-b-0 hover:bg-muted/50"
                       onClick={() => {
                         setSelectedPatient(p);
                         setSearchTerm('');
                       }}
                     >
-                      <p className="font-semibold">{p.firstName} {p.lastName}</p>
-                      <p className="text-sm text-gray-500">
-                        {p.patientId} • {p.age}y • {p.gender === 'M' ? 'Male' : 'Female'}
+                      <p className="text-sm font-medium">{p.firstName} {p.lastName}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {p.patientId} · {p.age}y · {p.gender === 'M' ? 'Male' : 'Female'}
                       </p>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
 
+              {searchTerm.trim().length >= 2 && !searchLoading && searchResults.length === 0 && !selectedPatient && (
+                <EmptyState
+                  className="py-6"
+                  title="No patients match this search"
+                  description="Check the spelling, or register the patient first."
+                  action={<Button variant="outline" className="h-10" onClick={() => navigate('/reception/register')}>Register patient</Button>}
+                />
+              )}
+
               {!searchTerm && !selectedPatient && recentPatients.length > 0 && (
                 <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="text-sm font-medium">Recent Patients</p>
-                    <Button variant="ghost" size="sm" onClick={() => navigate('/reception/register')}>
+                  <div className="mb-2 flex items-center justify-between">
+                    <p className="text-sm font-medium">Recent patients</p>
+                    <Button variant="ghost" className="h-10" onClick={() => navigate('/reception/register')}>
                       Register patient
                     </Button>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {recentPatients.map((p: any) => (
                       <button
                         key={p._id || p.id}
                         type="button"
-                        className="text-left border rounded-lg p-3 hover:bg-muted/50 transition-colors"
+                        className="rounded-lg border p-3 text-left transition-colors hover:bg-muted/50"
                         onClick={() => setSelectedPatient(p)}
                       >
-                        <p className="font-semibold text-sm">{p.firstName} {p.lastName}</p>
+                        <p className="text-sm font-medium">{p.firstName} {p.lastName}</p>
                         <p className="text-xs text-muted-foreground">
                           {p.patientId} - {p.age}y - {p.gender === 'M' ? 'Male' : p.gender === 'F' ? 'Female' : 'Other'}
                         </p>
-                        {p.phone && <p className="text-xs text-muted-foreground mt-0.5">{p.phone}</p>}
+                        {p.phone && <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">{p.phone}</p>}
                       </button>
                     ))}
                   </div>
@@ -298,11 +303,11 @@ export default function VisitRegistration() {
               )}
 
               {selectedPatient && (
-                <div className="p-4 bg-green-50 border border-green-200 rounded-lg">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="font-semibold text-green-800">
+                <div className="rounded-lg border border-primary/40 bg-accent p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-semibold text-foreground">
                           {selectedPatient.firstName} {selectedPatient.lastName}
                         </p>
                         <InsuranceStatusBadge
@@ -312,14 +317,14 @@ export default function VisitRegistration() {
                           className="text-xs"
                         />
                       </div>
-                      <p className="text-sm text-green-600">
-                        {selectedPatient.patientId} • {selectedPatient.age}y • {selectedPatient.gender === 'M' ? 'Male' : 'Female'}
+                      <p className="text-sm text-muted-foreground">
+                        {selectedPatient.patientId} · {selectedPatient.age}y · {selectedPatient.gender === 'M' ? 'Male' : 'Female'}
                       </p>
                       {selectedPatient.phone && (
-                        <p className="text-sm text-green-600">{selectedPatient.phone}</p>
+                        <p className="text-sm text-muted-foreground tabular-nums">{selectedPatient.phone}</p>
                       )}
                       {selectedPatient.insurance?.memberNumber && (
-                        <p className="text-xs text-green-700 mt-1">
+                        <p className="mt-1 text-xs text-muted-foreground">
                           Member #{selectedPatient.insurance.memberNumber}
                           {selectedPatient.insurance.responsiblePerson
                             ? ` - Responsible: ${selectedPatient.insurance.responsiblePerson}`
@@ -328,8 +333,8 @@ export default function VisitRegistration() {
                       )}
                     </div>
                     <Button
-                      variant="ghost"
-                      size="sm"
+                      variant="outline"
+                      className="h-10 shrink-0"
                       onClick={() => setSelectedPatient(null)}
                     >
                       Change
@@ -338,87 +343,73 @@ export default function VisitRegistration() {
                 </div>
               )}
             </div>
-          </CardContent>
-        </Card>
+        </Panel>
 
         {hasInsurance && !isBlocked && (
-          <Card className="border-blue-200 bg-blue-50">
-            <CardContent className="p-4">
+          <div className="rounded-lg border border-info/30 bg-info/10 p-4">
               <div className="flex items-start gap-3">
                 <Checkbox id="selfPayOverride" checked={selfPayOverride} onCheckedChange={(checked) => setSelfPayOverride(checked === true)} />
                 <div>
-                  <Label htmlFor="selfPayOverride" className="cursor-pointer font-medium text-blue-900">
+                  <Label htmlFor="selfPayOverride" className="cursor-pointer font-medium text-foreground">
                     {isWaitingPeriod ? 'Insurance will not cover this consultation today - patient pays' : 'Patient will pay for this consultation'}
                   </Label>
-                  <p className="mt-1 text-sm text-blue-800">
+                  <p className="mt-1 text-sm text-muted-foreground">
                     {isWaitingPeriod && insuranceEligibility?.nextEligibleAt
                       ? `The next covered consultation is ${new Date(insuranceEligibility.nextEligibleAt).toLocaleDateString()}. Select self-pay to continue today.`
                       : 'Insurance covers one consultation every 14 days. Use this when the patient still wants to see a doctor today.'}
                   </p>
                 </div>
               </div>
-            </CardContent>
-          </Card>
+          </div>
         )}
 
         {hasInsurance && eligibilityCheckFailed ? (
-          <Card className="border-amber-300 bg-amber-50">
-            <CardContent className="flex items-center justify-between gap-3 p-4">
+          <div className="flex flex-col gap-3 rounded-lg border border-warning/30 bg-warning/10 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="font-medium text-amber-900">Insurance eligibility could not be verified</p>
-                <p className="text-sm text-amber-800">Retry, or select self-pay above to continue without delaying care.</p>
+                <p className="font-medium text-foreground">Insurance eligibility could not be checked</p>
+                <p className="text-sm text-muted-foreground">Try again, or select self-pay above to continue without delaying care.</p>
               </div>
-              <Button variant="outline" onClick={() => retryEligibilityCheck()}>Retry</Button>
-            </CardContent>
-          </Card>
+              <Button variant="outline" className="h-10 shrink-0" onClick={() => retryEligibilityCheck()}>Try again</Button>
+          </div>
         ) : null}
 
         {/* Insurance Block Warning */}
         {isBlocked && (
-          <Card className="border-red-300 bg-red-50">
-            <CardContent className="p-4">
+          <div className="rounded-lg border border-critical/30 bg-critical/10 p-4">
               <div className="flex items-start gap-3">
-                <ShieldOff className="h-6 w-6 text-red-600 shrink-0 mt-0.5" />
-                <div className="flex-1">
-                  <h3 className="font-bold text-red-800 flex items-center gap-2">
-                    <AlertTriangle className="h-4 w-4" />
+                <ShieldOff className="mt-0.5 h-5 w-5 shrink-0 text-critical" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <h3 className="flex items-center gap-2 font-semibold text-critical">
+                    <AlertTriangle className="h-4 w-4" aria-hidden />
                     Insurance cover is blocked
                   </h3>
-                  <p className="text-sm text-red-700 mt-1">
+                  <p className="mt-1 text-sm text-foreground">
                     <strong>{insuranceBlock.reason}</strong>
                     {insuranceBlock.block?.programCode && ` - ${insuranceBlock.block.programCode}`}
                     {insuranceBlock.block?.effectiveDate && ` (effective ${new Date(insuranceBlock.block.effectiveDate).toLocaleDateString()})`}
                   </p>
                   {insuranceBlock.block?.reasonDetail && (
-                    <p className="text-xs text-red-600 mt-1">{insuranceBlock.block.reasonDetail}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{insuranceBlock.block.reasonDetail}</p>
                   )}
-                  <div className="mt-3 flex items-center gap-2">
+                  <div className="mt-3 flex items-start gap-2">
                     <Checkbox
                       id="ackBlock"
                       checked={acknowledgedBlock}
                       onCheckedChange={(c) => setAcknowledgedBlock(!!c)}
                     />
-                    <label htmlFor="ackBlock" className="text-sm font-medium text-red-800">
+                    <label htmlFor="ackBlock" className="text-sm font-medium text-foreground">
                       I have told the patient insurance will not cover this consultation today
                     </label>
                   </div>
                 </div>
               </div>
-            </CardContent>
-          </Card>
+          </div>
         )}
 
         {/* Visit Details */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Stethoscope className="h-5 w-5" />
-              Visit and payment details
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
+        <Panel title="Visit and payment details" icon={Stethoscope}>
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="service">Service</Label>
                   <Select
@@ -431,7 +422,7 @@ export default function VisitRegistration() {
                       }
                     }}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger className="h-10">
                       <SelectValue placeholder="Select service" />
                     </SelectTrigger>
                     <SelectContent>
@@ -440,9 +431,9 @@ export default function VisitRegistration() {
                         return (
                           <SelectItem key={service.id} value={service.id}>
                             <div className="flex items-center gap-2">
-                              <Icon className="w-3.5 h-3.5" />
+                              <Icon className="h-3.5 w-3.5" aria-hidden />
                               <span>{service.label}</span>
-                              <span className="text-muted-foreground">- Le {service.fee}</span>
+                              <span className="text-muted-foreground tabular-nums">- Le {service.fee}</span>
                             </div>
                           </SelectItem>
                         );
@@ -455,10 +446,10 @@ export default function VisitRegistration() {
                 </div>
 
                 {selectedService.flag === 'specialist' && (
-                  <div className="space-y-2 col-span-2">
-                    <Label htmlFor="specialist">Receiving Specialist *</Label>
+                  <div className="space-y-2 sm:col-span-2">
+                    <Label htmlFor="specialist">Receiving specialist *</Label>
                     <Select value={specialistId} onValueChange={setSpecialistId}>
-                      <SelectTrigger>
+                      <SelectTrigger className="h-10">
                         <SelectValue placeholder="Pick a specialist" />
                       </SelectTrigger>
                       <SelectContent>
@@ -474,7 +465,7 @@ export default function VisitRegistration() {
                       </SelectContent>
                     </Select>
                     {specialistOptions.length === 0 && (
-                      <p className="text-xs text-amber-600">
+                      <p className="text-xs text-warning">
                         Add the specialist on the Doctors page first.
                       </p>
                     )}
@@ -482,13 +473,14 @@ export default function VisitRegistration() {
                 )}
 
                 {selectedService.flag === 'procedure' && (
-                  <div className="space-y-2 col-span-2">
+                  <div className="space-y-2 sm:col-span-2">
                     <Label htmlFor="procedureType">Procedure *</Label>
                     <Input
                       id="procedureType"
                       value={procedureType}
                       onChange={(e) => setProcedureType(e.target.value)}
-                      placeholder="e.g., Wound dressing, Suturing, Incision & drainage"
+                      placeholder="e.g. wound dressing, suturing, incision and drainage"
+                      className="h-10"
                     />
                   </div>
                 )}
@@ -496,28 +488,28 @@ export default function VisitRegistration() {
                 <div className="space-y-2">
                   <Label htmlFor="visitType">Reason for visit type</Label>
                   <Select value={visitType} onValueChange={setVisitType}>
-                    <SelectTrigger>
+                    <SelectTrigger className="h-10">
                       <SelectValue placeholder="Select visit type" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="new">New Visit</SelectItem>
-                      <SelectItem value="follow_up">Follow Up</SelectItem>
+                      <SelectItem value="new">New visit</SelectItem>
+                      <SelectItem value="follow_up">Follow-up</SelectItem>
                       <SelectItem value="emergency">Emergency</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="consultationFee">Service Fee (Le)</Label>
+                  <Label htmlFor="consultationFee">Service fee (Le)</Label>
                   {hasInsurance && insuranceEligible && !selfPayOverride ? (
-                    <div className="flex items-center gap-2 p-2 bg-blue-50 border border-blue-200 rounded-md">
+                    <div className="flex flex-wrap items-center gap-2 rounded-md border border-info/30 bg-info/10 p-2">
                       <InsuranceStatusBadge insurance={selectedPatient.insurance} eligibility={insuranceEligibility} compact />
-                      <span className="text-sm text-blue-700">Consultation covered - no payment required</span>
+                      <span className="text-sm text-foreground">Consultation covered - no payment required</span>
                     </div>
                   ) : (isBlocked || isWaitingPeriod || selfPayOverride) ? (
-                    <div className="flex items-center gap-2 p-2 bg-amber-50 border border-amber-200 rounded-md">
+                    <div className="flex flex-wrap items-center gap-2 rounded-md border border-warning/30 bg-warning/10 p-2">
                       <InsuranceStatusBadge insurance={selectedPatient.insurance} coverageType="paid" compact />
-                      <span className="text-sm text-amber-700">
+                      <span className="text-sm text-foreground">
                         {isBlocked
                           ? 'Insurance blocked - patient pays for this consultation'
                           : isWaitingPeriod
@@ -532,11 +524,11 @@ export default function VisitRegistration() {
                         type="number"
                         value={consultationFee}
                         readOnly
-                        className="bg-muted"
+                        className="h-10 bg-muted tabular-nums"
                         placeholder="Configured service fee"
                         min="0"
                       />
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         A paid consultation includes this visit and one follow-up visit.
                       </p>
                     </>
@@ -545,14 +537,14 @@ export default function VisitRegistration() {
 
                 {(!hasInsurance || isBlocked || isWaitingPeriod || selfPayOverride) && (
                   <div className="space-y-2">
-                    <Label htmlFor="paymentMethod">Payment Method</Label>
+                    <Label htmlFor="paymentMethod">Payment method</Label>
                     <Select value={paymentMethod} onValueChange={setPaymentMethod}>
-                      <SelectTrigger>
+                      <SelectTrigger className="h-10">
                         <SelectValue placeholder="Select payment method" />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="cash">Cash</SelectItem>
-                        <SelectItem value="orange_money">Orange Money</SelectItem>
+                        <SelectItem value="orange_money">Orange money</SelectItem>
                         <SelectItem value="afrimoney">Afrimoney</SelectItem>
                         <SelectItem value="wallet">Wallet</SelectItem>
                       </SelectContent>
@@ -575,8 +567,8 @@ export default function VisitRegistration() {
               {/* Quick Temperature Check */}
               <div className="space-y-2">
                 <Label htmlFor="temperature" className="flex items-center gap-2">
-                  <Thermometer className="w-4 h-4 text-red-500" />
-                  Temperature (C) - Quick Check
+                  <Thermometer className="h-4 w-4 text-muted-foreground" aria-hidden />
+                  Temperature (°C) - quick check
                 </Label>
                 <Input
                   id="temperature"
@@ -585,12 +577,12 @@ export default function VisitRegistration() {
                   value={temperature}
                   onChange={(e) => setTemperature(e.target.value)}
                   placeholder="36.5"
-                  className="max-w-xs"
+                  className="h-10 max-w-xs tabular-nums"
                 />
                 {temperature && (
                   <p className={cn(
                     'text-xs font-medium',
-                    parseFloat(temperature) >= 38 ? 'text-red-600' : parseFloat(temperature) >= 37.5 ? 'text-amber-600' : 'text-green-600',
+                    parseFloat(temperature) >= 38 ? 'text-critical' : parseFloat(temperature) >= 37.5 ? 'text-warning' : 'text-success',
                   )}>
                     {parseFloat(temperature) >= 38 ? 'Fever detected' : parseFloat(temperature) >= 37.5 ? 'Elevated temperature' : 'Normal temperature'}
                   </p>
@@ -603,41 +595,41 @@ export default function VisitRegistration() {
                   id="notes"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Anything the nurse or doctor should know..."
+                  placeholder="Anything the nurse or doctor should know"
                   rows={2}
                 />
               </div>
             </div>
-          </CardContent>
-        </Card>
+        </Panel>
 
-        {/* Submit Button */}
-        <div className="flex justify-end gap-4">
-          <Button variant="outline" onClick={() => navigate('/reception')}>
+        {/* Submit */}
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <Button variant="outline" className="h-10" onClick={() => navigate('/reception')}>
             Cancel
           </Button>
           <Button
+            className="h-10"
             onClick={handleSubmit}
             disabled={!selectedPatient || checkingBlock || (hasInsurance && eligibilityCheckFailed && !selfPayOverride) || createVisit.isPending || markConsultationPaid.isPending || (isBlocked && !acknowledgedBlock) || (isWaitingPeriod && !selfPayOverride)}
           >
             {createVisit.isPending || markConsultationPaid.isPending ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                Processing...
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                Processing…
               </>
             ) : isBlocked ? (
               <>
-                <UserPlus className="h-4 w-4 mr-2" />
+                <UserPlus className="mr-2 h-4 w-4" aria-hidden />
                 Start self-pay visit
               </>
             ) : hasInsurance && insuranceEligible && !selfPayOverride ? (
               <>
-                <UserPlus className="h-4 w-4 mr-2" />
+                <UserPlus className="mr-2 h-4 w-4" aria-hidden />
                 Start covered visit
               </>
             ) : (
               <>
-                <UserPlus className="h-4 w-4 mr-2" />
+                <UserPlus className="mr-2 h-4 w-4" aria-hidden />
                 Start visit and collect payment
               </>
             )}

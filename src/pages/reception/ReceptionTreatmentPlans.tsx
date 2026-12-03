@@ -4,7 +4,9 @@ import { toast } from 'sonner';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { EmptyState, Panel } from '@/components/dashboard/DashboardKit';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -17,25 +19,27 @@ import { btPrinterService } from '@/services/bluetoothPrinterService';
 import type { TreatmentPlan } from '@/types/treatment-plan';
 import { Printer, Eye, Loader2, Send, DollarSign, Wallet, Banknote, Plus, X } from 'lucide-react';
 
-const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
-  draft: { label: 'Draft', color: 'bg-gray-100 text-gray-700' },
-  sent_to_reception: { label: 'Sent', color: 'bg-blue-100 text-blue-700' },
-  paid: { label: 'Paid', color: 'bg-green-100 text-green-700' },
-  completed: { label: 'Completed', color: 'bg-emerald-100 text-emerald-700' },
-  cancelled: { label: 'Cancelled', color: 'bg-red-100 text-red-700' },
+type BadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'critical';
+
+const STATUS_CONFIG: Record<string, { label: string; tone: BadgeTone }> = {
+  draft: { label: 'Draft', tone: 'neutral' },
+  sent_to_reception: { label: 'Sent', tone: 'info' },
+  paid: { label: 'Paid', tone: 'success' },
+  completed: { label: 'Completed', tone: 'success' },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
 };
 
-const PAYMENT_STATUS_CONFIG: Record<string, { label: string; color: string }> = {
-  unpaid: { label: 'Unpaid', color: 'bg-red-100 text-red-700' },
-  partial: { label: 'Partial', color: 'bg-amber-100 text-amber-700' },
-  paid: { label: 'Paid', color: 'bg-green-100 text-green-700' },
+const PAYMENT_STATUS_CONFIG: Record<string, { label: string; tone: BadgeTone }> = {
+  unpaid: { label: 'Unpaid', tone: 'warning' },
+  partial: { label: 'Partial', tone: 'warning' },
+  paid: { label: 'Paid', tone: 'success' },
 };
 
 const PAYMENT_METHODS = [
   { value: 'cash', label: 'Cash', icon: Banknote },
   { value: 'orange_money', label: 'Orange Money', icon: Wallet },
-  { value: 'afrimoney', label: 'AfriMoney', icon: Wallet },
-  { value: 'wallet', label: 'Wallet Balance', icon: Wallet },
+  { value: 'afrimoney', label: 'Afrimoney', icon: Wallet },
+  { value: 'wallet', label: 'Wallet balance', icon: Wallet },
 ];
 
 export default function ReceptionTreatmentPlans() {
@@ -71,7 +75,7 @@ export default function ReceptionTreatmentPlans() {
       setPayPlan(null);
       setPayAmount('');
       setPayNotes('');
-      toast.success(`Payment received — Le ${updatedPlan.amountPaid.toLocaleString()}`);
+      toast.success(`Payment received · Le ${updatedPlan.amountPaid.toLocaleString()}`);
 
       // Auto-print treatment plan receipt after payment
       try {
@@ -286,351 +290,324 @@ export default function ReceptionTreatmentPlans() {
     const remaining = (plan.totalAmount || 0) - (plan.amountPaid || 0);
 
     return (
-      <div key={plan._id} className="flex items-center justify-between p-3 border rounded-lg bg-blue-50/50">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-mono text-xs">{plan.planNumber}</span>
-            <Badge variant="outline" className={`text-[10px] ${status.color}`}>{status.label}</Badge>
-            {payStatus && (
-              <Badge variant="outline" className={`text-[10px] ${payStatus.color}`}>
-                {payStatus.label}
-              </Badge>
-            )}
+      <div key={plan._id} className="flex flex-col gap-3 border-b px-4 py-3 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-sm font-medium">
+              {patient ? `${patient.firstName} ${patient.lastName}` : 'Unknown'}
+            </span>
+            <Badge variant={status.tone}>{status.label}</Badge>
+            {payStatus && <Badge variant={payStatus.tone}>{payStatus.label}</Badge>}
           </div>
-          <div className="text-sm mt-1">
-            {patient ? `${patient.firstName} ${patient.lastName}` : 'Unknown'}
-          </div>
-          <div className="text-xs text-muted-foreground">
-            {plan.items.length} items — Le {plan.totalAmount.toLocaleString()}
-            {plan.amountPaid > 0 && ` — Paid: Le ${plan.amountPaid.toLocaleString()}`}
-            {remaining > 0 && plan.amountPaid > 0 && ` — Bal: Le ${remaining.toLocaleString()}`}
-            {creator && ` — by ${creator.fullName}`}
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs tabular-nums text-muted-foreground">
+            <span className="font-mono">{plan.planNumber}</span>
+            <span>{plan.items.length} items · Le {plan.totalAmount.toLocaleString()}</span>
+            {plan.amountPaid > 0 && <span>Paid Le {plan.amountPaid.toLocaleString()}</span>}
+            {remaining > 0 && plan.amountPaid > 0 && <span className="text-warning">Balance Le {remaining.toLocaleString()}</span>}
+            {creator && <span>by {creator.fullName}</span>}
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Button variant="outline" size="sm" onClick={() => setViewPlan(plan)}>
-            <Eye className="h-4 w-4 mr-1" /> View
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <Button variant="ghost" className="h-10 gap-1.5" onClick={() => setViewPlan(plan)}>
+            <Eye className="h-4 w-4" aria-hidden /> View
           </Button>
-          {showPayButton && remaining > 0.01 && (
-            <Button
-              size="sm"
-              className="bg-green-600 hover:bg-green-700 text-white"
-              onClick={() => openPayDialog(plan)}
-            >
-              <DollarSign className="h-4 w-4 mr-1" /> Pay
-            </Button>
-          )}
           <Button
-            size="sm"
+            variant="outline"
+            className="h-10 gap-1.5"
             disabled={isPrinting}
             onClick={() => handlePrint(plan)}
           >
             {isPrinting ? (
-              <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
             ) : (
-              <Printer className="h-4 w-4 mr-1" />
+              <Printer className="h-4 w-4" aria-hidden />
             )}
             Print
           </Button>
+          {showPayButton && remaining > 0.01 && (
+            <Button className="h-10 gap-1.5" onClick={() => openPayDialog(plan)}>
+              <DollarSign className="h-4 w-4" aria-hidden /> Collect
+            </Button>
+          )}
         </div>
       </div>
     );
   };
 
+  const balanceDue = payPlan ? (payPlan.totalAmount || 0) - (payPlan.amountPaid || 0) : 0;
+  const closePay = () => { setPayPlan(null); setSplits([]); };
+
   return (
-    <RoleLayout title="Treatment Plans" subtitle="View, pay, and print treatment plans" role="receptionist">
-      <div className="space-y-6">
+    <RoleLayout title="Treatment plans" subtitle="View, collect payment for and print treatment plans" role="receptionist">
+      <div className="space-y-4">
         {/* Sent plans queue */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              <Send className="h-4 w-4" />
-              Pending Treatment Plans
-              {sentPlans.length > 0 && (
-                <Badge className="bg-blue-100 text-blue-700">{sentPlans.length}</Badge>
-              )}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {sentPlans.length === 0 ? (
-              <div className="text-center py-6 text-muted-foreground text-sm">
-                No pending treatment plans
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {sentPlans.map((plan) => renderPlanRow(plan, true))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <Panel title="Waiting for payment" icon={Send} count={sentPlans.length} flush>
+          {isLoading ? (
+            <div className="space-y-2 p-4">
+              {[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full" />)}
+            </div>
+          ) : sentPlans.length === 0 ? (
+            <EmptyState title="No plans waiting" description="Plans a doctor sends to reception show up here." />
+          ) : (
+            <div>{sentPlans.map((plan) => renderPlanRow(plan, true))}</div>
+          )}
+        </Panel>
 
         {/* Other plans */}
         {otherPlans.length > 0 && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">All Treatment Plans</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-2">
-                {otherPlans.map((plan) => renderPlanRow(plan, plan.status === 'paid' || plan.paymentStatus === 'partial'))}
-              </div>
-            </CardContent>
-          </Card>
+          <Panel title="All treatment plans" count={otherPlans.length} flush>
+            <div>
+              {otherPlans.map((plan) => renderPlanRow(plan, plan.status === 'paid' || plan.paymentStatus === 'partial'))}
+            </div>
+          </Panel>
         )}
 
         {/* View plan dialog */}
-        {viewPlan && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-3 backdrop-blur-[2px] sm:p-6">
-            <Card className="max-h-[calc(100dvh-1.5rem)] w-full max-w-lg overflow-y-auto rounded-2xl border-white/70 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.55)]">
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-base">{viewPlan.planNumber}</CardTitle>
-                  <Button variant="ghost" size="sm" onClick={() => setViewPlan(null)}>
-                    Close
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex items-center gap-2">
-                  <Badge className={STATUS_CONFIG[viewPlan.status]?.color}>
-                    {STATUS_CONFIG[viewPlan.status]?.label}
-                  </Badge>
-                  {PAYMENT_STATUS_CONFIG[viewPlan.paymentStatus || 'unpaid'] && (
-                    <Badge className={PAYMENT_STATUS_CONFIG[viewPlan.paymentStatus || 'unpaid'].color}>
-                      {PAYMENT_STATUS_CONFIG[viewPlan.paymentStatus || 'unpaid'].label}
+        <Dialog open={!!viewPlan} onOpenChange={(open) => { if (!open) setViewPlan(null); }}>
+          <DialogContent className="max-w-lg">
+            {viewPlan && (
+              <>
+                <DialogHeader>
+                  <DialogTitle className="font-mono text-lg">{viewPlan.planNumber}</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={STATUS_CONFIG[viewPlan.status]?.tone ?? 'neutral'}>
+                      {STATUS_CONFIG[viewPlan.status]?.label}
                     </Badge>
-                  )}
-                  {typeof viewPlan.createdBy === 'object' && (
-                    <span className="text-sm text-muted-foreground">
-                      by {viewPlan.createdBy.fullName}
-                    </span>
-                  )}
-                </div>
-
-                {typeof viewPlan.patientId === 'object' && (
-                  <div className="text-sm">
-                    Patient: {viewPlan.patientId.firstName} {viewPlan.patientId.lastName} ({viewPlan.patientId.patientId})
-                  </div>
-                )}
-
-                <div className="space-y-1">
-                  {viewPlan.items.map((item, idx) => (
-                    <div key={idx} className="flex justify-between text-sm p-2 bg-muted rounded">
-                      <span>
-                        <Badge variant="outline" className="text-[10px] mr-1">{item.type.toUpperCase()}</Badge>
-                        {item.description}
+                    {PAYMENT_STATUS_CONFIG[viewPlan.paymentStatus || 'unpaid'] && (
+                      <Badge variant={PAYMENT_STATUS_CONFIG[viewPlan.paymentStatus || 'unpaid'].tone}>
+                        {PAYMENT_STATUS_CONFIG[viewPlan.paymentStatus || 'unpaid'].label}
+                      </Badge>
+                    )}
+                    {typeof viewPlan.createdBy === 'object' && (
+                      <span className="text-sm text-muted-foreground">
+                        by {viewPlan.createdBy.fullName}
                       </span>
-                      <span>Le {item.amount.toLocaleString()}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="border-t pt-2 space-y-1 text-sm">
-                  <div className="flex justify-between">
-                    <span>Total:</span>
-                    <span className="font-semibold">Le {(viewPlan.totalAmount || 0).toLocaleString()}</span>
+                    )}
                   </div>
-                  {viewPlan.amountPaid > 0 && (
-                    <div className="flex justify-between text-green-700">
-                      <span>Paid:</span>
-                      <span>Le {viewPlan.amountPaid.toLocaleString()}</span>
+
+                  {typeof viewPlan.patientId === 'object' && (
+                    <div className="text-sm">
+                      <span className="text-muted-foreground">Patient: </span>
+                      {viewPlan.patientId.firstName} {viewPlan.patientId.lastName} ({viewPlan.patientId.patientId})
                     </div>
                   )}
-                  {(viewPlan.balance || 0) > 0 && (
-                    <div className="flex justify-between text-amber-700">
-                      <span>Balance:</span>
-                      <span className="font-semibold">Le {viewPlan.balance.toLocaleString()}</span>
+
+                  <div className="divide-y rounded-lg border">
+                    {viewPlan.items.map((item, idx) => (
+                      <div key={idx} className="flex items-start justify-between gap-3 px-3 py-2 text-sm">
+                        <span className="min-w-0">
+                          <Badge variant="neutral" className="mr-1.5 capitalize">{item.type}</Badge>
+                          {item.description}
+                        </span>
+                        <span className="whitespace-nowrap tabular-nums">Le {item.amount.toLocaleString()}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="space-y-1 border-t pt-2 text-sm tabular-nums">
+                    <div className="flex justify-between">
+                      <span>Total</span>
+                      <span className="font-semibold">Le {(viewPlan.totalAmount || 0).toLocaleString()}</span>
                     </div>
+                    {viewPlan.amountPaid > 0 && (
+                      <div className="flex justify-between text-success">
+                        <span>Paid</span>
+                        <span>Le {viewPlan.amountPaid.toLocaleString()}</span>
+                      </div>
+                    )}
+                    {(viewPlan.balance || 0) > 0 && (
+                      <div className="flex justify-between text-warning">
+                        <span>Balance</span>
+                        <span className="font-semibold">Le {viewPlan.balance.toLocaleString()}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {viewPlan.notes && (
+                    <p className="text-sm text-muted-foreground">
+                      <span className="font-medium text-foreground">Notes:</span> {viewPlan.notes}
+                    </p>
                   )}
                 </div>
-
-                {viewPlan.notes && (
-                  <div className="text-sm text-muted-foreground">
-                    <strong>Notes:</strong> {viewPlan.notes}
-                  </div>
-                )}
-
-                <div className="flex gap-2 pt-2">
-                  {(viewPlan.balance || 0) > 0.01 && (
-                    <Button
-                      className="bg-green-600 hover:bg-green-700 text-white"
-                      onClick={() => { setViewPlan(null); openPayDialog(viewPlan); }}
-                    >
-                      <DollarSign className="h-4 w-4 mr-1" /> Receive Payment
-                    </Button>
-                  )}
+                <DialogFooter>
                   <Button
+                    variant="outline"
+                    className="h-10 gap-1.5"
                     disabled={isPrinting}
                     onClick={() => handlePrint(viewPlan)}
                   >
                     {isPrinting ? (
-                      <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                     ) : (
-                      <Printer className="h-4 w-4 mr-1" />
+                      <Printer className="h-4 w-4" aria-hidden />
                     )}
-                    Print Treatment Plan
+                    Print treatment plan
                   </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        )}
+                  {(viewPlan.balance || 0) > 0.01 && (
+                    <Button
+                      className="h-10 gap-1.5"
+                      onClick={() => { setViewPlan(null); openPayDialog(viewPlan); }}
+                    >
+                      <DollarSign className="h-4 w-4" aria-hidden /> Collect payment
+                    </Button>
+                  )}
+                </DialogFooter>
+              </>
+            )}
+          </DialogContent>
+        </Dialog>
 
         {/* Payment dialog */}
-        {payPlan && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-3 backdrop-blur-[2px] sm:p-6">
-            <Card className="max-h-[calc(100dvh-1.5rem)] w-full max-w-md overflow-y-auto rounded-2xl border-white/70 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.55)]">
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <DollarSign className="h-4 w-4" />
-                    Receive Payment — {payPlan.planNumber}
-                  </CardTitle>
-                  <Button variant="ghost" size="sm" onClick={() => { setPayPlan(null); setSplits([]); }}>
-                    Close
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {typeof payPlan.patientId === 'object' && (
-                  <div className="flex items-center justify-between text-sm">
-                    <span>Patient: {payPlan.patientId.firstName} {payPlan.patientId.lastName}</span>
-                    {walletBalance !== null && (
-                      <Badge variant="outline" className="text-xs bg-purple-50 text-purple-700">
-                        <Wallet className="h-3 w-3 mr-1" />Wallet: Le {walletBalance.toLocaleString()}
-                      </Badge>
-                    )}
-                  </div>
-                )}
-
-                <div className="bg-muted p-3 rounded text-sm space-y-1">
-                  <div className="flex justify-between">
-                    <span>Total:</span>
-                    <span>Le {(payPlan.totalAmount || 0).toLocaleString()}</span>
-                  </div>
-                  {payPlan.amountPaid > 0 && (
-                    <div className="flex justify-between text-green-700">
-                      <span>Already Paid:</span>
-                      <span>Le {payPlan.amountPaid.toLocaleString()}</span>
+        <Dialog open={!!payPlan} onOpenChange={(open) => { if (!open) closePay(); }}>
+          <DialogContent className="max-w-md">
+            {payPlan && (
+              <>
+                <DialogHeader>
+                  <DialogTitle className="text-lg">Collect payment</DialogTitle>
+                  <DialogDescription className="font-mono">{payPlan.planNumber}</DialogDescription>
+                </DialogHeader>
+                <div className="space-y-4">
+                  {typeof payPlan.patientId === 'object' && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <span>{payPlan.patientId.firstName} {payPlan.patientId.lastName}</span>
+                      {walletBalance !== null && (
+                        <Badge variant="neutral" className="gap-1 tabular-nums">
+                          <Wallet className="h-3 w-3" aria-hidden />Wallet Le {walletBalance.toLocaleString()}
+                        </Badge>
+                      )}
                     </div>
                   )}
-                  <div className="flex justify-between font-semibold">
-                    <span>Balance Due:</span>
-                    <span>Le {((payPlan.totalAmount || 0) - (payPlan.amountPaid || 0)).toLocaleString()}</span>
-                  </div>
-                </div>
 
-                {/* Split Payments */}
-                {splits.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-xs font-medium">Split Payment</Label>
-                      <span className="text-xs text-muted-foreground">
-                        Total: Le {totalSplitAmount.toLocaleString()} / Le {((payPlan.totalAmount || 0) - (payPlan.amountPaid || 0)).toLocaleString()}
-                      </span>
+                  <div className="space-y-1 rounded-lg border bg-muted/40 p-3 text-sm tabular-nums">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Total</span>
+                      <span>Le {(payPlan.totalAmount || 0).toLocaleString()}</span>
                     </div>
-                    {splits.map((split, idx) => (
-                      <div key={idx} className="flex items-center gap-2">
+                    {payPlan.amountPaid > 0 && (
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Already paid</span>
+                        <span>Le {payPlan.amountPaid.toLocaleString()}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between font-semibold">
+                      <span>Balance due</span>
+                      <span>Le {balanceDue.toLocaleString()}</span>
+                    </div>
+                  </div>
+
+                  {/* Split Payments */}
+                  {splits.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <Label>Split payment</Label>
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          Le {totalSplitAmount.toLocaleString()} of Le {balanceDue.toLocaleString()}
+                        </span>
+                      </div>
+                      {splits.map((split, idx) => (
+                        <div key={idx} className="flex items-center gap-2">
+                          <Input
+                            type="number"
+                            min="1"
+                            step="100"
+                            placeholder="Amount"
+                            value={split.amount}
+                            onChange={(e) => updateSplit(idx, 'amount', e.target.value)}
+                            className="h-10 min-w-0 flex-1 tabular-nums"
+                            aria-label={`Split ${idx + 1} amount`}
+                          />
+                          <Select value={split.method} onValueChange={(v) => updateSplit(idx, 'method', v)}>
+                            <SelectTrigger className="h-10 w-[130px] shrink-0" aria-label={`Split ${idx + 1} method`}>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {PAYMENT_METHODS.map((m) => (
+                                <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" onClick={() => removeSplit(idx)} aria-label={`Remove split ${idx + 1}`}>
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Single payment (when no splits) */}
+                  {splits.length === 0 && (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="pay-amount">Amount (Le)</Label>
                         <Input
+                          id="pay-amount"
                           type="number"
                           min="1"
                           step="100"
-                          placeholder="Amount"
-                          value={split.amount}
-                          onChange={(e) => updateSplit(idx, 'amount', e.target.value)}
-                          className="flex-1"
+                          value={payAmount}
+                          onChange={(e) => setPayAmount(e.target.value)}
+                          placeholder="Enter amount"
+                          className="h-10 tabular-nums"
                         />
-                        <Select value={split.method} onValueChange={(v) => updateSplit(idx, 'method', v)}>
-                          <SelectTrigger className="w-[140px]">
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label htmlFor="pay-method">Payment method</Label>
+                        <Select value={payMethod} onValueChange={setPayMethod}>
+                          <SelectTrigger id="pay-method" className="h-10">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
                             {PAYMENT_METHODS.map((m) => (
-                              <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
+                              <SelectItem key={m.value} value={m.value}>
+                                {m.label}
+                                {m.value === 'wallet' && walletBalance !== null && walletBalance > 0 && (
+                                  <span className="ml-1 text-xs text-muted-foreground">(Le {walletBalance.toLocaleString()})</span>
+                                )}
+                              </SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
-                        <Button variant="ghost" size="sm" onClick={() => removeSplit(idx)}>
-                          <X className="h-4 w-4" />
-                        </Button>
                       </div>
-                    ))}
+                    </div>
+                  )}
+
+                  {splits.length === 0 && (
+                    <Button variant="outline" className="h-10 gap-1.5" onClick={addSplit}>
+                      <Plus className="h-4 w-4" aria-hidden />Split across methods
+                    </Button>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="pay-notes">Notes (optional)</Label>
+                    <Input
+                      id="pay-notes"
+                      value={payNotes}
+                      onChange={(e) => setPayNotes(e.target.value)}
+                      placeholder="Payment notes"
+                      className="h-10"
+                    />
                   </div>
-                )}
-
-                {/* Single payment (when no splits) */}
-                {splits.length === 0 && (
-                  <>
-                    <div className="space-y-2">
-                      <Label htmlFor="pay-amount">Amount (Le)</Label>
-                      <Input
-                        id="pay-amount"
-                        type="number"
-                        min="1"
-                        step="100"
-                        value={payAmount}
-                        onChange={(e) => setPayAmount(e.target.value)}
-                        placeholder="Enter amount"
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label>Payment Method</Label>
-                      <Select value={payMethod} onValueChange={setPayMethod}>
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {PAYMENT_METHODS.map((m) => (
-                            <SelectItem key={m.value} value={m.value}>
-                              {m.label}
-                              {m.value === 'wallet' && walletBalance !== null && walletBalance > 0 && (
-                                <span className="text-xs text-muted-foreground ml-1">(Le {walletBalance.toLocaleString()})</span>
-                              )}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </>
-                )}
-
-                <div className="space-y-2">
-                  <Label htmlFor="pay-notes">Notes (optional)</Label>
-                  <Input
-                    id="pay-notes"
-                    value={payNotes}
-                    onChange={(e) => setPayNotes(e.target.value)}
-                    placeholder="Payment notes..."
-                  />
                 </div>
-
-                <div className="flex gap-2 pt-2">
+                <DialogFooter>
+                  <Button variant="outline" className="h-10" onClick={closePay}>
+                    Cancel
+                  </Button>
                   <Button
-                    className="flex-1 bg-green-600 hover:bg-green-700 text-white"
+                    className="h-10 gap-1.5"
                     disabled={payMutation.isPending || (splits.length === 0 && !payAmount)}
                     onClick={handlePay}
                   >
-                    {payMutation.isPending ? (
-                      <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-                    ) : (
-                      <DollarSign className="h-4 w-4 mr-1" />
-                    )}
-                    {splits.length > 0 ? `Pay Le ${totalSplitAmount.toLocaleString()}` : (payMethod === 'wallet' ? 'Pay from Wallet' : 'Receive Payment')}
+                    {payMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                    {splits.length > 0 ? `Collect Le ${totalSplitAmount.toLocaleString()}` : (payMethod === 'wallet' ? 'Pay from wallet' : 'Collect payment')}
                   </Button>
-                  {splits.length === 0 && (
-                    <Button variant="outline" onClick={addSplit}>
-                      <Plus className="h-4 w-4 mr-1" />Split
-                    </Button>
-                  )}
-                  <Button variant="outline" onClick={() => { setPayPlan(null); setSplits([]); }}>
-                    Cancel
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        )}
+                </DialogFooter>
+              </>
+            )}
+          </DialogContent>
+        </Dialog>
       </div>
     </RoleLayout>
   );

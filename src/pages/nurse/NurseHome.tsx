@@ -3,7 +3,8 @@ import { ArrowLeft, BedDouble, Home, Pill, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/dashboard/DashboardKit';
-import { ClinicalShell, type RailItem } from '@/components/shell/ClinicalShell';
+import { ClinicalShell } from '@/components/shell/ClinicalShell';
+import { ROLE_NAV } from '@/components/shell/roleNav';
 import type { ShellAlert } from '@/components/shell/AlertsBell';
 import { PatientBanner } from '@/components/clinical/PatientBanner';
 import { useAuth } from '@/context/AuthContext';
@@ -19,12 +20,8 @@ import { DoseTaskRow } from '@/components/nurse/station/DoseTaskRow';
 import { Section } from '@/components/nurse/station/parts';
 import { idOf, type AnyRec, type Selection, type WorklistTab } from '@/components/nurse/station/stationModel';
 
-const RAIL: RailItem[] = [
-  { to: '/nurse', label: 'Station', icon: Home, end: true },
-  { to: '/nurse/admissions', label: 'Ward', icon: BedDouble },
-  { to: '/nurse/mar', label: 'MAR', icon: Pill },
-  { to: '/patient/search', label: 'Patients', icon: Search },
-];
+const RAIL = ROLE_NAV.nurse.rail;
+const MORE = ROLE_NAV.nurse.more;
 
 const isPhone = () => typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches;
 
@@ -152,6 +149,7 @@ export default function NurseHome() {
   return (
     <ClinicalShell
       rail={RAIL}
+      more={MORE}
       onOpenAlert={onOpenAlert}
       context={`${station.shift.label.split(' ').slice(0, 2).join(' ')} · ${station.beds.length} inpatient${station.beds.length === 1 ? '' : 's'}`}
       menuItems={[

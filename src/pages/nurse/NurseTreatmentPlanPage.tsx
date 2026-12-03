@@ -1,22 +1,27 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { RoleLayout } from '@/components/layout/RoleLayout';
-import { Badge } from '@/components/ui/badge';
+import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, Panel } from '@/components/dashboard/DashboardKit';
 import { TreatmentPlanBuilder } from '@/pages/shared/TreatmentPlanBuilder';
 import { treatmentPlanService } from '@/services/treatmentPlanService';
 import type { TreatmentPlan } from '@/types/treatment-plan';
-import { Loader2, Send, CheckCircle, Clock, FileText, Eye } from 'lucide-react';
+import { Send, FileText, Eye } from 'lucide-react';
 
-const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
-  draft: { label: 'Draft', color: 'bg-gray-100 text-gray-700' },
-  sent_to_reception: { label: 'Sent', color: 'bg-blue-100 text-blue-700' },
-  paid: { label: 'Paid', color: 'bg-green-100 text-green-700' },
-  completed: { label: 'Completed', color: 'bg-emerald-100 text-emerald-700' },
-  cancelled: { label: 'Cancelled', color: 'bg-red-100 text-red-700' },
+const STATUS_CONFIG: Record<string, { label: string; variant: BadgeProps['variant'] }> = {
+  draft: { label: 'Draft, not sent', variant: 'warning' },
+  sent_to_reception: { label: 'Sent to reception', variant: 'info' },
+  paid: { label: 'Paid', variant: 'success' },
+  completed: { label: 'Completed', variant: 'success' },
+  cancelled: { label: 'Cancelled', variant: 'neutral' },
 };
+
+const ITEM_TYPE_LABEL: Record<string, string> = { drug: 'Drug', iv: 'IV', lab: 'Lab', procedure: 'Procedure', other: 'Other' };
+const itemTypeLabel = (type: string) => ITEM_TYPE_LABEL[type] ?? type.charAt(0).toUpperCase() + type.slice(1);
 
 export default function NurseTreatmentPlanPage() {
   const queryClient = useQueryClient();
@@ -35,7 +40,7 @@ export default function NurseTreatmentPlanPage() {
       queryClient.invalidateQueries({ queryKey: ['treatment-plans'] });
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.message || 'Failed to send');
+      toast.error(err?.response?.data?.message || 'Could not send the plan. Try again.');
     },
   });
 
@@ -47,168 +52,158 @@ export default function NurseTreatmentPlanPage() {
       setViewPlan(null);
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.message || 'Failed to cancel');
+      toast.error(err?.response?.data?.message || 'Could not cancel the plan. Try again.');
     },
   });
 
+  const viewStatus = viewPlan ? STATUS_CONFIG[viewPlan.status] || STATUS_CONFIG.draft : null;
+
   return (
-    <RoleLayout title="Treatment Plans" subtitle="Create and manage treatment plans" role="nurse">
-      <div className="space-y-6">
+    <RoleLayout title="Treatment plans" subtitle="Create and manage treatment plans" role="nurse">
+      <div className="space-y-4">
         {/* Create form */}
         <TreatmentPlanBuilder onPlanCreated={() => queryClient.invalidateQueries({ queryKey: ['treatment-plans'] })} />
 
         {/* Plans list */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">My Treatment Plans</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {isLoading ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-              </div>
-            ) : plans.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground text-sm">
-                No treatment plans yet. Create one above.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {plans.map((plan: TreatmentPlan) => {
-                  const status = STATUS_CONFIG[plan.status] || STATUS_CONFIG.draft;
-                  const patient = typeof plan.patientId === 'object' ? plan.patientId : null;
-                  return (
-                    <div
-                      key={plan._id}
-                      className="flex items-center justify-between p-3 border rounded-lg hover:bg-muted/50"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs">{plan.planNumber}</span>
-                          <Badge variant="outline" className={`text-[10px] ${status.color}`}>
-                            {status.label}
-                          </Badge>
-                        </div>
-                        <div className="text-sm mt-1">
+        <Panel icon={FileText} title="My treatment plans" count={isLoading ? undefined : plans.length} flush>
+          {isLoading ? (
+            <div className="space-y-4 p-4" aria-busy="true" aria-label="Loading treatment plans">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="space-y-1.5">
+                  <Skeleton className="h-4 w-1/3" />
+                  <Skeleton className="h-3 w-1/2" />
+                </div>
+              ))}
+            </div>
+          ) : plans.length === 0 ? (
+            <EmptyState icon={FileText} title="No treatment plans yet" description="Build a plan with the form above, then send it to reception." />
+          ) : (
+            <div>
+              {plans.map((plan: TreatmentPlan) => {
+                const status = STATUS_CONFIG[plan.status] || STATUS_CONFIG.draft;
+                const patient = typeof plan.patientId === 'object' ? plan.patientId : null;
+                return (
+                  <div key={plan._id} className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 last:border-b-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium">
                           {patient ? `${patient.firstName} ${patient.lastName}` : 'Unknown patient'}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {plan.items.length} items — Le {plan.totalAmount.toLocaleString()}
-                        </div>
+                        </span>
+                        <Badge variant={status.variant}>{status.label}</Badge>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setViewPlan(plan)}
-                        >
-                          <Eye className="h-4 w-4" />
-                        </Button>
-                        {plan.status === 'draft' && (
-                          <>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              disabled={sendMutation.isPending}
-                              onClick={() => sendMutation.mutate(plan._id)}
-                            >
-                              <Send className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="text-destructive"
-                              disabled={cancelMutation.isPending}
-                              onClick={() => cancelMutation.mutate(plan._id)}
-                            >
-                              Cancel
-                            </Button>
-                          </>
-                        )}
+                      <div className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                        {plan.planNumber} · {plan.items.length} items · Le {plan.totalAmount.toLocaleString()}
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button variant="ghost" className="h-10" onClick={() => setViewPlan(plan)}>
+                        <Eye className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                        View
+                      </Button>
+                      {plan.status === 'draft' && (
+                        <>
+                          <Button
+                            variant="outline"
+                            className="h-10"
+                            disabled={sendMutation.isPending}
+                            onClick={() => sendMutation.mutate(plan._id)}
+                          >
+                            <Send className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                            Send
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            className="h-10 text-critical hover:text-critical"
+                            disabled={cancelMutation.isPending}
+                            onClick={() => cancelMutation.mutate(plan._id)}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Panel>
 
         {/* View plan dialog */}
-        {viewPlan && (
-          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/50 p-3 backdrop-blur-[2px] sm:p-6">
-            <Card className="max-h-[calc(100dvh-1.5rem)] w-full max-w-lg overflow-y-auto rounded-2xl border-white/70 shadow-[0_28px_90px_-28px_rgba(15,23,42,0.55)]">
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-base">{viewPlan.planNumber}</CardTitle>
-                  <Button variant="ghost" size="sm" onClick={() => setViewPlan(null)}>
-                    Close
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex items-center gap-2">
-                  <Badge className={STATUS_CONFIG[viewPlan.status]?.color}>
-                    {STATUS_CONFIG[viewPlan.status]?.label}
-                  </Badge>
-                  <span className="text-sm text-muted-foreground">
-                    Created by {typeof viewPlan.createdBy === 'object' ? viewPlan.createdBy.fullName : viewPlan.createdByName}
-                  </span>
+        <Dialog open={!!viewPlan} onOpenChange={(open) => !open && setViewPlan(null)}>
+          <DialogContent className="max-h-[90dvh] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="tabular-nums">{viewPlan?.planNumber}</DialogTitle>
+              <DialogDescription>
+                {viewPlan ? `Created by ${typeof viewPlan.createdBy === 'object' ? viewPlan.createdBy.fullName : viewPlan.createdByName}` : ''}
+              </DialogDescription>
+            </DialogHeader>
+            {viewPlan && viewStatus && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={viewStatus.variant}>{viewStatus.label}</Badge>
+                  {typeof viewPlan.patientId === 'object' && (
+                    <span className="text-sm">
+                      {viewPlan.patientId.firstName} {viewPlan.patientId.lastName}{' '}
+                      <span className="tabular-nums text-muted-foreground">{viewPlan.patientId.patientId}</span>
+                    </span>
+                  )}
                 </div>
 
-                {typeof viewPlan.patientId === 'object' && (
-                  <div className="text-sm">
-                    Patient: {viewPlan.patientId.firstName} {viewPlan.patientId.lastName} ({viewPlan.patientId.patientId})
-                  </div>
-                )}
-
-                <div className="space-y-1">
+                <div className="overflow-hidden rounded-md border">
                   {viewPlan.items.map((item, idx) => (
-                    <div key={idx} className="flex justify-between text-sm p-2 bg-muted rounded">
-                      <span>
-                        <Badge variant="outline" className="text-[10px] mr-1">{item.type.toUpperCase()}</Badge>
-                        {item.description}
+                    <div key={idx} className="flex items-start justify-between gap-3 border-b px-3 py-2 text-sm last:border-b-0">
+                      <span className="flex min-w-0 items-start gap-2">
+                        <Badge variant="neutral" className="shrink-0">{itemTypeLabel(item.type)}</Badge>
+                        <span className="min-w-0">{item.description}</span>
                       </span>
-                      <span>Le {item.amount.toLocaleString()}</span>
+                      <span className="shrink-0 tabular-nums">Le {item.amount.toLocaleString()}</span>
                     </div>
                   ))}
-                </div>
-
-                <div className="text-right font-semibold">
-                  Total: Le {viewPlan.totalAmount.toLocaleString()}
+                  <div className="flex justify-between bg-muted/40 px-3 py-2 text-sm font-semibold">
+                    <span>Total</span>
+                    <span className="tabular-nums">Le {viewPlan.totalAmount.toLocaleString()}</span>
+                  </div>
                 </div>
 
                 {viewPlan.notes && (
-                  <div className="text-sm text-muted-foreground">
-                    <strong>Notes:</strong> {viewPlan.notes}
-                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    <span className="font-medium text-foreground">Notes:</span> {viewPlan.notes}
+                  </p>
                 )}
-
-                {viewPlan.status === 'draft' && (
-                  <div className="flex gap-2 pt-2">
-                    <Button
-                      size="sm"
-                      disabled={sendMutation.isPending}
-                      onClick={() => {
-                        sendMutation.mutate(viewPlan._id);
-                        setViewPlan(null);
-                      }}
-                    >
-                      <Send className="h-4 w-4 mr-1" /> Send to Reception
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={cancelMutation.isPending}
-                      onClick={() => cancelMutation.mutate(viewPlan._id)}
-                    >
-                      Cancel Plan
-                    </Button>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-        )}
+              </div>
+            )}
+            <DialogFooter className="gap-2 sm:gap-2">
+              {viewPlan?.status === 'draft' ? (
+                <>
+                  <Button
+                    variant="outline"
+                    className="h-10 text-critical hover:text-critical"
+                    disabled={cancelMutation.isPending}
+                    onClick={() => viewPlan && cancelMutation.mutate(viewPlan._id)}
+                  >
+                    Cancel plan
+                  </Button>
+                  <Button
+                    className="h-10"
+                    disabled={sendMutation.isPending}
+                    onClick={() => {
+                      if (!viewPlan) return;
+                      sendMutation.mutate(viewPlan._id);
+                      setViewPlan(null);
+                    }}
+                  >
+                    <Send className="mr-1.5 h-4 w-4" aria-hidden="true" /> Send to reception
+                  </Button>
+                </>
+              ) : (
+                <Button variant="outline" className="h-10" onClick={() => setViewPlan(null)}>
+                  Close
+                </Button>
+              )}
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </RoleLayout>
   );

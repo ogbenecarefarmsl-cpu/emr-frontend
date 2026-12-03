@@ -10,7 +10,9 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import {Search, Plus, Eye, ClipboardList, Loader2, Trash2, User } from 'lucide-react';
+import { Search, Plus, Eye, ClipboardList, Loader2, Trash2, User } from 'lucide-react';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/dashboard/DashboardKit';
 import { format } from 'date-fns';
 import { getPatientAgeDisplay, getPatientFullName } from '@/utils/orderHelpers';
 
@@ -119,6 +121,20 @@ export default function PatientsPage() {
     }
   };
 
+  const openPatient = (patientObjectId?: string) => {
+    if (!patientObjectId) { toast.error('Patient record is missing ID'); return; }
+    navigate(
+      currentRole === 'lab_tech' ? `/lab/patients/${patientObjectId}`
+      : currentRole === 'admin' ? `/admin/patients/${patientObjectId}`
+      : `/reception/patients/${patientObjectId}`,
+    );
+  };
+
+  const startVisit = (patientObjectId?: string) => {
+    if (!patientObjectId) { toast.error('Patient record is missing ID'); return; }
+    navigate(`/reception/visit-registration?patient=${patientObjectId}`);
+  };
+
   return (
     <RoleLayout 
       title="Patients" 
@@ -126,150 +142,180 @@ export default function PatientsPage() {
       role={currentRole}
       userName={profile?.fullName}
     >
-      {/* Actions Bar */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input 
-            placeholder="Search by name, ID, or phone..." 
-            className="pl-10 w-96"
-            value={searchTerm}
-            onChange={e => setSearchTerm(e.target.value)}
-          />
-        </div>
-        <Button onClick={() => setShowAddDialog(true)}>
-          <Plus className="w-4 h-4 mr-2" />
-          Register Patient
-        </Button>
-      </div>
-
-      {/* Patients Table */}
-      <div className="bg-card border rounded-lg overflow-hidden">
-        {isLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+      <div className="space-y-4">
+        {/* Toolbar */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative min-w-0 flex-1 sm:max-w-md">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input
+              placeholder="Search by name, ID or phone"
+              aria-label="Search patients"
+              className="h-10 pl-10"
+              value={searchTerm}
+              onChange={e => setSearchTerm(e.target.value)}
+            />
           </div>
-        ) : (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Patient ID</th>
-                <th>Name</th>
-                <th>Age</th>
-                <th>Gender</th>
-                <th>Phone</th>
-                <th>Wallet</th>
-                <th>Registered</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {patients?.map(patient => {
-                const initials = `${(patient.firstName?.[0] || '').toUpperCase()}${(patient.lastName?.[0] || '').toUpperCase()}` || '?';
-                return (
-                <tr key={patient.id || patient._id} className="hover:bg-muted/30">
-                  <td className="font-mono text-sm">{patient.patientId}</td>
-                  <td>
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                        <span className="text-xs font-bold text-primary">{initials}</span>
+          <Button className="h-10" onClick={() => setShowAddDialog(true)}>
+            <Plus className="mr-2 h-4 w-4" aria-hidden />
+            Register patient
+          </Button>
+        </div>
+
+        {/* Patients */}
+        <section className="overflow-hidden rounded-lg border bg-card">
+          {isLoading ? (
+            <div className="space-y-2 p-4">
+              {[0, 1, 2, 3, 4].map(i => <Skeleton key={i} className="h-12 w-full" />)}
+            </div>
+          ) : !patients || patients.length === 0 ? (
+            <EmptyState
+              icon={User}
+              title={searchTerm ? 'No patients match this search' : 'No patients registered yet'}
+              description={searchTerm ? 'Check the spelling, or search by patient ID or phone.' : 'Register the first patient to get started.'}
+              action={!searchTerm ? (
+                <Button className="h-10" onClick={() => setShowAddDialog(true)}>
+                  <Plus className="mr-2 h-4 w-4" aria-hidden />Register patient
+                </Button>
+              ) : undefined}
+            />
+          ) : (
+            <>
+              {/* Phone: stacked rows */}
+              <div className="divide-y md:hidden">
+                {patients.map(patient => {
+                  const patientObjectId = patient.id || patient._id;
+                  return (
+                    <div key={patientObjectId} className="space-y-2 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{getPatientFullName(patient)}</p>
+                          <p className="text-xs text-muted-foreground">
+                            <span className="font-mono">{patient.patientId}</span>
+                            {' · '}{formatAgeDisplay(patient)}
+                            {' · '}{patient.gender === 'M' ? 'Male' : patient.gender === 'F' ? 'Female' : 'Other'}
+                          </p>
+                          {patient.phone && <p className="text-xs text-muted-foreground tabular-nums">{patient.phone}</p>}
+                        </div>
+                        <span className="whitespace-nowrap text-sm font-semibold tabular-nums">
+                          Le {Number(patient.walletBalance || 0).toLocaleString()}
+                        </span>
                       </div>
-                      <span className="font-medium">{getPatientFullName(patient)}</span>
-                    </div>
-                  </td>
-                  <td>{formatAgeDisplay(patient)}</td>
-                  <td>
-                    <Badge variant="outline" className="text-[10px] capitalize">
-                      {patient.gender === 'M' ? 'Male' : patient.gender === 'F' ? 'Female' : 'Other'}
-                    </Badge>
-                  </td>
-                  <td className="text-muted-foreground">{patient.phone || '-'}</td>
-                  <td>
-                    <span className="font-semibold text-emerald-600">
-                      Le {Number(patient.walletBalance || 0).toLocaleString()}
-                    </span>
-                  </td>
-                  <td className="text-muted-foreground text-sm">
-                    {format(new Date(patient.createdAt), 'MMM dd, yyyy')}
-                  </td>
-                  <td>
-                    <div className="flex gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          const patientObjectId = patient.id || patient._id;
-                          if (!patientObjectId) { toast.error('Patient record is missing ID'); return; }
-                          navigate(
-                            currentRole === 'lab_tech' ? `/lab/patients/${patientObjectId}`
-                            : currentRole === 'admin' ? `/admin/patients/${patientObjectId}`
-                            : `/reception/patients/${patientObjectId}`,
-                          );
-                        }}
-                      >
-                        <Eye className="w-4 h-4 mr-1" />View
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          const patientObjectId = patient.id || patient._id;
-                          if (!patientObjectId) { toast.error('Patient record is missing ID'); return; }
-                          navigate(`/reception/visit-registration?patient=${patientObjectId}`);
-                        }}
-                      >
-                        <ClipboardList className="w-4 h-4 mr-1" />Visit
-                      </Button>
-                      {isAdmin && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-red-500 hover:text-red-700 hover:bg-red-50"
-                          onClick={() => {
-                            setDeleteConfirmId(patient.id);
-                            setDeleteConfirmName(getPatientFullName(patient));
-                          }}
-                        >
-                          <Trash2 className="w-4 h-4" />
+                      <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" className="h-10 flex-1" onClick={() => openPatient(patientObjectId)}>
+                          <Eye className="mr-1 h-4 w-4" aria-hidden />View
                         </Button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-                );
-              })}
-              {(!patients || patients.length === 0) && (
-                <tr>
-                  <td colSpan={8} className="text-center py-12">
-                    <div className="flex flex-col items-center">
-                      <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-3">
-                        <User className="w-6 h-6 text-muted-foreground/50" />
+                        <Button variant="outline" className="h-10 flex-1" onClick={() => startVisit(patientObjectId)}>
+                          <ClipboardList className="mr-1 h-4 w-4" aria-hidden />Visit
+                        </Button>
+                        {isAdmin && (
+                          <Button
+                            variant="ghost"
+                            className="h-10 text-critical hover:bg-critical/10 hover:text-critical"
+                            aria-label={`Delete ${getPatientFullName(patient)}`}
+                            onClick={() => {
+                              setDeleteConfirmId(patient.id);
+                              setDeleteConfirmName(getPatientFullName(patient));
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden />
+                          </Button>
+                        )}
                       </div>
-                      <p className="text-muted-foreground font-medium">
-                        {searchTerm ? 'No patients found matching your search' : 'No patients registered yet'}
-                      </p>
-                      {!searchTerm && (
-                        <p className="text-sm text-muted-foreground/70 mt-1">Click "Register Patient" to add one</p>
-                      )}
                     </div>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        )}
+                  );
+                })}
+              </div>
+
+              {/* Wide screens: table */}
+              <div className="hidden overflow-x-auto md:block">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Patient ID</th>
+                      <th>Name</th>
+                      <th>Age</th>
+                      <th>Sex</th>
+                      <th>Phone</th>
+                      <th className="!text-right">Wallet</th>
+                      <th>Registered</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {patients.map(patient => {
+                      const initials = `${(patient.firstName?.[0] || '').toUpperCase()}${(patient.lastName?.[0] || '').toUpperCase()}` || '?';
+                      const patientObjectId = patient.id || patient._id;
+                      return (
+                      <tr key={patientObjectId}>
+                        <td className="font-mono text-sm">{patient.patientId}</td>
+                        <td>
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted">
+                              <span className="text-xs font-semibold text-muted-foreground">{initials}</span>
+                            </div>
+                            <span className="font-medium">{getPatientFullName(patient)}</span>
+                          </div>
+                        </td>
+                        <td className="tabular-nums">{formatAgeDisplay(patient)}</td>
+                        <td>
+                          <Badge variant="neutral">
+                            {patient.gender === 'M' ? 'Male' : patient.gender === 'F' ? 'Female' : 'Other'}
+                          </Badge>
+                        </td>
+                        <td className="text-muted-foreground tabular-nums">{patient.phone || '-'}</td>
+                        <td className="text-right">
+                          <span className="font-semibold tabular-nums">
+                            Le {Number(patient.walletBalance || 0).toLocaleString()}
+                          </span>
+                        </td>
+                        <td className="text-sm text-muted-foreground tabular-nums">
+                          {format(new Date(patient.createdAt), 'MMM dd, yyyy')}
+                        </td>
+                        <td>
+                          <div className="flex gap-1">
+                            <Button variant="ghost" size="sm" onClick={() => openPatient(patientObjectId)}>
+                              <Eye className="mr-1 h-4 w-4" aria-hidden />View
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => startVisit(patientObjectId)}>
+                              <ClipboardList className="mr-1 h-4 w-4" aria-hidden />Visit
+                            </Button>
+                            {isAdmin && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-critical hover:bg-critical/10 hover:text-critical"
+                                aria-label={`Delete ${getPatientFullName(patient)}`}
+                                onClick={() => {
+                                  setDeleteConfirmId(patient.id);
+                                  setDeleteConfirmName(getPatientFullName(patient));
+                                }}
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden />
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
       </div>
 
       {/* Add Patient Dialog */}
       <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Register New Patient</DialogTitle>
+            <DialogTitle>Register new patient</DialogTitle>
           </DialogHeader>
           
-          <div className="grid grid-cols-2 gap-4 py-4">
+          <div className="grid grid-cols-1 gap-4 py-2 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>First Name *</Label>
+              <Label>First name *</Label>
               <Input 
                 value={formData.firstName}
                 onChange={e => setFormData(prev => ({ ...prev, firstName: e.target.value }))}
@@ -277,7 +323,7 @@ export default function PatientsPage() {
               />
             </div>
             <div className="space-y-2">
-              <Label>Last Name *</Label>
+              <Label>Last name *</Label>
               <Input 
                 value={formData.lastName}
                 onChange={e => setFormData(prev => ({ ...prev, lastName: e.target.value }))}
@@ -322,7 +368,7 @@ export default function PatientsPage() {
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Phone Number</Label>
+              <Label>Phone number</Label>
               <Input 
                 value={formData.phone}
                 onChange={e => setFormData(prev => ({ ...prev, phone: e.target.value }))}
@@ -338,7 +384,7 @@ export default function PatientsPage() {
                 placeholder="patient@email.com"
               />
             </div>
-            <div className="space-y-2 col-span-2">
+            <div className="space-y-2 sm:col-span-2">
               <Label>Address</Label>
               <Input 
                 value={formData.address}
@@ -351,8 +397,8 @@ export default function PatientsPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowAddDialog(false)}>Cancel</Button>
             <Button onClick={handleCreatePatient} disabled={createPatient.isPending}>
-              {createPatient.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-              Register Patient
+              {createPatient.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
+              Register patient
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -362,7 +408,7 @@ export default function PatientsPage() {
       <Dialog open={!!deleteConfirmId} onOpenChange={(open) => !open && setDeleteConfirmId(null)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Delete Patient</DialogTitle>
+            <DialogTitle>Delete patient</DialogTitle>
             <DialogDescription>
               Are you sure you want to permanently delete <strong>{deleteConfirmName}</strong>? This action cannot be undone and will remove all associated records.
             </DialogDescription>
@@ -374,8 +420,8 @@ export default function PatientsPage() {
               onClick={handleDeletePatient}
               disabled={deletePatient.isPending}
             >
-              {deletePatient.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-              Delete Patient
+              {deletePatient.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
+              Delete patient
             </Button>
           </DialogFooter>
         </DialogContent>

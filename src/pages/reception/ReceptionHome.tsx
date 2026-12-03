@@ -2,7 +2,8 @@ import { useCallback, useState } from 'react';
 import { ArrowLeft, CalendarDays, ClipboardList, HandCoins, LayoutGrid, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { ClinicalShell, type RailItem } from '@/components/shell/ClinicalShell';
+import { ClinicalShell } from '@/components/shell/ClinicalShell';
+import { ROLE_NAV } from '@/components/shell/roleNav';
 import { DeskWorklist } from '@/components/reception/desk/DeskWorklist';
 import { appointmentDoctorName, appointmentName, type DeskTab } from '@/components/reception/desk/deskData';
 import { DeskHome } from '@/components/reception/desk/DeskHome';
@@ -13,13 +14,8 @@ import { TillButton } from '@/components/reception/desk/TillButton';
 import { useWorkspaceVersion } from '@/lib/uiPreferences';
 import type { BillGroup, BillPatient, CheckoutResult, TodayAppointment } from '@/services/billingService';
 
-const RAIL: RailItem[] = [
-  { to: '/reception', label: 'Desk', icon: LayoutGrid, end: true },
-  { to: '/reception/patients', label: 'Patients', icon: Users },
-  { to: '/reception/appointments', label: 'Appts', icon: CalendarDays },
-  { to: '/reception/accounts-receivable', label: 'Debtors', icon: HandCoins },
-  { to: '/reception/daily-report', label: 'End of day', icon: ClipboardList },
-];
+const RAIL = ROLE_NAV.reception.rail;
+const MORE = ROLE_NAV.reception.more;
 
 type Mode =
   | { kind: 'home' }
@@ -78,6 +74,7 @@ export default function ReceptionHome() {
   return (
     <ClinicalShell
       rail={RAIL}
+      more={MORE}
       menuItems={[{ label: 'Switch to classic view', onSelect: switchToClassic }]}
       topbarExtra={<TillButton open={tillOpen} onOpenChange={setTillOpen} />}
     >

@@ -43,12 +43,12 @@ export default function NurseTriagePage() {
 
   return (
     <RoleLayout
-      title="Nurse Triage"
-      subtitle="Vitals, ESI priority, rapid test entry and nurse handoff to doctor queue"
+      title="Triage"
+      subtitle="Take vitals, set priority, record rapid tests and send to the doctor"
       role="nurse"
       userName={profile?.fullName}
     >
-      <div className="max-w-6xl">
+      <div className="mx-auto max-w-5xl">
         <TriageQueuePanel
           visits={sortedQueue}
           isLoading={isLoading}

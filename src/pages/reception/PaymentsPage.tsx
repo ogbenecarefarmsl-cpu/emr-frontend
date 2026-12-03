@@ -13,7 +13,9 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { Search, CreditCard, Banknote, Smartphone, Check, Loader2, Receipt, TrendingUp, Calendar, History, Plus } from 'lucide-react';
+import { Search, CreditCard, Banknote, Smartphone, Check, Loader2, Receipt, TrendingUp, Calendar, History, Plus, X } from 'lucide-react';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, Panel, StatGrid, StatTile } from '@/components/dashboard/DashboardKit';
 import { format, subDays } from 'date-fns';
 import { cn } from '@/lib/utils';
 import type { OrderWithDetails } from '@/hooks/useOrders';
@@ -240,6 +242,8 @@ export default function PaymentsPage() {
     }
   };
 
+  const pendingOrderCount = (Array.isArray(allItems) ? allItems.filter((o: any) => ['pending', 'partial'].includes(o.paymentStatus || o.payment_status || '')).length : 0);
+
   return (
     <RoleLayout 
       title="Payments" 
@@ -247,169 +251,124 @@ export default function PaymentsPage() {
       role={currentRole as any}
       userName={profile?.fullName}
     >
-      <div className="mb-6">
-        <PendingOrders />
-      </div>
+      <div className="space-y-4">
+      <PendingOrders />
 
-      {/* Date Range Filter */}
-      <div className="flex items-center gap-3 mb-4">
-        <Calendar className="w-4 h-4 text-muted-foreground" />
+      {/* Date range */}
+      <div className="flex flex-wrap items-center gap-3">
+        <Calendar className="h-4 w-4 text-muted-foreground" aria-hidden />
         <Select value={dateRange} onValueChange={setDateRange}>
-          <SelectTrigger className="w-48">
+          <SelectTrigger className="h-10 w-48" aria-label="Date range">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="today">Today</SelectItem>
-            <SelectItem value="week">Last 7 Days</SelectItem>
-            <SelectItem value="month">Last 30 Days</SelectItem>
+            <SelectItem value="week">Last 7 days</SelectItem>
+            <SelectItem value="month">Last 30 days</SelectItem>
           </SelectContent>
         </Select>
       </div>
 
-      {/* Financial Summary */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-        {/* Outstanding Balance — Primary */}
-        <div className="bg-card border-l-4 border-l-amber-500 border rounded-lg p-5 flex items-start gap-4">
-          <div className="p-3 rounded-lg bg-amber-500/10">
-            <CreditCard className="w-6 h-6 text-amber-600" />
-          </div>
-          <div className="flex-1">
-            <p className="text-sm font-medium text-muted-foreground">Outstanding Balance</p>
-            <p className="text-3xl font-bold text-amber-600 mt-1">
-              Le {pendingTotal.toLocaleString()}
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">
-              From pending & partially paid orders
-            </p>
-          </div>
-        </div>
+      {/* Financial summary */}
+      <StatGrid className="xl:grid-cols-3">
+        <StatTile
+          label="Outstanding balance"
+          value={`Le ${pendingTotal.toLocaleString()}`}
+          icon={CreditCard}
+          tone={pendingTotal > 0 ? 'warning' : 'default'}
+          hint="From pending and partly paid orders"
+        />
+        <StatTile
+          label={`Collected (${dateRange === 'today' ? 'today' : dateRange === 'week' ? '7 days' : '30 days'})`}
+          value={`Le ${(paymentStats?.paidRevenue || 0).toLocaleString()}`}
+          icon={Banknote}
+          hint={`${paymentStats?.paidOrders || 0} fully paid orders`}
+        />
+        <StatTile
+          label="Total revenue"
+          value={`Le ${(paymentStats?.totalRevenue || 0).toLocaleString()}`}
+          hint={`${paymentStats?.totalOrders || 0} orders`}
+        />
+        <StatTile
+          label="Average daily income"
+          icon={TrendingUp}
+          value={`Le ${dailyIncome && dailyIncome.length > 0
+            ? Math.round(dailyIncome.reduce((sum: number, day: any) => sum + day.totalIncome, 0) / dailyIncome.length).toLocaleString()
+            : '0'}`}
+          hint={`${dailyIncome?.length || 0} day(s) sampled`}
+        />
+        <StatTile
+          label="Paid today"
+          value={`Le ${paidTodayTotal.toLocaleString()}`}
+          hint="Today's collections only"
+        />
+        <StatTile
+          label="Pending orders"
+          value={pendingOrderCount}
+          tone={pendingOrderCount > 0 ? 'warning' : 'default'}
+          hint="Awaiting full payment"
+        />
+      </StatGrid>
 
-        {/* Collected Revenue — Primary */}
-        <div className="bg-card border-l-4 border-l-status-normal border rounded-lg p-5 flex items-start gap-4">
-          <div className="p-3 rounded-lg bg-status-normal/10">
-            <Banknote className="w-6 h-6 text-status-normal" />
-          </div>
-          <div className="flex-1">
-            <p className="text-sm font-medium text-muted-foreground">Collected ({dateRange === 'today' ? 'Today' : dateRange === 'week' ? '7 Days' : '30 Days'})</p>
-            <p className="text-3xl font-bold text-status-normal mt-1">
-              Le {(paymentStats?.paidRevenue || 0).toLocaleString()}
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">
-              {paymentStats?.paidOrders || 0} fully paid orders
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Secondary stats row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-xs font-medium text-muted-foreground">Total Revenue</p>
-          <p className="text-xl font-bold mt-1">
-            Le {(paymentStats?.totalRevenue || 0).toLocaleString()}
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            {paymentStats?.totalOrders || 0} orders
-          </p>
-        </div>
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-            <TrendingUp className="w-3 h-3" />
-            Avg Daily Income
-          </p>
-          <p className="text-xl font-bold mt-1">
-            Le {dailyIncome && dailyIncome.length > 0 
-              ? Math.round(dailyIncome.reduce((sum: number, day: any) => sum + day.totalIncome, 0) / dailyIncome.length).toLocaleString()
-              : '0'}
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            {dailyIncome?.length || 0} day(s) sampled
-          </p>
-        </div>
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-xs font-medium text-muted-foreground">Paid Today</p>
-          <p className="text-xl font-bold text-status-normal mt-1">
-            Le {paidTodayTotal.toLocaleString()}
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            Today's collections only
-          </p>
-        </div>
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-xs font-medium text-muted-foreground">Pending Orders</p>
-          <p className="text-xl font-bold text-amber-600 mt-1">
-            {Array.isArray(allItems) ? allItems.filter((o: any) => ['pending', 'partial'].includes(o.paymentStatus || o.payment_status || '')).length : 0}
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            Awaiting full payment
-          </p>
-        </div>
-      </div>
-
-      {/* Daily Income Breakdown */}
+      {/* Daily income breakdown */}
       {dailyIncome && dailyIncome.length > 0 && (
-        <div className="bg-card border rounded-lg p-5 mb-6">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold">Daily Income Breakdown</h3>
-            <span className="text-xs text-muted-foreground">
-              Last {dailyIncome.length} day(s)
-            </span>
-          </div>
+        <Panel title="Daily income" description={`Last ${dailyIncome.length} day(s)`} flush>
           <div className="divide-y">
             {dailyIncome.slice(0, 7).map((day: any, index: number) => (
-              <div key={index} className="flex items-center justify-between py-3">
+              <div key={index} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <p className="font-medium text-sm">{format(new Date(day.date), 'EEE, MMM dd')}</p>
-                  <p className="text-xs text-muted-foreground">{day.paymentCount} payment{day.paymentCount !== 1 ? 's' : ''}</p>
+                  <p className="text-sm font-medium tabular-nums">{format(new Date(day.date), 'EEE, MMM dd')}</p>
+                  <p className="text-xs text-muted-foreground tabular-nums">{day.paymentCount} payment{day.paymentCount !== 1 ? 's' : ''}</p>
                 </div>
-                <div className="flex items-center gap-4">
-                  <div className="flex gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end sm:gap-4">
+                  <div className="flex flex-wrap gap-2">
                     {day.cashPayments > 0 && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-status-normal/10 text-status-normal text-xs">
-                        <Banknote className="w-3 h-3" />
-                        Le {day.cashPayments.toLocaleString()}
-                      </span>
+                      <Badge variant="neutral" className="gap-1 tabular-nums">
+                        <Banknote className="h-3 w-3" aria-hidden />
+                        Cash Le {day.cashPayments.toLocaleString()}
+                      </Badge>
                     )}
                     {day.orangeMoneyPayments > 0 && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 text-xs">
-                        <Smartphone className="w-3 h-3" />
-                        Le {day.orangeMoneyPayments.toLocaleString()}
-                      </span>
+                      <Badge variant="neutral" className="gap-1 tabular-nums">
+                        <Smartphone className="h-3 w-3" aria-hidden />
+                        Orange Le {day.orangeMoneyPayments.toLocaleString()}
+                      </Badge>
                     )}
                     {day.afrimoneyPayments > 0 && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs">
-                        <Smartphone className="w-3 h-3" />
-                        Le {day.afrimoneyPayments.toLocaleString()}
-                      </span>
+                      <Badge variant="neutral" className="gap-1 tabular-nums">
+                        <Smartphone className="h-3 w-3" aria-hidden />
+                        Afrimoney Le {day.afrimoneyPayments.toLocaleString()}
+                      </Badge>
                     )}
                   </div>
-                  <p className="font-bold text-sm min-w-[100px] text-right">
+                  <p className="min-w-[100px] text-right text-sm font-semibold tabular-nums">
                     Le {day.totalIncome.toLocaleString()}
                   </p>
                 </div>
               </div>
             ))}
           </div>
-        </div>
+        </Panel>
       )}
 
       {/* Filters */}
-      <div className="flex items-center gap-3 mb-6">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input 
-            placeholder="Search orders or prescriptions..." 
-            className="pl-10"
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative min-w-0 flex-1 basis-full sm:basis-auto sm:max-w-md">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input
+            placeholder="Filter orders or prescriptions"
+            aria-label="Filter payments"
+            className="h-10 pl-10"
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
           />
         </div>
         <Select value={paymentFilter} onValueChange={setPaymentFilter}>
-          <SelectTrigger className="w-48">
+          <SelectTrigger className="h-10 w-48" aria-label="Payment status">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Payments</SelectItem>
+            <SelectItem value="all">All payments</SelectItem>
             <SelectItem value="pending">Pending</SelectItem>
             <SelectItem value="paid">Paid</SelectItem>
             <SelectItem value="partial">Partial</SelectItem>
@@ -417,29 +376,41 @@ export default function PaymentsPage() {
         </Select>
       </div>
 
-      {/* Payments Table */}
-      <div className="bg-card border rounded-lg overflow-hidden">
+      {/* Payments table */}
+      <section className="overflow-hidden rounded-lg border bg-card">
         {isLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+          <div className="space-y-2 p-4">
+            {[0, 1, 2, 3, 4].map(i => <Skeleton key={i} className="h-12 w-full" />)}
           </div>
+        ) : !filteredOrders || filteredOrders.length === 0 ? (
+          <EmptyState
+            icon={Receipt}
+            title="No payments found"
+            description={searchTerm || paymentFilter !== 'all' ? 'Clear the filters to see all bills.' : 'Bills show up here once services are ordered.'}
+            action={searchTerm || paymentFilter !== 'all' ? (
+              <Button variant="outline" className="h-10" onClick={() => { setSearchTerm(''); setPaymentFilter('all'); }}>
+                Clear filters
+              </Button>
+            ) : undefined}
+          />
         ) : (
-          <table className="data-table">
+          <div className="overflow-x-auto">
+          <table className="data-table min-w-[1000px]">
             <thead>
               <tr>
                 <th>Bill #</th>
                 <th>Patient</th>
                 <th>Type</th>
-                <th>Total</th>
-                <th>Paid</th>
-                <th>Balance</th>
-                <th>Last Method</th>
+                <th className="!text-right">Total</th>
+                <th className="!text-right">Paid</th>
+                <th className="!text-right">Balance</th>
+                <th>Last method</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {filteredOrders?.map((order: any) => {
+              {filteredOrders.map((order: any) => {
                 const orderNum = order.orderNumber || order.order_number;
                 const firstName = order.patientId?.firstName || order.patients?.first_name;
                 const lastName = order.patientId?.lastName || order.patients?.last_name;
@@ -450,49 +421,38 @@ export default function PaymentsPage() {
                 const amountPaid = Number(order.amountPaid || 0);
                 const balance = Number(order.balance ?? (Number(total) - amountPaid));
                 const orderType = order.orderType || order.order_type || '';
-                
+
                 return (
                   <tr key={order.id || order._id}>
                     <td className="font-mono text-sm">{orderNum}</td>
                     <td>
                       <div>
                         <p className="font-medium">{firstName} {lastName}</p>
-                        <p className="text-xs text-muted-foreground">
+                        <p className="text-xs text-muted-foreground tabular-nums">
                           {format(new Date(createdAt), 'MMM dd, HH:mm')}
                         </p>
                       </div>
                     </td>
                     <td>
                       <div className="flex flex-col gap-1">
-                        <Badge variant="outline" className={cn(
-                          'text-[10px] w-fit',
-                          order._isConsultationPayment ? 'bg-orange-500/10 text-orange-600' :
-                          order._isPrescriptionPayment ? 'bg-purple-500/10 text-purple-600' :
-                          orderType === 'lab' ? 'bg-blue-500/10 text-blue-600' :
-                          orderType === 'pharmacy' ? 'bg-emerald-500/10 text-emerald-600' :
-                          'bg-muted'
-                        )}>
-                          {order._isConsultationPayment ? 'Consultation' : order._isPrescriptionPayment ? 'Prescription' : orderType === 'lab' ? 'Test' : orderType === 'pharmacy' ? 'Pharmacy Order' : orderType || '-'}
+                        <Badge variant="neutral" className="w-fit whitespace-nowrap">
+                          {order._isConsultationPayment ? 'Consultation' : order._isPrescriptionPayment ? 'Prescription' : orderType === 'lab' ? 'Test' : orderType === 'pharmacy' ? 'Pharmacy order' : orderType || '-'}
                         </Badge>
                         {!order.visitId && !order._visitId && (
-                          <Badge variant="outline" className="text-[10px] w-fit bg-amber-50 text-amber-700 border-amber-200">No visit</Badge>
+                          <Badge variant="warning" className="w-fit whitespace-nowrap">No visit</Badge>
                         )}
                       </div>
                     </td>
-                    <td className="font-bold">Le {Number(total).toLocaleString()}</td>
-                    <td className="text-status-normal font-medium">Le {amountPaid.toLocaleString()}</td>
-                    <td className={cn(balance > 0 ? 'text-amber-600 font-medium' : 'text-muted-foreground')}>
+                    <td className="whitespace-nowrap text-right font-semibold tabular-nums">Le {Number(total).toLocaleString()}</td>
+                    <td className="whitespace-nowrap text-right tabular-nums">Le {amountPaid.toLocaleString()}</td>
+                    <td className={cn('whitespace-nowrap text-right tabular-nums', balance > 0 ? 'font-medium text-warning' : 'text-muted-foreground')}>
                       {balance > 0 ? `Le ${balance.toLocaleString()}` : '-'}
                     </td>
                     <td className="capitalize text-muted-foreground">
                       {paymentMethod?.replace(/_/g, ' ') || '-'}
                     </td>
                     <td>
-                      <Badge variant="outline" className={cn(
-                        paymentStatus === 'paid' ? 'bg-status-normal/10 text-status-normal' :
-                        paymentStatus === 'partial' ? 'bg-amber-500/10 text-amber-600' :
-                        'bg-status-warning/10 text-status-warning'
-                      )}>
+                      <Badge variant={paymentStatus === 'paid' ? 'success' : 'warning'} className="capitalize">
                         {paymentStatus}
                       </Badge>
                     </td>
@@ -511,8 +471,8 @@ export default function PaymentsPage() {
                               setShowPaymentDialog(true);
                             }}
                           >
-                            <Plus className="w-3 h-3 mr-1" />
-                            {order._isPendingPrescription ? 'Cost & Dispense' : 'Pay'}
+                            <Plus className="mr-1 h-3.5 w-3.5" aria-hidden />
+                            {order._isPendingPrescription ? 'Cost and dispense' : 'Pay'}
                           </Button>
                         )}
                         <Button
@@ -531,13 +491,14 @@ export default function PaymentsPage() {
                             navigate(`/reception/receipt/${order.id || order._id}`);
                           }}
                         >
-                          <Receipt className="w-3 h-3 mr-1" />
+                          <Receipt className="mr-1 h-3.5 w-3.5" aria-hidden />
                           Reprint
                         </Button>
                         <Button
                           variant="ghost"
                           size="sm"
                           title="Payment history"
+                          aria-label="Payment history"
                           onClick={() => {
                             if (order._isPrescriptionPayment) {
                               setHistoryPrescriptionId(order._prescriptionId || '');
@@ -549,58 +510,53 @@ export default function PaymentsPage() {
                             setShowHistoryDialog(true);
                           }}
                         >
-                          <History className="w-3 h-3" />
+                          <History className="h-4 w-4" aria-hidden />
                         </Button>
                       </div>
                     </td>
                   </tr>
                 );
               })}
-              {(!filteredOrders || filteredOrders.length === 0) && (
-                <tr>
-                  <td colSpan={9} className="text-center py-8 text-muted-foreground">
-                    No payments found
-                  </td>
-                </tr>
-              )}
             </tbody>
           </table>
+          </div>
         )}
+      </section>
       </div>
 
       {/* Payment Dialog */}
       <Dialog open={showPaymentDialog} onOpenChange={open => { setShowPaymentDialog(open); if (!open) { setSplitRows([{ method: 'cash', amount: '' }]); } }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Record Payment</DialogTitle>
+            <DialogTitle>Record payment</DialogTitle>
           </DialogHeader>
           
           {selectedOrder && (
-            <div className="py-4">
-              <div className="bg-muted rounded-lg p-4 mb-4">
-                <div className="flex justify-between mb-2">
+            <div>
+              <div className="mb-4 rounded-lg border bg-muted/50 p-4 text-sm tabular-nums">
+                <div className="mb-2 flex justify-between gap-3">
                   <span className="text-muted-foreground">{(selectedOrder as any)._isPendingPrescription ? 'Prescription' : 'Order'}</span>
                   <span className="font-mono">{selectedOrder.orderNumber || selectedOrder.order_number}</span>
                 </div>
-                <div className="flex justify-between mb-2">
+                <div className="mb-2 flex justify-between gap-3">
                   <span className="text-muted-foreground">Patient</span>
-                  <span>
+                  <span className="text-right">
                     {selectedOrder.patientId?.firstName || selectedOrder.patients?.first_name}{' '}
                     {selectedOrder.patientId?.lastName || selectedOrder.patients?.last_name}
                   </span>
                 </div>
-                <div className="flex justify-between mb-2">
-                  <span className="text-muted-foreground">Order Total</span>
-                  <span className="font-bold">Le {Number(selectedOrder.total || selectedOrder.totalAmount || 0).toLocaleString()}</span>
+                <div className="mb-2 flex justify-between gap-3">
+                  <span className="text-muted-foreground">Order total</span>
+                  <span className="font-semibold">Le {Number(selectedOrder.total || selectedOrder.totalAmount || 0).toLocaleString()}</span>
                 </div>
                 {Number(selectedOrder.amountPaid || 0) > 0 && (
-                  <div className="flex justify-between mb-2 text-status-normal">
-                    <span>Already Paid</span>
+                  <div className="mb-2 flex justify-between gap-3 text-success">
+                    <span>Already paid</span>
                     <span>Le {Number(selectedOrder.amountPaid ?? selectedOrder.paidAmount ?? 0).toLocaleString()}</span>
                   </div>
                 )}
-                <div className="flex justify-between font-bold text-lg pt-2 border-t mt-2 text-amber-600">
-                  <span>Remaining Balance</span>
+                <div className="mt-2 flex justify-between gap-3 border-t pt-2 text-lg font-semibold text-warning">
+                  <span>Remaining balance</span>
                   <span>Le {(Number(selectedOrder.total || selectedOrder.totalAmount || 0) - Number(selectedOrder.amountPaid ?? selectedOrder.paidAmount ?? 0)).toLocaleString()}</span>
                 </div>
               </div>
@@ -611,10 +567,11 @@ export default function PaymentsPage() {
                     <select
                       value={row.method}
                       onChange={e => setSplitRows(rows => rows.map((r, i) => i === idx ? { ...r, method: e.target.value } : r))}
-                      className="flex h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      aria-label="Payment method"
+                      className="flex h-10 rounded-md border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <option value="cash">Cash</option>
-                      <option value="orange_money">Orange Money</option>
+                      <option value="orange_money">Orange money</option>
                       <option value="afrimoney">Afrimoney</option>
                       {!(selectedOrder as any)._isPendingPrescription && <option value="wallet">Wallet</option>}
                     </select>
@@ -625,16 +582,16 @@ export default function PaymentsPage() {
                       placeholder="Amount"
                       value={row.amount}
                       onChange={e => setSplitRows(rows => rows.map((r, i) => i === idx ? { ...r, amount: e.target.value } : r))}
-                      className="flex-1"
+                      className="h-10 flex-1 tabular-nums"
                     />
                     {splitRows.length > 1 && (
                       <button
                         type="button"
                         onClick={() => setSplitRows(rows => rows.filter((_, i) => i !== idx))}
-                        className="text-muted-foreground hover:text-destructive"
+                        className="flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground hover:bg-critical/10 hover:text-critical"
                         aria-label="Remove row"
                       >
-                        ×
+                        <X className="h-4 w-4" aria-hidden />
                       </button>
                     )}
                   </div>
@@ -644,9 +601,9 @@ export default function PaymentsPage() {
                   <button
                     type="button"
                     onClick={() => setSplitRows(rows => [...rows, { method: 'cash', amount: '' }])}
-                    className="flex items-center gap-1 text-sm text-primary hover:underline"
+                    className="flex h-10 items-center gap-1 text-sm font-medium text-primary hover:underline"
                   >
-                    <Plus className="w-3 h-3" /> Add method
+                    <Plus className="h-4 w-4" aria-hidden /> Add method
                   </button>
                 )}
 
@@ -656,9 +613,9 @@ export default function PaymentsPage() {
                   const diff = remaining - splitTotal;
                   if (splitTotal <= 0) return null;
                   return (
-                    <div className={cn('flex justify-between pt-2 border-t text-sm font-semibold', diff < -0.001 ? 'text-destructive' : diff > 0.001 ? 'text-amber-600' : 'text-status-normal')}>
+                    <div className={cn('flex flex-wrap justify-between gap-2 border-t pt-2 text-sm font-semibold tabular-nums', diff < -0.001 ? 'text-critical' : diff > 0.001 ? 'text-warning' : 'text-success')}>
                       <span>Total paying</span>
-                      <span>Le {splitTotal.toLocaleString()} / Le {remaining.toLocaleString()}{diff < -0.001 ? ' ✗ exceeds' : diff > 0.001 ? ` (Le ${diff.toLocaleString()} remaining)` : ' ✓'}</span>
+                      <span>Le {splitTotal.toLocaleString()} / Le {remaining.toLocaleString()}{diff < -0.001 ? ' (more than the balance)' : diff > 0.001 ? ` (Le ${diff.toLocaleString()} remaining)` : ' (exact)'}</span>
                     </div>
                   );
                 })()}
@@ -667,14 +624,15 @@ export default function PaymentsPage() {
           )}
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowPaymentDialog(false)}>Cancel</Button>
+            <Button variant="outline" className="h-10" onClick={() => setShowPaymentDialog(false)}>Cancel</Button>
             <Button
+              className="h-10"
               onClick={handleProcessPayment}
               disabled={isProcessingPayment || addPayment.isPending || splitRows.every(r => !(parseFloat(r.amount) > 0))}
             >
-              {(isProcessingPayment || addPayment.isPending) && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-              <Check className="w-4 h-4 mr-2" />
-              Confirm Payment
+              {(isProcessingPayment || addPayment.isPending) && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
+              <Check className="mr-2 h-4 w-4" aria-hidden />
+              Confirm payment
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -690,39 +648,39 @@ export default function PaymentsPage() {
       }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Payment History</DialogTitle>
+            <DialogTitle>Payment history</DialogTitle>
           </DialogHeader>
           <div className="py-2">
             {historyLoading ? (
-              <div className="flex justify-center py-8">
-                <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+              <div className="space-y-2">
+                {[0, 1, 2].map(i => <Skeleton key={i} className="h-14 w-full" />)}
               </div>
             ) : !paymentHistory || paymentHistory.length === 0 ? (
-              <p className="text-center text-muted-foreground py-8">No payments recorded yet</p>
+              <EmptyState icon={History} title="No payments recorded yet" description="Payments for this bill show up here once collected." />
             ) : (
               <div className="space-y-3">
                 {paymentHistory.map((p: any, i: number) => (
-                  <div key={p._id || i} className="flex items-center justify-between p-3 bg-muted rounded-lg">
+                  <div key={p._id || i} className="flex items-center justify-between gap-3 rounded-lg border p-3">
                     <div>
                       <p className="font-medium capitalize">{p.paymentMethod?.replace(/_/g, ' ')}</p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs text-muted-foreground tabular-nums">
                         {format(new Date(p.createdAt), 'MMM dd, yyyy HH:mm')}
                         {p.receivedBy?.fullName && ` · ${p.receivedBy.fullName}`}
                       </p>
                       {p.notes && <p className="text-xs text-muted-foreground italic">{p.notes}</p>}
                     </div>
-                    <span className="font-bold text-status-normal">Le {Number(p.amount).toLocaleString()}</span>
+                    <span className="whitespace-nowrap font-semibold tabular-nums">Le {Number(p.amount).toLocaleString()}</span>
                   </div>
                 ))}
-                <div className="flex justify-between pt-3 border-t font-bold">
-                  <span>Total Paid</span>
+                <div className="flex justify-between border-t pt-3 font-semibold tabular-nums">
+                  <span>Total paid</span>
                   <span>Le {paymentHistory.reduce((s: number, p: any) => s + Number(p.amount), 0).toLocaleString()}</span>
                 </div>
               </div>
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowHistoryDialog(false)}>Close</Button>
+            <Button variant="outline" className="h-10" onClick={() => setShowHistoryDialog(false)}>Close</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

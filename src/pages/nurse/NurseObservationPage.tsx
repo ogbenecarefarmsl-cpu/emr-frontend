@@ -11,39 +11,34 @@ export default function NurseObservationPage() {
 
   return (
     <RoleLayout
-      title="Observation & Procedures"
+      title="Observation and procedures"
       subtitle="Short-stay observation bays, procedure prep, vitals and bedside RDTs"
       role="nurse"
       userName={profile?.fullName}
     >
-      <div className="max-w-7xl space-y-5">
-        <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100/80 p-1">
-          <button
-            type="button"
-            onClick={() => setMode('observation')}
-            className={cn(
-              'flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-medium transition-all',
-              mode === 'observation'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900',
-            )}
-          >
-            <HeartPulse className="w-4 h-4 text-rose-600" />
-            4h Observation
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('procedure')}
-            className={cn(
-              'flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-medium transition-all',
-              mode === 'procedure'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900',
-            )}
-          >
-            <ClipboardList className="w-4 h-4 text-blue-600" />
-            Procedure Room
-          </button>
+      <div className="space-y-4">
+        <div role="tablist" aria-label="Room" className="flex max-w-full overflow-x-auto">
+          <div className="inline-flex shrink-0 items-center gap-1 rounded-md border bg-muted p-1">
+            {([
+              { value: 'observation', label: '4-hour observation', icon: HeartPulse },
+              { value: 'procedure', label: 'Procedure room', icon: ClipboardList },
+            ] as const).map(({ value, label, icon: Icon }) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={mode === value}
+                onClick={() => setMode(value)}
+                className={cn(
+                  'flex h-9 items-center gap-2 whitespace-nowrap rounded px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  mode === value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <RoomWorkBoard mode={mode} />

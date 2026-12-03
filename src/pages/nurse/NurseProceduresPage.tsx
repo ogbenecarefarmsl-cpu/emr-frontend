@@ -12,7 +12,7 @@ export default function NurseProceduresPage() {
       role="nurse"
       userName={profile?.fullName}
     >
-      <div className="max-w-7xl">
+      <div>
         <RoomWorkBoard mode="procedure" />
       </div>
     </RoleLayout>

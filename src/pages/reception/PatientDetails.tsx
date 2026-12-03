@@ -12,7 +12,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, Panel } from '@/components/dashboard/DashboardKit';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
@@ -163,16 +164,16 @@ const getInitials = (firstName: string, lastName: string): string => {
   return `${firstName?.[0] || ''}${lastName?.[0] || ''}`.toUpperCase() || '?';
 };
 
-const statusColor = (status: string): string => {
+const statusVariant = (status: string): 'neutral' | 'success' | 'warning' | 'critical' | 'info' => {
   switch (status) {
-    case 'completed': return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    case 'cancelled': return 'bg-red-50 text-red-700 border-red-200';
-    case 'awaiting_payment': return 'bg-amber-50 text-amber-700 border-amber-200';
-    case 'paid': return 'bg-blue-50 text-blue-700 border-blue-200';
-    case 'pending_collection': return 'bg-purple-50 text-purple-700 border-purple-200';
-    case 'collected': return 'bg-cyan-50 text-cyan-700 border-cyan-200';
-    case 'processing': return 'bg-orange-50 text-orange-700 border-orange-200';
-    default: return 'bg-gray-50 text-gray-700 border-gray-200';
+    case 'completed': return 'success';
+    case 'paid': return 'success';
+    case 'cancelled': return 'critical';
+    case 'awaiting_payment': return 'warning';
+    case 'pending_collection':
+    case 'collected':
+    case 'processing': return 'info';
+    default: return 'neutral';
   }
 };
 
@@ -234,7 +235,7 @@ export default function PatientDetails() {
       .sort(([a], [b]) => (a === 'unknown' ? 1 : b === 'unknown' ? -1 : b.localeCompare(a)))
       .map(([dateKey, results]) => ({
         dateKey,
-        displayDate: dateKey === 'unknown' ? 'Unknown Date' : format(new Date(`${dateKey}T00:00:00`), 'EEEE, MMM dd, yyyy'),
+        displayDate: dateKey === 'unknown' ? 'Unknown date' : format(new Date(`${dateKey}T00:00:00`), 'EEEE, MMM dd, yyyy'),
         results: [...results].sort((a, b) => new Date(getResultDate(b) || 0).getTime() - new Date(getResultDate(a) || 0).getTime()),
       }));
   }, [patientResults]);
@@ -310,9 +311,12 @@ export default function PatientDetails() {
 
   if (isLoading) {
     return (
-      <RoleLayout title="Patient Details" subtitle="Loading..." role={currentRole} userName={profile?.fullName}>
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+      <RoleLayout title="Patient details" subtitle="Loading…" role={currentRole} userName={profile?.fullName}>
+        <div className="space-y-4">
+          <Skeleton className="h-32 w-full rounded-lg" />
+          <Skeleton className="h-10 w-full max-w-md" />
+          <Skeleton className="h-24 w-full rounded-lg" />
+          <Skeleton className="h-24 w-full rounded-lg" />
         </div>
       </RoleLayout>
     );
@@ -320,16 +324,19 @@ export default function PatientDetails() {
 
   if (!normalizedPatient) {
     return (
-      <RoleLayout title="Patient Not Found" subtitle="" role={currentRole} userName={profile?.fullName}>
-        <div className="flex flex-col items-center justify-center py-20 gap-4">
-          <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center">
-            <User className="w-8 h-8 text-muted-foreground" />
-          </div>
-          <p className="text-muted-foreground">Patient not found</p>
-          <Button variant="outline" onClick={() => navigate(goBackPath)}>
-            <ArrowLeft className="w-4 h-4 mr-2" />Back to Patients
-          </Button>
-        </div>
+      <RoleLayout title="Patient not found" subtitle="" role={currentRole} userName={profile?.fullName}>
+        <section className="rounded-lg border bg-card">
+          <EmptyState
+            icon={User}
+            title="Patient not found"
+            description="The record may have been removed, or the link is wrong. Search the patient list instead."
+            action={
+              <Button variant="outline" className="h-10" onClick={() => navigate(goBackPath)}>
+                <ArrowLeft className="mr-2 h-4 w-4" aria-hidden />Back to patients
+              </Button>
+            }
+          />
+        </section>
       </RoleLayout>
     );
   }
@@ -339,128 +346,127 @@ export default function PatientDetails() {
 
   return (
     <RoleLayout title={fullName} subtitle={normalizedPatient.patientId} role={currentRole} userName={profile?.fullName}>
+      <div className="space-y-4">
       {/* Back button */}
-      <Button variant="ghost" size="sm" className="mb-4 -ml-2 text-muted-foreground" onClick={() => navigate(goBackPath)}>
-        <ArrowLeft className="w-4 h-4 mr-1.5" />Back to Patients
+      <Button variant="ghost" className="-ml-2 h-10 text-muted-foreground" onClick={() => navigate(goBackPath)}>
+        <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden />Back to patients
       </Button>
 
-      {/* Patient Header Card */}
-      <div className="bg-card border rounded-xl overflow-hidden mb-6">
-        <div className="bg-gradient-to-r from-primary/5 via-primary/3 to-transparent px-6 py-5">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+      {/* Patient header */}
+      <section className="overflow-hidden rounded-lg border bg-card">
+        <div className="px-4 py-4 sm:px-6 sm:py-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
             {/* Avatar */}
-            <div className="w-16 h-16 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center shrink-0">
-              <span className="text-xl font-bold text-primary">{initials}</span>
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-muted">
+              <span className="text-lg font-semibold text-muted-foreground">{initials}</span>
             </div>
             {/* Info */}
-            <div className="flex-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2 mb-1">
-                <h2 className="text-2xl font-bold tracking-tight">{fullName}</h2>
-                <Badge variant="outline" className="font-mono text-xs">{normalizedPatient.patientId}</Badge>
+            <div className="min-w-0 flex-1">
+              <div className="mb-1 flex flex-wrap items-center gap-2">
+                <h2 className="text-lg font-semibold">{fullName}</h2>
+                <Badge variant="neutral" className="font-mono">{normalizedPatient.patientId}</Badge>
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
                 <span className="flex items-center gap-1">
-                  <User className="w-3.5 h-3.5" />
+                  <User className="h-3.5 w-3.5" aria-hidden />
                   {normalizedPatient.gender === 'M' ? 'Male' : normalizedPatient.gender === 'F' ? 'Female' : 'Other'}
                 </span>
                 <span>{getPatientAgeDisplay(normalizedPatient as any)}</span>
                 {normalizedPatient.phone && (
-                  <span className="flex items-center gap-1"><Phone className="w-3.5 h-3.5" />{normalizedPatient.phone}</span>
+                  <span className="flex items-center gap-1 tabular-nums"><Phone className="h-3.5 w-3.5" aria-hidden />{normalizedPatient.phone}</span>
                 )}
                 {normalizedPatient.email && (
-                  <span className="flex items-center gap-1"><Mail className="w-3.5 h-3.5" />{normalizedPatient.email}</span>
+                  <span className="flex min-w-0 items-center gap-1 break-all"><Mail className="h-3.5 w-3.5 shrink-0" aria-hidden />{normalizedPatient.email}</span>
                 )}
               </div>
               {/* Badges */}
-              <div className="flex flex-wrap gap-1.5 mt-2">
+              <div className="mt-2 flex flex-wrap gap-1.5">
                 {normalizedPatient.bloodType && (
-                  <Badge variant="outline" className="text-[10px] gap-1 bg-red-50 text-red-700 border-red-200">
-                    <span className="w-1.5 h-1.5 rounded-full bg-red-500" />{normalizedPatient.bloodType}
+                  <Badge variant="neutral" className="gap-1">
+                    Blood type {normalizedPatient.bloodType}
                   </Badge>
                 )}
                 {normalizedPatient.allergies && normalizedPatient.allergies.length > 0 && (
-                  <Badge variant="destructive" className="text-[10px] gap-1">
-                    <AlertTriangle className="w-3 h-3" />Allergies: {normalizedPatient.allergies.join(', ')}
+                  <Badge variant="critical" className="gap-1">
+                    <AlertTriangle className="h-3 w-3" aria-hidden />Allergies: {normalizedPatient.allergies.join(', ')}
                   </Badge>
                 )}
                 {normalizedPatient.mrn && (
-                  <Badge variant="outline" className="text-[10px] gap-1">
-                    <Hash className="w-3 h-3" />MRN: {normalizedPatient.mrn}
+                  <Badge variant="neutral" className="gap-1">
+                    <Hash className="h-3 w-3" aria-hidden />MRN: {normalizedPatient.mrn}
                   </Badge>
                 )}
                 {normalizedPatient.address && (
-                  <Badge variant="outline" className="text-[10px] gap-1">
-                    <MapPin className="w-3 h-3" />{normalizedPatient.address}
+                  <Badge variant="neutral" className="gap-1">
+                    <MapPin className="h-3 w-3" aria-hidden />{normalizedPatient.address}
                   </Badge>
                 )}
                 <InsuranceStatusBadge
                   insurance={normalizedPatient.insurance}
                   compact
-                  className="text-[10px]"
+                  className="text-xs"
                 />
               </div>
             </div>
             {/* Edit button */}
             {canEditPatient && !isEditing && (
-              <Button variant="outline" size="sm" onClick={handleEdit} className="shrink-0">
-                <Edit className="w-4 h-4 mr-1.5" />Edit
+              <Button variant="outline" onClick={handleEdit} className="h-10 shrink-0">
+                <Edit className="mr-1.5 h-4 w-4" aria-hidden />Edit
               </Button>
             )}
             {canEditPatient && isEditing && (
-              <div className="flex gap-2 shrink-0">
-                <Button variant="outline" size="sm" onClick={() => setIsEditing(false)}>
-                  <X className="w-4 h-4 mr-1.5" />Cancel
+              <div className="flex shrink-0 gap-2">
+                <Button variant="outline" className="h-10" onClick={() => setIsEditing(false)}>
+                  <X className="mr-1.5 h-4 w-4" aria-hidden />Cancel
                 </Button>
-                <Button size="sm" onClick={handleSave} disabled={updatePatient.isPending}>
-                  {updatePatient.isPending && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
-                  <Save className="w-4 h-4 mr-1.5" />Save
+                <Button className="h-10" onClick={handleSave} disabled={updatePatient.isPending}>
+                  {updatePatient.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden />}
+                  <Save className="mr-1.5 h-4 w-4" aria-hidden />Save
                 </Button>
               </div>
             )}
           </div>
         </div>
 
-        {/* Quick Stats */}
-        <div className="grid grid-cols-2 md:grid-cols-4 border-t">
+        {/* Quick stats */}
+        <dl className="grid grid-cols-2 border-t md:grid-cols-4">
           {[
-            { label: 'Total Orders', value: patientOrders.length, icon: ShoppingCart, color: 'text-blue-600' },
-            { label: 'Total Spent', value: `Le ${totalSpent.toLocaleString()}`, icon: Wallet, color: 'text-emerald-600' },
-            { label: 'Wallet Balance', value: `Le ${Number(wallet?.balance || 0).toLocaleString()}`, icon: Wallet, color: 'text-purple-600' },
-            { label: 'Last Visit', value: lastOrderDate ? formatDateSafe(lastOrderDate) : 'Never', icon: Calendar, color: 'text-amber-600' },
+            { label: 'Total orders', value: patientOrders.length, icon: ShoppingCart },
+            { label: 'Total spent', value: `Le ${totalSpent.toLocaleString()}`, icon: Wallet },
+            { label: 'Wallet balance', value: `Le ${Number(wallet?.balance || 0).toLocaleString()}`, icon: Wallet },
+            { label: 'Last visit', value: lastOrderDate ? formatDateSafe(lastOrderDate) : 'Never', icon: Calendar },
           ].map((stat, i) => (
-            <div key={stat.label} className={`px-5 py-4 ${i < 3 ? 'border-r' : ''}`}>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{stat.label}</p>
-                  <p className="text-lg font-bold mt-0.5">{stat.value}</p>
+            <div key={stat.label} className={`px-4 py-3 sm:px-5 ${i % 2 === 0 ? 'border-r' : ''} ${i < 2 ? 'border-b md:border-b-0' : ''} ${i === 1 ? 'md:border-r' : ''}`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-muted-foreground">{stat.label}</dt>
+                  <dd className="mt-0.5 truncate text-base font-semibold tabular-nums">{stat.value}</dd>
                 </div>
-                <stat.icon className={`w-5 h-5 ${stat.color} opacity-60`} />
+                <stat.icon className="h-4 w-4 shrink-0 text-muted-foreground/70" aria-hidden />
               </div>
             </div>
           ))}
-        </div>
-      </div>
+        </dl>
+      </section>
 
       {/* Edit Form (inline) */}
       {isEditing && (
-        <Card className="mb-6 border-primary/30">
-          <CardContent className="p-5">
-            <h3 className="font-semibold text-sm mb-4">Edit Patient Information</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <Panel title="Edit patient information" className="border-primary/40">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="space-y-1.5">
-                <Label className="text-xs">First Name</Label>
+                <Label>First name</Label>
                 <Input value={formData.firstName} onChange={(e) => setFormData(prev => ({ ...prev, firstName: e.target.value }))} />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Last Name</Label>
+                <Label>Last name</Label>
                 <Input value={formData.lastName} onChange={(e) => setFormData(prev => ({ ...prev, lastName: e.target.value }))} />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Age</Label>
+                <Label>Age</Label>
                 <Input type="number" min="0" value={formData.ageValue} onChange={(e) => setFormData(prev => ({ ...prev, ageValue: e.target.value }))} />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Age Unit</Label>
+                <Label>Age unit</Label>
                 <Select value={formData.ageUnit} onValueChange={(v) => setFormData(prev => ({ ...prev, ageUnit: v as AgeUnit }))}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -472,7 +478,7 @@ export default function PatientDetails() {
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Gender</Label>
+                <Label>Gender</Label>
                 <Select value={formData.gender} onValueChange={(v) => setFormData(prev => ({ ...prev, gender: v as 'M' | 'F' | 'O' }))}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -483,19 +489,19 @@ export default function PatientDetails() {
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Phone</Label>
+                <Label>Phone</Label>
                 <Input value={formData.phone} onChange={(e) => setFormData(prev => ({ ...prev, phone: e.target.value }))} />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Email</Label>
+                <Label>Email</Label>
                 <Input type="email" value={formData.email} onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))} />
               </div>
               <div className="space-y-1.5 md:col-span-2">
-                <Label className="text-xs">Address</Label>
+                <Label>Address</Label>
                 <Input value={formData.address} onChange={(e) => setFormData(prev => ({ ...prev, address: e.target.value }))} />
               </div>
 
-              <div className="md:col-span-2 border-t pt-4 mt-1 space-y-3">
+              <div className="mt-1 space-y-3 border-t pt-4 md:col-span-2">
                 <div className="flex items-start gap-2">
                   <Checkbox
                     id="editIsInsurance"
@@ -507,15 +513,15 @@ export default function PatientDetails() {
                     }))}
                   />
                   <div>
-                    <Label htmlFor="editIsInsurance" className="cursor-pointer font-medium text-sm">Insurance patient</Label>
+                    <Label htmlFor="editIsInsurance" className="cursor-pointer text-sm font-medium">Insurance patient</Label>
                     <p className="text-xs text-muted-foreground">Update program, member number, and responsible party.</p>
                   </div>
                 </div>
 
                 {formData.isInsurancePatient && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-md border border-blue-200 bg-blue-50/40 p-3">
+                  <div className="grid grid-cols-1 gap-3 rounded-md border p-3 md:grid-cols-2">
                     <div className="space-y-1.5">
-                      <Label className="text-xs">Program</Label>
+                      <Label>Program</Label>
                       <Select
                         value={formData.insurance.programCode}
                         onValueChange={(v) => setFormData(prev => ({
@@ -532,7 +538,7 @@ export default function PatientDetails() {
                       </Select>
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs">Sub-entity</Label>
+                      <Label>Sub-entity</Label>
                       <Select
                         value={formData.insurance.subEntityCode || undefined}
                         onValueChange={(v) => setFormData(prev => ({
@@ -552,7 +558,7 @@ export default function PatientDetails() {
                       </Select>
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs">Member number</Label>
+                      <Label>Member number</Label>
                       <Input
                         value={formData.insurance.memberNumber}
                         onChange={(e) => setFormData(prev => ({
@@ -562,7 +568,7 @@ export default function PatientDetails() {
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs">Member name</Label>
+                      <Label>Member name</Label>
                       <Input
                         value={formData.insurance.memberName}
                         onChange={(e) => setFormData(prev => ({
@@ -573,7 +579,7 @@ export default function PatientDetails() {
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs">Responsible person</Label>
+                      <Label>Responsible person</Label>
                       <Input
                         value={formData.insurance.responsiblePerson}
                         onChange={(e) => setFormData(prev => ({
@@ -583,7 +589,7 @@ export default function PatientDetails() {
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs">Responsible phone</Label>
+                      <Label>Responsible phone</Label>
                       <Input
                         value={formData.insurance.responsiblePhone}
                         onChange={(e) => setFormData(prev => ({
@@ -593,7 +599,7 @@ export default function PatientDetails() {
                       />
                     </div>
                     <div className="space-y-1.5 md:col-span-2">
-                      <Label className="text-xs">Responsible address</Label>
+                      <Label>Responsible address</Label>
                       <Input
                         value={formData.insurance.responsibleAddress}
                         onChange={(e) => setFormData(prev => ({
@@ -606,77 +612,74 @@ export default function PatientDetails() {
                 )}
               </div>
             </div>
-          </CardContent>
-        </Card>
+        </Panel>
       )}
 
       {/* Tabs */}
       <Tabs defaultValue="orders" className="w-full">
-        <TabsList className="bg-transparent h-auto p-0 min-w-max border-b mb-0">
-          <TabsTrigger value="orders" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 py-2.5">
-            Orders <Badge variant="secondary" className="ml-1.5 h-5 text-[10px]">{patientOrders.length}</Badge>
+        <div className="overflow-x-auto border-b">
+        <TabsList className="mb-0 h-auto min-w-max rounded-none bg-transparent p-0">
+          <TabsTrigger value="orders" className="h-10 rounded-none border-b-2 border-transparent px-4 data-[state=active]:border-primary data-[state=active]:shadow-none">
+            Orders <Badge variant="neutral" className="ml-1.5 tabular-nums">{patientOrders.length}</Badge>
           </TabsTrigger>
-          <TabsTrigger value="history" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 py-2.5">
-            Results <Badge variant="secondary" className="ml-1.5 h-5 text-[10px]">{patientResults?.length || 0}</Badge>
+          <TabsTrigger value="history" className="h-10 rounded-none border-b-2 border-transparent px-4 data-[state=active]:border-primary data-[state=active]:shadow-none">
+            Results <Badge variant="neutral" className="ml-1.5 tabular-nums">{patientResults?.length || 0}</Badge>
           </TabsTrigger>
-          <TabsTrigger value="wallet" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 py-2.5">
+          <TabsTrigger value="wallet" className="h-10 rounded-none border-b-2 border-transparent px-4 data-[state=active]:border-primary data-[state=active]:shadow-none">
             Wallet
           </TabsTrigger>
-          <TabsTrigger value="notes" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 py-2.5">
+          <TabsTrigger value="notes" className="h-10 rounded-none border-b-2 border-transparent px-4 data-[state=active]:border-primary data-[state=active]:shadow-none">
             Notes
           </TabsTrigger>
-          <TabsTrigger value="billing" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 py-2.5">
-            Billing <Badge variant="secondary" className="ml-1.5 h-5 text-[10px]">{patientPayments.length}</Badge>
+          <TabsTrigger value="billing" className="h-10 rounded-none border-b-2 border-transparent px-4 data-[state=active]:border-primary data-[state=active]:shadow-none">
+            Billing <Badge variant="neutral" className="ml-1.5 tabular-nums">{patientPayments.length}</Badge>
           </TabsTrigger>
         </TabsList>
+        </div>
 
         {/* Orders Tab */}
         <TabsContent value="orders" className="mt-4">
           {patientOrders.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center mb-4">
-                <ShoppingCart className="w-7 h-7 text-muted-foreground/50" />
-              </div>
-              <p className="font-medium text-muted-foreground">No orders yet</p>
-              <p className="text-sm text-muted-foreground/70 mt-1">Orders will appear here once created</p>
-            </div>
+            <section className="rounded-lg border bg-card">
+              <EmptyState icon={ShoppingCart} title="No orders yet" description="Orders show up here once a doctor or nurse creates them." />
+            </section>
           ) : (
-            <div className="space-y-3">
+            <div className="divide-y rounded-lg border bg-card">
               {patientOrders.map((order) => {
                 const orderId = getOrderId(order);
                 const orderTests = order.tests || order.order_tests || [];
                 const status = String(order.status || '-');
                 return (
-                  <div key={orderId || getOrderNumber(order)} className="bg-card border rounded-xl p-4 hover:shadow-sm transition-shadow">
-                    <div className="flex items-start justify-between gap-4">
+                  <div key={orderId || getOrderNumber(order)} className="p-4 hover:bg-muted/40">
+                    <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="font-semibold text-sm">{getOrderNumber(order)}</p>
-                          <Badge variant="outline" className={`text-[10px] capitalize ${statusColor(status)}`}>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-medium">{getOrderNumber(order)}</p>
+                          <Badge variant={statusVariant(status)} className="capitalize">
                             {status.replace(/_/g, ' ')}
                           </Badge>
-                          <Badge variant="outline" className="text-[10px] capitalize">
+                          <Badge variant="neutral" className="capitalize">
                             {order.orderType || order.order_type || 'lab'}
                           </Badge>
                         </div>
-                        <p className="text-xs text-muted-foreground mt-1">{formatDateSafe(getOrderDate(order))}</p>
+                        <p className="mt-1 text-xs text-muted-foreground tabular-nums">{formatDateSafe(getOrderDate(order))}</p>
                         {orderTests.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-2">
+                          <div className="mt-2 flex flex-wrap gap-1">
                             {orderTests.slice(0, 6).map((t: any, i: number) => (
-                              <Badge key={i} variant="secondary" className="text-[10px] font-normal">
+                              <Badge key={i} variant="neutral" className="font-normal">
                                 {t.testName || t.test_name || t.testCode || t.test_code}
                               </Badge>
                             ))}
                             {orderTests.length > 6 && (
-                              <Badge variant="secondary" className="text-[10px]">+{orderTests.length - 6} more</Badge>
+                              <Badge variant="neutral">+{orderTests.length - 6} more</Badge>
                             )}
                           </div>
                         )}
                       </div>
-                      <div className="text-right shrink-0">
-                        <p className="font-bold text-sm">Le {Number(order.total || order.totalAmount || 0).toLocaleString()}</p>
-                        <Button variant="ghost" size="sm" className="mt-1 h-7 text-xs" onClick={() => openOrderReport(orderId)}>
-                          <Eye className="w-3.5 h-3.5 mr-1" />Report
+                      <div className="flex shrink-0 flex-col items-end gap-1 text-right">
+                        <p className="text-sm font-semibold tabular-nums">Le {Number(order.total || order.totalAmount || 0).toLocaleString()}</p>
+                        <Button variant="outline" size="sm" className="h-10" onClick={() => openOrderReport(orderId)}>
+                          <Eye className="mr-1 h-4 w-4" aria-hidden />Report
                         </Button>
                       </div>
                     </div>
@@ -690,62 +693,58 @@ export default function PatientDetails() {
         {/* Result History Tab */}
         <TabsContent value="history" className="mt-4">
           {isLoadingResults ? (
-            <div className="flex items-center justify-center py-16">
-              <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+            <div className="space-y-2">
+              {[0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full rounded-lg" />)}
             </div>
           ) : groupedResultsByDate.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center mb-4">
-                <FlaskConical className="w-7 h-7 text-muted-foreground/50" />
-              </div>
-              <p className="font-medium text-muted-foreground">No results yet</p>
-              <p className="text-sm text-muted-foreground/70 mt-1">Test results will appear here once available</p>
-            </div>
+            <section className="rounded-lg border bg-card">
+              <EmptyState icon={FlaskConical} title="No results yet" description="Test results show up here once the lab releases them." />
+            </section>
           ) : (
             <Accordion type="multiple" className="space-y-2">
               {groupedResultsByDate.map((group) => (
-                <AccordionItem key={group.dateKey} value={group.dateKey} className="bg-card border rounded-xl overflow-hidden">
-                  <AccordionTrigger className="hover:no-underline px-5 py-4">
-                    <div className="flex items-center justify-between w-full pr-2">
+                <AccordionItem key={group.dateKey} value={group.dateKey} className="overflow-hidden rounded-lg border bg-card">
+                  <AccordionTrigger className="px-4 py-3 hover:no-underline sm:px-5">
+                    <div className="flex w-full items-center justify-between pr-2">
                       <div className="text-left">
-                        <p className="font-semibold text-sm">{group.displayDate}</p>
-                        <p className="text-xs text-muted-foreground">{group.results.length} result(s)</p>
+                        <p className="text-sm font-semibold tabular-nums">{group.displayDate}</p>
+                        <p className="text-xs text-muted-foreground tabular-nums">{group.results.length} result(s)</p>
                       </div>
                     </div>
                   </AccordionTrigger>
-                  <AccordionContent className="px-5 pb-4">
-                    <div className="border rounded-lg overflow-hidden">
-                      <table className="w-full text-sm">
+                  <AccordionContent className="px-4 pb-4 sm:px-5">
+                    <div className="overflow-x-auto rounded-lg border">
+                      <table className="w-full min-w-[560px] text-sm">
                         <thead className="bg-muted/50">
                           <tr>
-                            <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">Time</th>
-                            <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">Test</th>
-                            <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">Result</th>
-                            <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">Flag</th>
-                            <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground">Order</th>
-                            <th className="text-left px-3 py-2 text-xs font-medium text-muted-foreground"></th>
+                            <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Time</th>
+                            <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Test</th>
+                            <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Result</th>
+                            <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Flag</th>
+                            <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Order</th>
+                            <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground"></th>
                           </tr>
                         </thead>
                         <tbody className="divide-y">
                           {group.results.map((result: any, index: number) => (
                             <tr key={result.id || `${result.testCode}-${index}`} className="hover:bg-muted/30">
-                              <td className="px-3 py-2 text-xs text-muted-foreground">{formatDateTimeSafe(getResultDate(result))}</td>
+                              <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground tabular-nums">{formatDateTimeSafe(getResultDate(result))}</td>
                               <td className="px-3 py-2">
                                 <p className="font-medium">{result.testName || result.testCode || '-'}</p>
                               </td>
                               <td className="px-3 py-2">
-                                <span className="font-semibold">{result.value}</span>
-                                {result.unit && <span className="text-muted-foreground ml-1 text-xs">{result.unit}</span>}
+                                <span className="font-semibold tabular-nums">{result.value}</span>
+                                {result.unit && <span className="ml-1 text-xs text-muted-foreground">{result.unit}</span>}
                               </td>
                               <td className="px-3 py-2">
-                                <Badge variant={result.flag && result.flag !== 'normal' ? 'destructive' : 'outline'} className="text-[10px] capitalize">
+                                <Badge variant={result.flag && result.flag !== 'normal' ? 'critical' : 'neutral'} className="capitalize">
                                   {flagLabel(result.flag)}
                                 </Badge>
                               </td>
                               <td className="px-3 py-2 font-mono text-xs text-muted-foreground">{result.orderNumber || '-'}</td>
                               <td className="px-3 py-2">
-                                <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => openOrderReport(result.orderId)} disabled={!result.orderId}>
-                                  <Eye className="w-3.5 h-3.5 mr-1" />View
+                                <Button variant="ghost" size="sm" onClick={() => openOrderReport(result.orderId)} disabled={!result.orderId}>
+                                  <Eye className="mr-1 h-4 w-4" aria-hidden />View
                                 </Button>
                               </td>
                             </tr>
@@ -767,33 +766,30 @@ export default function PatientDetails() {
 
         {/* Notes Tab */}
         <TabsContent value="notes" className="mt-4">
-          <div className="bg-card border rounded-xl p-5">
+          <div className="rounded-lg border bg-card p-4">
             <PatientNotesPanel patientId={id || ''} />
           </div>
         </TabsContent>
 
         {/* Billing Tab */}
         <TabsContent value="billing" className="mt-4">
-          <Card>
-            <CardContent className="p-5">
+          <Panel title="Payments" count={isLoadingPayments ? undefined : patientPayments.length} flush>
               {isLoadingPayments ? (
-                <div className="flex items-center justify-center py-12">
-                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                <div className="space-y-2 p-4">
+                  {[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full" />)}
                 </div>
               ) : patientPayments.length === 0 ? (
-                <div className="text-center py-12 text-muted-foreground text-sm">
-                  No payment records yet
-                </div>
+                <EmptyState icon={CreditCard} title="No payment records yet" description="Payments made by this patient show up here." />
               ) : (
-                <div className="space-y-3">
+                <div>
                   {patientPayments.map((payment: any) => (
-                    <div key={payment._id} className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <Badge variant="outline" className="text-[10px] capitalize bg-green-50 text-green-700">
+                    <div key={payment._id} className="flex items-start justify-between gap-3 border-b px-4 py-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="neutral" className="capitalize">
                             {payment.paymentMethod?.replace(/_/g, ' ')}
                           </Badge>
-                          <Badge variant="outline" className="text-[10px] capitalize">
+                          <Badge variant="neutral" className="capitalize">
                             {payment.paymentType}
                           </Badge>
                           {payment.orderId && (
@@ -803,29 +799,29 @@ export default function PatientDetails() {
                             <span className="text-xs text-muted-foreground">Plan: {payment.treatmentPlanId.planNumber || '-'}</span>
                           )}
                         </div>
-                        <p className="text-xs text-muted-foreground mt-1">{formatDateTimeSafe(payment.createdAt)}</p>
+                        <p className="mt-1 text-xs text-muted-foreground tabular-nums">{formatDateTimeSafe(payment.createdAt)}</p>
                         {payment.notes && (
-                          <p className="text-xs text-muted-foreground mt-0.5">{payment.notes}</p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">{payment.notes}</p>
                         )}
                       </div>
-                      <div className="text-right shrink-0">
-                        <p className="font-bold text-green-700">Le {payment.amount.toLocaleString()}</p>
+                      <div className="shrink-0 text-right">
+                        <p className="font-semibold tabular-nums">Le {payment.amount.toLocaleString()}</p>
                         {payment.receivedBy && (
-                          <p className="text-[10px] text-muted-foreground">by {payment.receivedBy.fullName || '-'}</p>
+                          <p className="text-xs text-muted-foreground">by {payment.receivedBy.fullName || '-'}</p>
                         )}
                       </div>
                     </div>
                   ))}
-                  <div className="border-t pt-3 flex justify-between font-semibold text-sm">
-                    <span>Total Payments:</span>
-                    <span className="text-green-700">Le {patientPayments.reduce((sum: number, p: any) => sum + (p.amount || 0), 0).toLocaleString()}</span>
+                  <div className="flex justify-between px-4 py-3 text-sm font-semibold tabular-nums">
+                    <span>Total payments</span>
+                    <span>Le {patientPayments.reduce((sum: number, p: any) => sum + (p.amount || 0), 0).toLocaleString()}</span>
                   </div>
                 </div>
               )}
-            </CardContent>
-          </Card>
+          </Panel>
         </TabsContent>
       </Tabs>
+      </div>
     </RoleLayout>
   );
 }
@@ -864,7 +860,12 @@ function WalletPanel({ patientId }: { patientId: string }) {
   };
 
   if (walletLoading) {
-    return <div className="flex items-center justify-center py-12"><Loader2 className="w-6 h-6 animate-spin" /></div>;
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-28 w-full rounded-lg" />
+        <Skeleton className="h-40 w-full rounded-lg" />
+      </div>
+    );
   }
 
   const transactions = txData?.data || txData || [];
@@ -873,49 +874,47 @@ function WalletPanel({ patientId }: { patientId: string }) {
   return (
     <div className="space-y-4">
       {/* Balance Card */}
-      <div className="bg-card border rounded-xl p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="rounded-lg border bg-card p-4 sm:p-5">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center">
-              <Wallet className="w-7 h-7 text-primary" />
-            </div>
+            <Wallet className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
             <div>
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Wallet Balance</p>
-              <p className="text-3xl font-bold">Le {(wallet?.balance || 0).toLocaleString()}</p>
+              <p className="text-sm font-medium text-muted-foreground">Wallet balance</p>
+              <p className="text-2xl font-semibold tabular-nums">Le {(wallet?.balance || 0).toLocaleString()}</p>
               {wallet?.lastUpdated && (
-                <p className="text-xs text-muted-foreground mt-0.5">Updated {format(new Date(wallet.lastUpdated), 'MMM dd, yyyy HH:mm')}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">Updated {format(new Date(wallet.lastUpdated), 'MMM dd, yyyy HH:mm')}</p>
               )}
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Dialog open={depositOpen} onOpenChange={setDepositOpen}>
               <DialogTrigger asChild>
-                <Button><ArrowDownToLine className="w-4 h-4 mr-2" />Deposit</Button>
+                <Button className="h-10"><ArrowDownToLine className="mr-2 h-4 w-4" aria-hidden />Deposit</Button>
               </DialogTrigger>
               <DialogContent>
-                <DialogHeader><DialogTitle>Deposit to Wallet</DialogTitle></DialogHeader>
+                <DialogHeader><DialogTitle>Deposit to wallet</DialogTitle></DialogHeader>
                 <div className="space-y-4">
                   <div>
                     <Label>Amount (Le)</Label>
                     <Input type="number" min="1" value={amount} onChange={e => setAmount(e.target.value)} placeholder="Enter amount" />
                   </div>
                   <div>
-                    <Label>Payment Method</Label>
+                    <Label>Payment method</Label>
                     <Select value={depositMethod} onValueChange={setDepositMethod}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="cash">Cash</SelectItem>
-                        <SelectItem value="orange_money">Orange Money</SelectItem>
+                        <SelectItem value="orange_money">Orange money</SelectItem>
                         <SelectItem value="afrimoney">Afrimoney</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
                   <div>
                     <Label>Notes (optional)</Label>
-                    <Input value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g., Cash deposit at reception" />
+                    <Input value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g. cash deposit at reception" />
                   </div>
-                  <Button onClick={handleDeposit} className="w-full" disabled={deposit.isPending}>
-                    {deposit.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                  <Button onClick={handleDeposit} className="h-10 w-full tabular-nums" disabled={deposit.isPending}>
+                    {deposit.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
                     Deposit Le {Number(amount || 0).toLocaleString()}
                   </Button>
                 </div>
@@ -924,22 +923,22 @@ function WalletPanel({ patientId }: { patientId: string }) {
 
             <Dialog open={withdrawOpen} onOpenChange={setWithdrawOpen}>
               <DialogTrigger asChild>
-                <Button variant="outline"><ArrowUpFromLine className="w-4 h-4 mr-2" />Withdraw</Button>
+                <Button variant="outline" className="h-10"><ArrowUpFromLine className="mr-2 h-4 w-4" aria-hidden />Withdraw</Button>
               </DialogTrigger>
               <DialogContent>
-                <DialogHeader><DialogTitle>Withdraw from Wallet</DialogTitle></DialogHeader>
+                <DialogHeader><DialogTitle>Withdraw from wallet</DialogTitle></DialogHeader>
                 <div className="space-y-4">
                   <div>
                     <Label>Amount (Le)</Label>
                     <Input type="number" min="1" value={amount} onChange={e => setAmount(e.target.value)} placeholder="Enter amount" />
-                    {wallet && <p className="text-xs text-muted-foreground mt-1">Available: Le {wallet.balance.toLocaleString()}</p>}
+                    {wallet && <p className="mt-1 text-xs text-muted-foreground tabular-nums">Available: Le {wallet.balance.toLocaleString()}</p>}
                   </div>
                   <div>
                     <Label>Reason (optional)</Label>
-                    <Input value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g., Payment refund" />
+                    <Input value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g. payment refund" />
                   </div>
-                  <Button onClick={handleWithdraw} className="w-full" variant="destructive" disabled={withdraw.isPending}>
-                    {withdraw.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                  <Button onClick={handleWithdraw} className="h-10 w-full tabular-nums" variant="destructive" disabled={withdraw.isPending}>
+                    {withdraw.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />}
                     Withdraw Le {Number(amount || 0).toLocaleString()}
                   </Button>
                 </div>
@@ -949,58 +948,52 @@ function WalletPanel({ patientId }: { patientId: string }) {
         </div>
       </div>
 
-      {/* Transaction History */}
-      <div className="bg-card border rounded-xl">
-        <div className="px-5 py-4 border-b flex items-center gap-2">
-          <Clock className="w-4 h-4 text-muted-foreground" />
-          <h3 className="font-semibold text-sm">Transaction History</h3>
-          <Badge variant="secondary" className="ml-auto h-5 text-[10px]">{txTotal}</Badge>
-        </div>
+      {/* Transaction history */}
+      <Panel title="Transaction history" icon={Clock} count={txTotal} flush>
         {txLoading ? (
-          <div className="flex items-center justify-center py-10"><Loader2 className="w-5 h-5 animate-spin" /></div>
-        ) : !Array.isArray(transactions) || transactions.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-12 text-center">
-            <Wallet className="w-10 h-10 text-muted-foreground/30 mb-3" />
-            <p className="text-sm text-muted-foreground">No transactions yet</p>
+          <div className="space-y-2 p-4">
+            {[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full" />)}
           </div>
+        ) : !Array.isArray(transactions) || transactions.length === 0 ? (
+          <EmptyState icon={Wallet} title="No transactions yet" description="Deposits, withdrawals and wallet payments show up here." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/30">
+            <table className="data-table min-w-[720px]">
+              <thead>
                 <tr>
-                  <th className="text-left px-4 py-2.5 text-xs font-medium text-muted-foreground">Date</th>
-                  <th className="text-left px-4 py-2.5 text-xs font-medium text-muted-foreground">Type</th>
-                  <th className="text-left px-4 py-2.5 text-xs font-medium text-muted-foreground">Amount</th>
-                  <th className="text-left px-4 py-2.5 text-xs font-medium text-muted-foreground">Balance</th>
-                  <th className="text-left px-4 py-2.5 text-xs font-medium text-muted-foreground">Method</th>
-                  <th className="text-left px-4 py-2.5 text-xs font-medium text-muted-foreground">Notes</th>
-                  <th className="text-left px-4 py-2.5 text-xs font-medium text-muted-foreground">By</th>
+                  <th>Date</th>
+                  <th>Type</th>
+                  <th className="!text-right">Amount</th>
+                  <th className="!text-right">Balance</th>
+                  <th>Method</th>
+                  <th>Notes</th>
+                  <th>By</th>
                 </tr>
               </thead>
-              <tbody className="divide-y">
+              <tbody>
                 {transactions.map((tx: any) => (
-                  <tr key={tx._id || tx.id} className="hover:bg-muted/30">
-                    <td className="px-4 py-2.5 text-xs">{format(new Date(tx.createdAt), 'MMM dd, HH:mm')}</td>
-                    <td className="px-4 py-2.5">
+                  <tr key={tx._id || tx.id}>
+                    <td className="whitespace-nowrap text-xs tabular-nums">{format(new Date(tx.createdAt), 'MMM dd, HH:mm')}</td>
+                    <td>
                       <Badge variant={
-                        tx.type === 'deposit' || tx.type === 'refund' ? 'default' :
-                        tx.type === 'withdrawal' || tx.type === 'payment' ? 'destructive' : 'outline'
-                      } className="text-[10px] capitalize">{tx.type}</Badge>
+                        tx.type === 'deposit' || tx.type === 'refund' ? 'success' :
+                        tx.type === 'withdrawal' || tx.type === 'payment' ? 'warning' : 'neutral'
+                      } className="capitalize">{tx.type}</Badge>
                     </td>
-                    <td className={`px-4 py-2.5 font-semibold ${tx.type === 'deposit' || tx.type === 'refund' ? 'text-emerald-600' : 'text-red-600'}`}>
+                    <td className={`whitespace-nowrap text-right font-semibold tabular-nums ${tx.type === 'deposit' || tx.type === 'refund' ? 'text-success' : 'text-foreground'}`}>
                       {tx.type === 'deposit' || tx.type === 'refund' ? '+' : '-'}Le {Math.abs(tx.amount).toLocaleString()}
                     </td>
-                    <td className="px-4 py-2.5 font-mono text-xs">Le {tx.balanceAfter?.toLocaleString() || '-'}</td>
-                    <td className="px-4 py-2.5 text-xs capitalize">{tx.paymentMethod?.replace(/_/g, ' ') || '-'}</td>
-                    <td className="px-4 py-2.5 text-xs text-muted-foreground max-w-[160px] truncate">{tx.notes || '-'}</td>
-                    <td className="px-4 py-2.5 text-xs">{tx.performedBy?.fullName || '-'}</td>
+                    <td className="whitespace-nowrap text-right text-xs tabular-nums">Le {tx.balanceAfter?.toLocaleString() || '-'}</td>
+                    <td className="text-xs capitalize">{tx.paymentMethod?.replace(/_/g, ' ') || '-'}</td>
+                    <td className="max-w-[160px] truncate text-xs text-muted-foreground">{tx.notes || '-'}</td>
+                    <td className="text-xs">{tx.performedBy?.fullName || '-'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
-      </div>
+      </Panel>
     </div>
   );
 }

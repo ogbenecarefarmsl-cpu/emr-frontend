@@ -13,6 +13,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, Panel, StatGrid, StatTile } from '@/components/dashboard/DashboardKit';
 import {
   Dialog,
   DialogContent,
@@ -31,8 +33,6 @@ import { toast } from 'sonner';
 import {
   Calculator,
   CheckCircle2,
-  XCircle,
-  Clock,
   AlertTriangle,
   Loader2,
   Banknote,
@@ -244,267 +244,210 @@ export default function DailyReconciliation() {
     return recDate === selectedDate;
   });
 
-  const statusStyles = {
-    pending: 'bg-status-warning/10 text-status-warning border-status-warning/20',
-    approved: 'bg-status-normal/10 text-status-normal border-status-normal/20',
-    rejected: 'bg-status-critical/10 text-status-critical border-status-critical/20',
+  const statusVariant: Record<string, 'warning' | 'success' | 'critical'> = {
+    pending: 'warning',
+    approved: 'success',
+    rejected: 'critical',
   };
+
+  const varianceClass = (v: number) => (v > 0 ? 'text-critical' : v < 0 ? 'text-success' : '');
+  const grossCollected = (expected?.incomeCash || 0) + (expected?.incomeOrangeMoney || 0) + (expected?.incomeAfrimoney || 0);
+  const expensesTotal = cashExpendituresTotal + orangeExpendituresTotal + afriExpendituresTotal;
+  const outstandingTotal = outstandingData?.summary?.totalOutstanding || 0;
 
   return (
     <RoleLayout
-      title="Daily Reconciliation"
-      subtitle="Submit end-of-day cash reconciliation and record expenses"
+      title="Daily reconciliation"
+      subtitle="Count the drawer at the end of the day and record expenses"
       role="receptionist"
       userName={profile?.fullName}
     >
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-3">
-          <Label className="text-muted-foreground">Select Date</Label>
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <Label htmlFor="recon-date" className="text-sm text-muted-foreground">Date</Label>
           <Input
+            id="recon-date"
             type="date"
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
             max={new Date().toISOString().split('T')[0]}
-            className="w-40"
+            className="h-10 w-44 tabular-nums"
           />
         </div>
-      </div>
 
-      {/* Top Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-        {/* Expected After Expenses */}
-        <div className="bg-card border-l-4 border-l-primary border rounded-lg p-5 flex items-start gap-4">
-          <div className="p-3 rounded-lg bg-primary/10">
-            <Calculator className="w-6 h-6 text-primary" />
-          </div>
-          <div className="flex-1">
-            <p className="text-sm font-medium text-muted-foreground">Net Expected Total</p>
-            <p className="text-3xl font-bold mt-1">
-              Le {netExpectedTotal.toLocaleString()}
-            </p>
-            <p className="text-xs text-muted-foreground mt-1 text-amber-600">
-              {(expected?.incomeCash || 0) + (expected?.incomeOrangeMoney || 0) + (expected?.incomeAfrimoney || 0) > 0
-                ? `Le ${((expected?.incomeCash || 0) + (expected?.incomeOrangeMoney || 0) + (expected?.incomeAfrimoney || 0)).toLocaleString()} (Collected) − Le ${(expected?.totalExpenditures || cashExpendituresTotal + orangeExpendituresTotal + afriExpendituresTotal).toLocaleString()} (Expenses)`
-                : 'Gross collected minus expenditures'}
-            </p>
-          </div>
-        </div>
+        {/* Summary */}
+        <StatGrid className="xl:grid-cols-4">
+          <StatTile
+            label="Net expected total"
+            icon={Calculator}
+            value={`Le ${netExpectedTotal.toLocaleString()}`}
+            hint={grossCollected > 0
+              ? `Le ${grossCollected.toLocaleString()} collected − Le ${(expected?.totalExpenditures || expensesTotal).toLocaleString()} expenses`
+              : 'Collected minus expenses'}
+          />
+          <StatTile
+            label="Collected today"
+            icon={Banknote}
+            value={`Le ${(todayData?.totalIncome || 0).toLocaleString()}`}
+            hint={`From ${todayData?.paymentCount || 0} payments`}
+          />
+          <StatTile label="Expected cash" icon={Banknote} value={`Le ${netExpectedCash.toLocaleString()}`} hint="After cash expenses" />
+          <StatTile label="Expected mobile money" icon={Smartphone} value={`Le ${(netExpectedOrange + netExpectedAfri).toLocaleString()}`} hint="Orange Money and Afrimoney" />
+        </StatGrid>
 
-        {/* Collected Today */}
-        <div className="bg-card border-l-4 border-l-status-normal border rounded-lg p-5 flex items-start gap-4">
-          <div className="p-3 rounded-lg bg-status-normal/10">
-            <Banknote className="w-6 h-6 text-status-normal" />
-          </div>
-          <div className="flex-1">
-            <p className="text-sm font-medium text-muted-foreground">Gross Collected Today</p>
-            <p className="text-3xl font-bold text-status-normal mt-1">
-              Le {(todayData?.totalIncome || 0).toLocaleString()}
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">
-              From {todayData?.paymentCount || 0} payments today
-            </p>
-          </div>
-        </div>
-      </div>
+        <StatGrid className="xl:grid-cols-4">
+          <StatTile
+            label="Expenses"
+            icon={Receipt}
+            value={`Le ${expensesTotal.toLocaleString()}`}
+            hint={`${Array.isArray(expenditures) ? expenditures.length : 0} items`}
+          />
+          <StatTile label="Wallet deposits" icon={Wallet} value={`Le ${walletDeposits.toLocaleString()}`} hint="Included by payment method" />
+          <StatTile label="Treatment plans" icon={CreditCard} value={`Le ${treatmentPlanCollected.toLocaleString()}`} hint="Paid or partly paid today" />
+          <StatTile
+            label="Outstanding"
+            icon={TrendingDown}
+            value={`Le ${outstandingTotal.toLocaleString()}`}
+            hint="All unpaid balances"
+            tone={outstandingTotal > 0 ? 'warning' : 'default'}
+          />
+        </StatGrid>
 
-      {/* Secondary Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-            <Banknote className="w-3 h-3" /> Expected Cash
-          </p>
-          <p className="text-xl font-bold mt-1">
-            Le {netExpectedCash.toLocaleString()}
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">Less cash expenses</p>
-        </div>
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-            <Smartphone className="w-3 h-3 text-orange-500" /> Orange / Afrimoney
-          </p>
-          <p className="text-xl font-bold mt-1">
-            Le {(netExpectedOrange + netExpectedAfri).toLocaleString()}
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">Expected mobile</p>
-        </div>
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-            <Receipt className="w-3 h-3 text-status-critical" /> Total Expenses
-          </p>
-          <p className="text-xl font-bold text-status-critical mt-1">
-            Le {(cashExpendituresTotal + orangeExpendituresTotal + afriExpendituresTotal).toLocaleString()}
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">{Array.isArray(expenditures) ? expenditures.length : 0} items</p>
-        </div>
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-            <Wallet className="w-3 h-3 text-sky-600" /> Wallet Deposits
-          </p>
-          <p className="text-xl font-bold text-sky-700 mt-1">
-            Le {walletDeposits.toLocaleString()}
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">Included by payment method</p>
-        </div>
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-            <CreditCard className="w-3 h-3 text-violet-600" /> Treatment Plans
-          </p>
-          <p className="text-xl font-bold text-violet-700 mt-1">
-            Le {treatmentPlanCollected.toLocaleString()}
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">Paid or partly paid today</p>
-        </div>
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-xs font-medium text-muted-foreground flex items-center gap-1">
-            <TrendingDown className="w-3 h-3 text-amber-600" /> Outstanding
-          </p>
-          <p className="text-xl font-bold text-amber-600 mt-1">
-            Le {(outstandingData?.summary?.totalOutstanding || 0).toLocaleString()}
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            System total pending
-          </p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-        {/* Expenditures Section */}
-        <div className="bg-card border rounded-lg p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-lg flex items-center gap-2">
-              <Receipt className="w-5 h-5 text-muted-foreground" />
-              Expenditures & Expenses
-            </h3>
-            <Button size="sm" onClick={() => setShowAddExpenditure(true)} disabled={!!todayReconciliation}>
-              <Plus className="w-4 h-4 mr-1" /> Add
-            </Button>
-          </div>
-          
-          <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* Expenditures Section */}
+          <Panel
+            title="Expenses"
+            count={Array.isArray(expenditures) ? expenditures.length : undefined}
+            flush
+            actions={
+              <Button variant="outline" className="h-10 gap-1.5" onClick={() => setShowAddExpenditure(true)} disabled={!!todayReconciliation}>
+                <Plus className="h-4 w-4" aria-hidden /> Add expense
+              </Button>
+            }
+          >
             {loadingExp ? (
-              <div className="flex justify-center py-4"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+              <div className="space-y-2 p-4">
+                {[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full" />)}
+              </div>
             ) : Array.isArray(expenditures) && expenditures.length > 0 ? (
-              expenditures.map((exp: any) => {
-                const CatIcon = getCategoryIcon(exp.category);
-                return (
-                  <div key={exp._id || exp.id} className="flex flex-col border rounded-lg p-3 text-sm">
-                    <div className="flex justify-between items-start mb-1">
-                      <p className="font-medium">{exp.description}</p>
-                      <p className="font-bold text-status-critical">Le {Number(exp.amount).toLocaleString()}</p>
-                    </div>
-                    <div className="flex justify-between items-center mt-2">
-                      <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                        <span className="flex items-center gap-1 capitalize"><CatIcon className="w-3.5 h-3.5" /> {exp.category}</span>
-                        <span className="capitalize">{exp.paymentMethod?.replace(/_/g, ' ')}</span>
+              <div>
+                {expenditures.map((exp: any) => {
+                  const CatIcon = getCategoryIcon(exp.category);
+                  return (
+                    <div key={exp._id || exp.id} className="border-b px-4 py-3 text-sm last:border-b-0">
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="min-w-0 font-medium">{exp.description}</p>
+                        <p className="whitespace-nowrap font-semibold tabular-nums">Le {Number(exp.amount).toLocaleString()}</p>
                       </div>
-                      <div className="flex items-center gap-2">
-                        {exp.flagged && (
-                          <Badge variant="outline" className="bg-status-critical/10 text-status-critical text-[10px] py-0">Flagged</Badge>
-                        )}
-                        {!todayReconciliation && !exp.flagged && (
-                          <button onClick={() => handleDeleteExpenditure(exp._id || exp.id)} className="text-muted-foreground hover:text-destructive">
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
+                      <div className="mt-1 flex items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                          <span className="flex items-center gap-1 capitalize"><CatIcon className="h-3.5 w-3.5" aria-hidden /> {exp.category}</span>
+                          <span className="capitalize">{exp.paymentMethod?.replace(/_/g, ' ')}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {exp.flagged && (
+                            <Badge variant="critical">Flagged</Badge>
+                          )}
+                          {!todayReconciliation && !exp.flagged && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handleDeleteExpenditure(exp._id || exp.id)}
+                              className="h-10 w-10 text-muted-foreground hover:text-critical"
+                              aria-label={`Delete expense ${exp.description}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
+                        </div>
                       </div>
+                      {exp.flagged && exp.flagReason && (
+                        <p className="mt-2 w-full rounded-md bg-critical/10 p-2 text-xs text-critical">
+                          <span className="font-semibold">Admin flag:</span> {exp.flagReason}
+                        </p>
+                      )}
                     </div>
-                    {exp.flagged && exp.flagReason && (
-                      <p className="mt-2 text-xs text-status-critical bg-status-critical/10 p-2 rounded w-full">
-                        <strong>Admin Flag:</strong> {exp.flagReason}
-                      </p>
-                    )}
-                  </div>
-                );
-              })
+                  );
+                })}
+              </div>
             ) : (
-              <p className="text-center text-sm text-muted-foreground py-4">No expenditures recorded today</p>
+              <EmptyState
+                icon={Receipt}
+                title="No expenses recorded"
+                description={todayReconciliation ? 'This day is already reconciled.' : 'Add anything paid out of the till today.'}
+              />
             )}
-          </div>
-        </div>
+          </Panel>
 
-        {/* Reconciliation Form */}
-        <div className="space-y-6">
-          <div className="bg-card border rounded-lg p-6">
-            <h3 className="font-semibold text-lg mb-4 flex items-center gap-2">
-              <Calculator className="w-5 h-5 text-muted-foreground" />
-              Final Summary & Count
-            </h3>
-
+          {/* Reconciliation Form */}
+          <Panel title="Drawer count">
             {todayReconciliation ? (
-              <div className="bg-muted rounded-lg p-4">
-                <div className="flex items-center gap-2 mb-2">
-                  <CheckCircle2 className="w-5 h-5 text-status-normal" />
-                  <p className="font-medium">Reconciliation Already Submitted</p>
+              <div className="rounded-lg border bg-muted/40 p-4">
+                <div className="mb-2 flex items-center gap-2">
+                  <CheckCircle2 className="h-5 w-5 text-success" aria-hidden />
+                  <p className="font-medium">Reconciliation already submitted</p>
                 </div>
-                <p className="text-sm text-muted-foreground mb-3">
+                <p className="mb-3 text-sm tabular-nums text-muted-foreground">
                   Submitted on {format(new Date(todayReconciliation.submittedAt), 'MMM dd, yyyy HH:mm')}
                 </p>
-                <div className="flex justify-between items-center">
-                  <Badge
-                    variant="outline"
-                    className={cn('capitalize', statusStyles[todayReconciliation.status as keyof typeof statusStyles])}
-                  >
+                <div className="flex items-center justify-between gap-3">
+                  <Badge variant={statusVariant[todayReconciliation.status] ?? 'neutral'} className="capitalize">
                     {todayReconciliation.status}
                   </Badge>
                   {todayReconciliation.reviewNotes && (
-                    <span className="text-xs text-muted-foreground italic max-w-[200px] truncate text-right">
+                    <span className="max-w-[200px] truncate text-right text-xs text-muted-foreground">
                       Notes: {todayReconciliation.reviewNotes}
                     </span>
                   )}
                 </div>
               </div>
             ) : loadingExpected ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+              <div className="space-y-3">
+                {[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full" />)}
               </div>
             ) : (
               <div className="space-y-4">
                 {/* Actual Amounts */}
-                <div>
-                  <h4 className="font-medium mb-3 flex items-center gap-2">
-                    <Banknote className="w-4 h-4 text-muted-foreground" />
-                    Enter Final Drawer Count (Net)
-                  </h4>
-                  <div className="space-y-3">
-                    <div>
-                      <Label className="flex items-center gap-1">
-                        <Banknote className="w-3.5 h-3.5" /> Cash (Le)
-                      </Label>
-                      <Input
-                        type="number"
-                        placeholder="0.00"
-                        value={actualCash}
-                        onChange={(e) => setActualCash(e.target.value)}
-                        min="0"
-                        step="0.01"
-                      />
-                    </div>
-                    <div>
-                      <Label className="flex items-center gap-1">
-                        <Smartphone className="w-3.5 h-3.5 text-orange-500" /> Orange Money (Le)
-                      </Label>
-                      <Input
-                        type="number"
-                        placeholder="0.00"
-                        value={actualOrangeMoney}
-                        onChange={(e) => setActualOrangeMoney(e.target.value)}
-                        min="0"
-                        step="0.01"
-                      />
-                    </div>
-                    <div>
-                      <Label className="flex items-center gap-1">
-                        <Smartphone className="w-3.5 h-3.5 text-red-500" /> Afrimoney (Le)
-                      </Label>
-                      <Input
-                        type="number"
-                        placeholder="0.00"
-                        value={actualAfrimoney}
-                        onChange={(e) => setActualAfrimoney(e.target.value)}
-                        min="0"
-                        step="0.01"
-                      />
-                    </div>
+                <div className="space-y-3">
+                  <p className="text-sm text-muted-foreground">Enter what is in the drawer now, after expenses.</p>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="actual-cash">Cash (Le)</Label>
+                    <Input
+                      id="actual-cash"
+                      type="number"
+                      placeholder="0.00"
+                      value={actualCash}
+                      onChange={(e) => setActualCash(e.target.value)}
+                      min="0"
+                      step="0.01"
+                      className="h-10 tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="actual-orange">Orange Money (Le)</Label>
+                    <Input
+                      id="actual-orange"
+                      type="number"
+                      placeholder="0.00"
+                      value={actualOrangeMoney}
+                      onChange={(e) => setActualOrangeMoney(e.target.value)}
+                      min="0"
+                      step="0.01"
+                      className="h-10 tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="actual-afri">Afrimoney (Le)</Label>
+                    <Input
+                      id="actual-afri"
+                      type="number"
+                      placeholder="0.00"
+                      value={actualAfrimoney}
+                      onChange={(e) => setActualAfrimoney(e.target.value)}
+                      min="0"
+                      step="0.01"
+                      className="h-10 tabular-nums"
+                    />
                   </div>
                 </div>
 
@@ -512,77 +455,50 @@ export default function DailyReconciliation() {
                 {(actualCash || actualOrangeMoney || actualAfrimoney) && (
                   <div
                     className={cn(
-                      'rounded-lg p-4',
-                      hasVariance
-                        ? 'bg-status-warning/10 border border-status-warning/20'
-                        : 'bg-status-normal/10 border border-status-normal/20'
+                      'rounded-lg border p-4',
+                      hasVariance ? 'border-warning/30 bg-warning/10' : 'border-success/30 bg-success/10'
                     )}
                   >
-                    <div className="flex items-center gap-2 mb-3">
+                    <div className="mb-3 flex items-center gap-2">
                       {hasVariance ? (
                         <>
-                          <AlertTriangle className="w-5 h-5 text-status-warning" />
-                          <h4 className="font-medium">Variance Detected</h4>
+                          <AlertTriangle className="h-5 w-5 text-warning" aria-hidden />
+                          <h4 className="font-medium">Difference found</h4>
                         </>
                       ) : (
                         <>
-                          <CheckCircle2 className="w-5 h-5 text-status-normal" />
+                          <CheckCircle2 className="h-5 w-5 text-success" aria-hidden />
                           <h4 className="font-medium">Balanced</h4>
                         </>
                       )}
                     </div>
-                    <div className="space-y-2 text-sm">
-                      <div className="flex justify-between">
-                        <span className="flex items-center gap-1 text-muted-foreground">
-                          <Banknote className="w-3 h-3" /> Net Cash Variance:
-                        </span>
-                        <span
-                          className={cn(
-                            'font-medium',
-                            cashVariance > 0 ? 'text-status-critical' : cashVariance < 0 ? 'text-status-normal' : ''
-                          )}
-                        >
+                    <div className="space-y-2 text-sm tabular-nums">
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">Cash</span>
+                        <span className={cn('text-right font-medium', varianceClass(cashVariance))}>
                           {cashVariance > 0 ? '+' : ''}Le {cashVariance.toLocaleString()}
-                          {cashVariance > 0 ? ' (Shortage)' : cashVariance < 0 ? ' (Surplus)' : ''}
+                          {cashVariance > 0 ? ' (shortage)' : cashVariance < 0 ? ' (surplus)' : ''}
                         </span>
                       </div>
-                      <div className="flex justify-between">
-                        <span className="flex items-center gap-1 text-muted-foreground">
-                          <Smartphone className="w-3 h-3" /> Orange Money Variance:
-                        </span>
-                        <span
-                          className={cn(
-                            'font-medium',
-                            orangeVariance > 0 ? 'text-status-critical' : orangeVariance < 0 ? 'text-status-normal' : ''
-                          )}
-                        >
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">Orange Money</span>
+                        <span className={cn('text-right font-medium', varianceClass(orangeVariance))}>
                           {orangeVariance > 0 ? '+' : ''}Le {orangeVariance.toLocaleString()}
-                          {orangeVariance > 0 ? ' (Shortage)' : orangeVariance < 0 ? ' (Surplus)' : ''}
+                          {orangeVariance > 0 ? ' (shortage)' : orangeVariance < 0 ? ' (surplus)' : ''}
                         </span>
                       </div>
-                      <div className="flex justify-between">
-                        <span className="flex items-center gap-1 text-muted-foreground">
-                          <Smartphone className="w-3 h-3" /> Afrimoney Variance:
-                        </span>
-                        <span
-                          className={cn(
-                            'font-medium',
-                            afriVariance > 0 ? 'text-status-critical' : afriVariance < 0 ? 'text-status-normal' : ''
-                          )}
-                        >
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">Afrimoney</span>
+                        <span className={cn('text-right font-medium', varianceClass(afriVariance))}>
                           {afriVariance > 0 ? '+' : ''}Le {afriVariance.toLocaleString()}
-                          {afriVariance > 0 ? ' (Shortage)' : afriVariance < 0 ? ' (Surplus)' : ''}
+                          {afriVariance > 0 ? ' (shortage)' : afriVariance < 0 ? ' (surplus)' : ''}
                         </span>
                       </div>
-                      <div className="flex justify-between pt-2 border-t font-bold mt-2">
-                        <span>Total Net Variance:</span>
-                        <span
-                          className={cn(
-                            totalVariance > 0 ? 'text-status-critical' : totalVariance < 0 ? 'text-status-normal' : ''
-                          )}
-                        >
+                      <div className="mt-2 flex justify-between gap-3 border-t pt-2 font-semibold">
+                        <span>Total difference</span>
+                        <span className={cn('text-right', varianceClass(totalVariance))}>
                           {totalVariance > 0 ? '+' : ''}Le {totalVariance.toLocaleString()}
-                          {totalVariance > 0 ? ' — Shortage' : totalVariance < 0 ? ' — Surplus' : ' — Balanced'}
+                          {totalVariance > 0 ? ' shortage' : totalVariance < 0 ? ' surplus' : ' balanced'}
                         </span>
                       </div>
                     </div>
@@ -591,12 +507,13 @@ export default function DailyReconciliation() {
 
                 {/* Notes */}
                 {hasVariance && (
-                  <div>
-                    <Label>
-                      Notes <span className="text-status-critical">*</span>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="recon-notes">
+                      Notes <span className="text-critical">*</span>
                     </Label>
                     <Textarea
-                      placeholder="Explain the variance (required when there's a difference)"
+                      id="recon-notes"
+                      placeholder="Explain the difference (required)"
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
                       rows={3}
@@ -607,18 +524,18 @@ export default function DailyReconciliation() {
                 <Button
                   onClick={handleSubmitReconciliation}
                   disabled={createReconciliation.isPending}
-                  className="w-full"
-                  size="lg"
+                  className="h-11 w-full gap-2"
                 >
-                  {createReconciliation.isPending && (
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  {createReconciliation.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                  ) : (
+                    <Calculator className="h-4 w-4" aria-hidden />
                   )}
-                  <Calculator className="w-4 h-4 mr-2" />
-                  Submit Reconciliation
+                  Submit reconciliation
                 </Button>
               </div>
             )}
-          </div>
+          </Panel>
         </div>
       </div>
 
@@ -626,57 +543,57 @@ export default function DailyReconciliation() {
       <Dialog open={showAddExpenditure} onOpenChange={setShowAddExpenditure}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Record Day's Expenditure</DialogTitle>
+            <DialogTitle className="text-lg">Record an expense</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div>
-              <Label>Description</Label>
-              <Input placeholder="What was purchased/paid for?" value={desc} onChange={e => setDesc(e.target.value)} />
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="exp-desc">Description</Label>
+              <Input id="exp-desc" className="h-10" placeholder="What was bought or paid for?" value={desc} onChange={e => setDesc(e.target.value)} />
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label>Amount (Le)</Label>
-                <Input type="number" min="0" value={amt} onChange={e => setAmt(e.target.value)} placeholder="0" />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="exp-amount">Amount (Le)</Label>
+                <Input id="exp-amount" className="h-10 tabular-nums" type="number" min="0" value={amt} onChange={e => setAmt(e.target.value)} placeholder="0" />
               </div>
-              <div>
+              <div className="space-y-1.5">
                 <Label>Category</Label>
                 <Select value={cat} onValueChange={setCat}>
-                  <SelectTrigger><SelectValue/></SelectTrigger>
+                  <SelectTrigger className="h-10"><SelectValue/></SelectTrigger>
                   <SelectContent>
                     {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label>Payment Method</Label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>Payment method</Label>
                 <Select value={payMethod} onValueChange={setPayMethod}>
-                  <SelectTrigger><SelectValue/></SelectTrigger>
+                  <SelectTrigger className="h-10"><SelectValue/></SelectTrigger>
                   <SelectContent>
                     {PAYMENT_METHODS.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
-              <div>
-                <Label>Receipt / Invoice #</Label>
-                <Input value={receiptNum} onChange={e => setReceiptNum(e.target.value)} placeholder="Optional" />
+              <div className="space-y-1.5">
+                <Label htmlFor="exp-receipt">Receipt or invoice number</Label>
+                <Input id="exp-receipt" className="h-10" value={receiptNum} onChange={e => setReceiptNum(e.target.value)} placeholder="Optional" />
               </div>
             </div>
-            <div>
-              <Label>Vendor</Label>
-              <Input value={vend} onChange={e => setVend(e.target.value)} placeholder="Optional" />
+            <div className="space-y-1.5">
+              <Label htmlFor="exp-vendor">Vendor</Label>
+              <Input id="exp-vendor" className="h-10" value={vend} onChange={e => setVend(e.target.value)} placeholder="Optional" />
             </div>
-            <div>
-              <Label>Additional Notes</Label>
-              <Textarea value={expNotes} onChange={e => setExpNotes(e.target.value)} placeholder="Optional details..." rows={2} />
+            <div className="space-y-1.5">
+              <Label htmlFor="exp-notes">Notes</Label>
+              <Textarea id="exp-notes" value={expNotes} onChange={e => setExpNotes(e.target.value)} placeholder="Optional" rows={2} />
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowAddExpenditure(false)}>Cancel</Button>
-            <Button onClick={handleAddExpenditure} disabled={createExpenditure.isPending}>
-              {createExpenditure.isPending && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
-              Save Expenditure
+            <Button variant="outline" className="h-10" onClick={() => setShowAddExpenditure(false)}>Cancel</Button>
+            <Button className="h-10 gap-2" onClick={handleAddExpenditure} disabled={createExpenditure.isPending}>
+              {createExpenditure.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+              Save expense
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -684,4 +601,3 @@ export default function DailyReconciliation() {
     </RoleLayout>
   );
 }
-

@@ -5,10 +5,24 @@ import { RoleLayout } from '@/components/layout/RoleLayout';
 import { MarDialog } from '@/components/nurse/MarDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, Panel, StatGrid, StatTile } from '@/components/dashboard/DashboardKit';
 import { prescriptionService } from '@/services/prescriptionService';
-import { AlertCircle, Clock, Loader2, Pill, Check, X, ArrowRight } from 'lucide-react';
+import { AlertCircle, Clock, Pill, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
+
+const ROUTE_LABEL: Record<string, string> = {
+  oral: 'Oral',
+  intravenous: 'IV',
+  intramuscular: 'IM',
+  subcutaneous: 'Subcut',
+  topical: 'Topical',
+  inhalation: 'Inhaled',
+  rectal: 'Rectal',
+  sublingual: 'Sublingual',
+};
+
+const routeLabel = (route: string) => ROUTE_LABEL[route] ?? route.charAt(0).toUpperCase() + route.slice(1).replace(/_/g, ' ');
 
 export default function NurseMarPage() {
   const { profile } = useAuth();
@@ -26,83 +40,61 @@ export default function NurseMarPage() {
   const upcoming = marWorklist.filter((rx: any) => rx.nextDueAt && new Date(rx.nextDueAt) > new Date());
   const completed = marWorklist.filter((rx: any) => rx.status === 'completed');
 
+  const open = (rx: any) => {
+    setSelectedPrescription(rx);
+    setMarOpen(true);
+  };
+
+  const sections = [
+    { key: 'due', title: 'Due now', icon: AlertCircle, list: dueNow },
+    { key: 'upcoming', title: 'Upcoming', icon: Clock, list: upcoming },
+    { key: 'completed', title: 'Completed', icon: Check, list: completed },
+  ].filter((section) => section.list.length > 0);
+
   return (
     <RoleLayout
-      title="Medication Rounds"
+      title="Medication rounds"
       subtitle="Medication administration record for all patients"
       role="nurse"
       userName={profile?.fullName}
     >
-      <div className="max-w-6xl space-y-4">
-        {/* Summary badges */}
-        <div className="flex items-center gap-3 flex-wrap">
-          <Badge variant="destructive" className="text-xs">
-            <AlertCircle className="w-3 h-3 mr-1" />Due Now: {dueNow.length}
-          </Badge>
-          <Badge variant="secondary" className="text-xs">
-            <Clock className="w-3 h-3 mr-1" />Upcoming: {upcoming.length}
-          </Badge>
-          <Badge variant="outline" className="text-xs bg-green-50 text-green-700">
-            <Check className="w-3 h-3 mr-1" />Completed: {completed.length}
-          </Badge>
-        </div>
+      <div className="mx-auto max-w-5xl space-y-4">
+        <StatGrid className="grid-cols-3 md:grid-cols-3 xl:grid-cols-3">
+          <StatTile label="Due now" value={dueNow.length} tone={dueNow.length > 0 ? 'critical' : 'default'} />
+          <StatTile label="Upcoming" value={upcoming.length} />
+          <StatTile label="Completed" value={completed.length} />
+        </StatGrid>
 
         {isLoading ? (
-          <div className="flex items-center justify-center py-16">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          </div>
-        ) : marWorklist.length === 0 ? (
-          <div className="text-center py-16 text-muted-foreground">
-            <Pill className="h-12 w-12 mx-auto mb-4 opacity-30" />
-            <p className="font-medium">No medications to administer</p>
-            <p className="text-sm mt-1">All prescriptions are up to date</p>
-          </div>
-        ) : (
-          <ScrollArea className="max-h-[calc(100vh-280px)]">
-            <div className="space-y-4">
-              {/* Due Now */}
-              {dueNow.length > 0 && (
-                <div>
-                  <h3 className="text-sm font-semibold text-red-600 mb-2 flex items-center gap-1.5">
-                    <AlertCircle className="w-4 h-4" /> Due Now
-                  </h3>
-                  <div className="space-y-2">
-                    {dueNow.map((rx: any) => (
-                      <MarWorklistCard key={rx._id} rx={rx} onAdminister={() => { setSelectedPrescription(rx); setMarOpen(true); }} />
-                    ))}
+          <Panel title="Medicines" flush>
+            <div className="space-y-4 p-4" aria-busy="true" aria-label="Loading medicines">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="flex items-center justify-between gap-3">
+                  <div className="flex-1 space-y-1.5">
+                    <Skeleton className="h-4 w-1/2" />
+                    <Skeleton className="h-3 w-1/3" />
                   </div>
+                  <Skeleton className="h-10 w-24" />
                 </div>
-              )}
-
-              {/* Upcoming */}
-              {upcoming.length > 0 && (
-                <div>
-                  <h3 className="text-sm font-semibold text-amber-600 mb-2 flex items-center gap-1.5">
-                    <Clock className="w-4 h-4" /> Upcoming
-                  </h3>
-                  <div className="space-y-2">
-                    {upcoming.map((rx: any) => (
-                      <MarWorklistCard key={rx._id} rx={rx} onAdminister={() => { setSelectedPrescription(rx); setMarOpen(true); }} />
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Completed Today */}
-              {completed.length > 0 && (
-                <div>
-                  <h3 className="text-sm font-semibold text-green-600 mb-2 flex items-center gap-1.5">
-                    <Check className="w-4 h-4" /> Completed
-                  </h3>
-                  <div className="space-y-2">
-                    {completed.map((rx: any) => (
-                      <MarWorklistCard key={rx._id} rx={rx} onAdminister={() => { setSelectedPrescription(rx); setMarOpen(true); }} />
-                    ))}
-                  </div>
-                </div>
-              )}
+              ))}
             </div>
-          </ScrollArea>
+          </Panel>
+        ) : marWorklist.length === 0 ? (
+          <Panel>
+            <EmptyState
+              icon={Pill}
+              title="No medicines to give"
+              description="All prescriptions are up to date. New doses appear here when a doctor prescribes."
+            />
+          </Panel>
+        ) : (
+          sections.map((section) => (
+            <Panel key={section.key} icon={section.icon} title={section.title} count={section.list.length} flush>
+              {section.list.map((rx: any) => (
+                <MarWorklistRow key={rx._id} rx={rx} onAdminister={() => open(rx)} />
+              ))}
+            </Panel>
+          ))
         )}
       </div>
 
@@ -115,11 +107,10 @@ export default function NurseMarPage() {
   );
 }
 
-function MarWorklistCard({ rx, onAdminister }: { rx: any; onAdminister: () => void }) {
+function MarWorklistRow({ rx, onAdminister }: { rx: any; onAdminister: () => void }) {
   const patient = rx.patientId;
   const firstItem = rx.items?.[0];
   const route = firstItem?.route || 'oral';
-  const isInjectable = ['intravenous', 'intramuscular', 'subcutaneous'].includes(route);
   const progress = rx.totalDoses > 0 ? Math.round((rx.dosesGiven / rx.totalDoses) * 100) : 0;
   const isCompleted = rx.status === 'completed';
   const isDue = rx.nextDueAt && new Date(rx.nextDueAt) <= new Date();
@@ -127,68 +118,66 @@ function MarWorklistCard({ rx, onAdminister }: { rx: any; onAdminister: () => vo
   const lastAdmin = rx.administrationLog?.[rx.administrationLog.length - 1];
 
   return (
-    <div className={cn(
-      'border rounded-lg p-4 transition-colors',
-      isCompleted ? 'bg-green-50 border-green-200' : isDue ? 'bg-red-50 border-red-200' : 'bg-card'
-    )}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-semibold text-sm">{patient?.firstName} {patient?.lastName}</span>
-            <Badge variant="outline" className="text-[10px] font-mono">{patient?.patientId}</Badge>
-            {rx.isAdmitted && (
-              <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700">
-                {rx.admissionNumber || 'Admitted'}
-              </Badge>
-            )}
-            <Badge variant="outline" className={cn('text-[10px]', isInjectable ? 'bg-purple-50 text-purple-700' : 'bg-gray-50 text-gray-700')}>
-              {route.toUpperCase()}
+    <div className="relative flex flex-col gap-3 border-b px-4 py-3 last:border-b-0 sm:flex-row sm:items-start">
+      {isDue && !isCompleted && <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-critical" aria-hidden />}
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-medium">{patient?.firstName} {patient?.lastName}</span>
+          <span className="text-xs tabular-nums text-muted-foreground">{patient?.patientId}</span>
+          {rx.isAdmitted && <Badge variant="info">{rx.admissionNumber || 'Admitted'}</Badge>}
+          <Badge variant="neutral">{routeLabel(route)}</Badge>
+          {isDue && !isCompleted && (
+            <Badge variant="critical">
+              <AlertCircle className="mr-1 h-3 w-3" aria-hidden="true" />
+              Due now
             </Badge>
-          </div>
-          <p className="text-sm mt-1 font-medium">
-            {firstItem?.medicationName} — {firstItem?.strengthPerDose}
-          </p>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            {firstItem?.dosesPerDay}x/day × {firstItem?.durationDays} days
-          </p>
-
-          {/* Progress bar */}
-          <div className="flex items-center gap-2 mt-2">
-            <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
-              <div
-                className={cn('h-full rounded-full transition-all', isCompleted ? 'bg-green-500' : 'bg-primary')}
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-            <span className="text-xs text-muted-foreground shrink-0">
-              {rx.dosesGiven}/{rx.totalDoses}
-            </span>
-          </div>
-
-          {lastAdmin && (
-            <p className={cn('text-xs mt-1.5 font-medium', lastAdmin.refused ? 'text-rose-600' : 'text-primary')}>
-              {lastAdmin.refused ? 'Refused' : 'Last given'}: {new Date(lastAdmin.administeredAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-              {lastAdmin.administeredByName && ` by ${lastAdmin.administeredByName}`}
-            </p>
           )}
         </div>
+        <p className="mt-1 text-sm font-medium">
+          {firstItem?.medicationName}
+          {firstItem?.strengthPerDose && <span className="tabular-nums"> · {firstItem.strengthPerDose}</span>}
+        </p>
+        <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+          {firstItem?.dosesPerDay} times a day for {firstItem?.durationDays} days
+        </p>
 
-        <div className="shrink-0">
-          {isCompleted ? (
-            <Badge className="bg-green-100 text-green-700">
-              <Check className="w-3 h-3 mr-1" /> Done
-            </Badge>
-          ) : (
-            <Button
-              size="sm"
-              variant={isDue ? 'default' : 'outline'}
-              onClick={onAdminister}
-            >
-              {isDue ? 'Give Now' : 'Administer'}
-              <ArrowRight className="w-3 h-3 ml-1" />
-            </Button>
-          )}
+        <div className="mt-2 flex items-center gap-2">
+          <div
+            className="h-1.5 max-w-xs flex-1 overflow-hidden rounded-full bg-muted"
+            role="progressbar"
+            aria-valuenow={progress}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Doses given"
+          >
+            <div
+              className={cn('h-full rounded-full transition-all', isCompleted ? 'bg-success' : 'bg-primary')}
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+            {rx.dosesGiven} of {rx.totalDoses} doses
+          </span>
         </div>
+
+        {lastAdmin && (
+          <p className={cn('mt-1.5 text-xs tabular-nums', lastAdmin.refused ? 'font-medium text-warning' : 'text-muted-foreground')}>
+            {lastAdmin.refused ? 'Refused' : 'Last given'}: {new Date(lastAdmin.administeredAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+            {lastAdmin.administeredByName && ` by ${lastAdmin.administeredByName}`}
+          </p>
+        )}
+      </div>
+
+      <div className="shrink-0">
+        {isCompleted ? (
+          <Badge variant="success">
+            <Check className="mr-1 h-3 w-3" aria-hidden="true" /> Done
+          </Badge>
+        ) : (
+          <Button className="h-10 w-full sm:w-auto" variant={isDue ? 'default' : 'outline'} onClick={onAdminister}>
+            {isDue ? 'Give now' : 'Record dose'}
+          </Button>
+        )}
       </div>
     </div>
   );

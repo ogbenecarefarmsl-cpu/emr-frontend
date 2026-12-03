@@ -6,12 +6,11 @@ import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Card, CardContent } from '@/components/ui/card';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, Panel, StatGrid, StatTile } from '@/components/dashboard/DashboardKit';
 import { prescriptionService } from '@/services/prescriptionService';
-import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
-import { Pill, Search, ArrowRight, User, Clock, CheckCircle, Loader2 } from 'lucide-react';
+import { Pill, Search, ArrowRight, Clock, CheckCircle } from 'lucide-react';
 
 const patientName = (p: any) => p ? `${p.firstName || ''} ${p.lastName || ''}`.trim() || 'Unknown' : 'Unknown';
 
@@ -70,115 +69,99 @@ export default function ReceptionDispensingQueue() {
       userName={profile?.fullName}
     >
       <div className="space-y-4">
-        {/* Stats */}
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-          <Card>
-            <CardContent className="p-4 flex items-center gap-3">
-              <div className="p-2 bg-amber-100 rounded-lg">
-                <Clock className="w-5 h-5 text-amber-600" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{groupedReadyToDispense.length}</p>
-                <p className="text-xs text-muted-foreground">Patients Ready</p>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4 flex items-center gap-3">
-              <div className="p-2 bg-green-100 rounded-lg">
-                <CheckCircle className="w-5 h-5 text-green-600" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{dispensed.length}</p>
-                <p className="text-xs text-muted-foreground">Dispensed Today</p>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4 flex items-center gap-3">
-              <div className="p-2 bg-blue-100 rounded-lg">
-                <Pill className="w-5 h-5 text-blue-600" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{prescriptions.length}</p>
-                <p className="text-xs text-muted-foreground">Total Prescriptions</p>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Search */}
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input
-            placeholder="Search by patient name or Rx number..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-9"
+        <StatGrid className="md:grid-cols-3 xl:grid-cols-3">
+          <StatTile
+            label="Patients ready"
+            value={groupedReadyToDispense.length}
+            icon={Clock}
+            tone={groupedReadyToDispense.length > 0 ? 'warning' : 'default'}
           />
-        </div>
+          <StatTile label="Dispensed today" value={dispensed.length} icon={CheckCircle} />
+          <StatTile label="All prescriptions" value={prescriptions.length} icon={Pill} />
+        </StatGrid>
 
-        {/* Queue */}
-        {isLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+        <Panel
+          title="Ready to dispense"
+          count={filtered.length}
+          flush
+          actions={
+            <div className="relative hidden w-64 sm:block">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <Input
+                placeholder="Filter by name or Rx number"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="h-9 pl-9"
+                aria-label="Filter prescriptions"
+              />
+            </div>
+          }
+        >
+          <div className="relative border-b p-3 sm:hidden">
+            <Search className="absolute left-6 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input
+              placeholder="Filter by name or Rx number"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="h-10 pl-9"
+              aria-label="Filter prescriptions"
+            />
           </div>
-        ) : filtered.length === 0 ? (
-          <div className="text-center py-12 text-muted-foreground">
-            <Pill className="w-10 h-10 mx-auto mb-3 opacity-30" />
-            <p className="text-sm">
-              {searchTerm ? 'No matching prescriptions found' : 'No prescriptions ready to dispense'}
-            </p>
-          </div>
-        ) : (
-          <ScrollArea className="h-[calc(100vh-320px)]">
-            <div className="space-y-2">
+
+          {isLoading ? (
+            <div className="space-y-2 p-4">
+              {[0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full rounded-lg" />)}
+            </div>
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              icon={Pill}
+              title={searchTerm ? 'No matching prescriptions' : 'Nothing to dispense'}
+              description={searchTerm ? 'Try another name or Rx number.' : 'Paid prescriptions show up here as soon as they are paid.'}
+              action={searchTerm ? <Button variant="outline" className="h-10" onClick={() => setSearchTerm('')}>Clear filter</Button> : undefined}
+            />
+          ) : (
+            <div>
               {filtered.map((group: any) => {
                 const pName = patientName(group.patient);
                 const date = group.earliestDate ? format(new Date(group.earliestDate), 'dd MMM, HH:mm') : '';
                 const rxIds = group.prescriptions.map((rx: any) => rx._id).join(',');
                 const primaryRx = group.prescriptions[0];
+                const go = () => navigate(`/reception/dispense/${primaryRx._id}?rxIds=${encodeURIComponent(rxIds)}`);
 
                 return (
-                  <Card
+                  <div
                     key={group.patientId}
-                    className="hover:shadow-md transition-shadow cursor-pointer"
-                    onClick={() => navigate(`/reception/dispense/${primaryRx._id}?rxIds=${encodeURIComponent(rxIds)}`)}
+                    role="button"
+                    tabIndex={0}
+                    onClick={go}
+                    onKeyDown={(e) => { if (e.key === 'Enter') go(); }}
+                    className="flex cursor-pointer items-center gap-3 border-b px-4 py-3 last:border-b-0 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
                   >
-                    <CardContent className="p-4">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="p-2 bg-purple-100 rounded-lg shrink-0">
-                            <Pill className="w-4 h-4 text-purple-600" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="font-semibold text-sm truncate">{pName}</span>
-                              <Badge variant="outline" className="text-[10px] shrink-0">
-                                {group.prescriptions.length} Rx
-                              </Badge>
-                            </div>
-                            <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
-                              <span>{group.itemCount} item{group.itemCount !== 1 ? 's' : ''}</span>
-                              <span>Le {group.total.toLocaleString()}</span>
-                              <span>{date}</span>
-                            </div>
-                            <p className="text-[11px] text-muted-foreground mt-1 truncate">
-                              {group.prescriptions.map((rx: any) => rx.prescriptionNumber).join(', ')}
-                            </p>
-                          </div>
-                        </div>
-                        <Button size="sm" variant="default" className="shrink-0 gap-1">
-                          Dispense <ArrowRight className="w-3 h-3" />
-                        </Button>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-sm font-medium">{pName}</span>
+                        <Badge variant="neutral" className="shrink-0 tabular-nums">
+                          {group.prescriptions.length} Rx
+                        </Badge>
                       </div>
-                    </CardContent>
-                  </Card>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums text-muted-foreground">
+                        <span>{group.itemCount} item{group.itemCount !== 1 ? 's' : ''}</span>
+                        <span>Le {group.total.toLocaleString()}</span>
+                        <span>{date}</span>
+                      </div>
+                      <p className="mt-1 truncate text-xs text-muted-foreground">
+                        {group.prescriptions.map((rx: any) => rx.prescriptionNumber).join(', ')}
+                      </p>
+                    </div>
+                    <Button className="h-10 shrink-0 gap-1">
+                      Dispense <ArrowRight className="h-4 w-4" aria-hidden />
+                    </Button>
+                  </div>
                 );
               })}
             </div>
-          </ScrollArea>
-        )}
+          )}
+        </Panel>
       </div>
     </RoleLayout>
   );

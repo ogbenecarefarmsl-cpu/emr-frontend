@@ -4,8 +4,8 @@ import { useAuth } from '@/context/AuthContext';
 import { useActiveTests } from '@/hooks/useTestCatalog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
-import { Card } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, Panel } from '@/components/dashboard/DashboardKit';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Loader2, Search, Printer, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -217,110 +217,118 @@ export default function PriceListPage() {
 
   return (
     <RoleLayout
-      title="Price List"
+      title="Price list"
       subtitle="Select tests to quote prices and print"
       role={currentRole as any}
       userName={profile?.fullName}
     >
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-3 mb-4">
-        <div className="relative flex-1 min-w-[200px] max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input
-            placeholder="Search by name, code or category..."
-            className="pl-10"
-            value={searchTerm}
-            onChange={e => setSearchTerm(e.target.value)}
-          />
-        </div>
-        <div className="flex items-center gap-2">
-          <Checkbox id="select-all" checked={allSelected} onCheckedChange={toggleAll} />
-          <label htmlFor="select-all" className="text-sm cursor-pointer select-none">Select all</label>
-        </div>
-        {selectedIds.size > 0 && (
-          <Badge variant="secondary" className="gap-1 pr-1">
-            {selectedIds.size} selected
-            <button onClick={() => setSelectedIds(new Set())} className="hover:text-destructive ml-1">
-              <X className="w-3 h-3" />
-            </button>
-          </Badge>
-        )}
-        <Button onClick={handlePrint} disabled={isPrinting}>
-          {isPrinting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Printer className="w-4 h-4 mr-2" />}
-          {selectedIds.size > 0 ? `Print Selected (${selectedIds.size})` : 'Print All'}
-        </Button>
-      </div>
-
-      {/* Running total */}
-      {selectedIds.size > 0 && (
-        <div className="mb-4 px-4 py-3 rounded-lg bg-primary/5 border border-primary/20 flex items-center justify-between">
-          <span className="text-sm text-muted-foreground">
-            {selectedIds.size} test{selectedIds.size !== 1 ? 's' : ''} selected
-          </span>
-          <span className="text-xl font-bold text-primary">{formatCurrency(selectedTotal)}</span>
-        </div>
-      )}
-
-      {/* Test list */}
-      {isLoading ? (
-        <div className="flex justify-center py-12">
-          <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {Object.entries(groupedTests)
-            .sort(([a], [bb]) => a.localeCompare(bb))
-            .map(([category, items]) => (
-              <Card key={category} className="overflow-hidden">
-                <div className="bg-muted px-4 py-2 flex items-center justify-between">
-                  <h3 className="font-semibold text-sm uppercase tracking-wide">{category}</h3>
-                  <Badge variant="outline">{items.length} test{items.length !== 1 ? 's' : ''}</Badge>
-                </div>
-                <div className="divide-y">
-                  {items.map((t: any) => {
-                    const id = t.id || t._id;
-                    const checked = selectedIds.has(id);
-                    return (
-                      <div
-                        key={id}
-                        className={cn(
-                          'flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-muted/30 transition-colors',
-                          checked && 'bg-primary/5'
-                        )}
-                        onClick={() => toggleTest(id)}
-                      >
-                        <Checkbox
-                          checked={checked}
-                          onCheckedChange={() => toggleTest(id)}
-                          onClick={e => e.stopPropagation()}
-                        />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs bg-muted px-1.5 py-0.5 rounded text-muted-foreground">
-                              {t.code}
-                            </span>
-                            <span className="font-medium text-sm truncate">{t.name}</span>
-                          </div>
-                          {t.sampleType && (
-                            <p className="text-xs text-muted-foreground mt-0.5">{t.sampleType}</p>
-                          )}
-                        </div>
-                        <span className={cn('font-bold text-sm whitespace-nowrap', checked && 'text-primary')}>
-                          {formatCurrency(t.price || 0)}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </Card>
-            ))}
-          {Object.keys(groupedTests).length === 0 && (
-            <p className="text-center text-muted-foreground py-12">No tests found</p>
+      <div className="space-y-4">
+        {/* Toolbar */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative min-w-0 flex-1 basis-full sm:basis-auto sm:max-w-md">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input
+              placeholder="Filter by name, code or category"
+              aria-label="Filter tests"
+              className="h-10 pl-10"
+              value={searchTerm}
+              onChange={e => setSearchTerm(e.target.value)}
+            />
+          </div>
+          <div className="flex h-10 items-center gap-2">
+            <Checkbox id="select-all" checked={allSelected} onCheckedChange={toggleAll} />
+            <label htmlFor="select-all" className="cursor-pointer select-none text-sm">Select all</label>
+          </div>
+          {selectedIds.size > 0 && (
+            <Button variant="ghost" className="h-10 gap-1 text-muted-foreground" onClick={() => setSelectedIds(new Set())}>
+              <X className="h-4 w-4" aria-hidden />
+              Clear {selectedIds.size} selected
+            </Button>
           )}
+          <Button className="h-10 sm:ml-auto" onClick={handlePrint} disabled={isPrinting}>
+            {isPrinting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> : <Printer className="mr-2 h-4 w-4" aria-hidden />}
+            {selectedIds.size > 0 ? `Print selected (${selectedIds.size})` : 'Print all'}
+          </Button>
         </div>
-      )}
+
+        {/* Running total */}
+        {selectedIds.size > 0 && (
+          <div className="flex items-center justify-between rounded-lg border bg-card px-4 py-3">
+            <span className="text-sm text-muted-foreground tabular-nums">
+              {selectedIds.size} test{selectedIds.size !== 1 ? 's' : ''} selected
+            </span>
+            <span className="text-xl font-semibold tabular-nums">{formatCurrency(selectedTotal)}</span>
+          </div>
+        )}
+
+        {/* Test list */}
+        {isLoading ? (
+          <div className="space-y-2">
+            {[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-12 w-full" />)}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {Object.entries(groupedTests)
+              .sort(([a], [bb]) => a.localeCompare(bb))
+              .map(([category, items]) => (
+                <Panel
+                  key={category}
+                  title={category}
+                  count={items.length}
+                  flush
+                >
+                  <div className="divide-y">
+                    {items.map((t: any) => {
+                      const id = t.id || t._id;
+                      const checked = selectedIds.has(id);
+                      return (
+                        <div
+                          key={id}
+                          className={cn(
+                            'flex min-h-12 cursor-pointer items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50',
+                            checked && 'bg-accent'
+                          )}
+                          onClick={() => toggleTest(id)}
+                        >
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={() => toggleTest(id)}
+                            onClick={e => e.stopPropagation()}
+                            aria-label={`Select ${t.name}`}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                                {t.code}
+                              </span>
+                              <span className="truncate text-sm font-medium">{t.name}</span>
+                            </div>
+                            {t.sampleType && (
+                              <p className="mt-0.5 text-xs text-muted-foreground">{t.sampleType}</p>
+                            )}
+                          </div>
+                          <span className="whitespace-nowrap text-right text-sm font-semibold tabular-nums">
+                            {formatCurrency(t.price || 0)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </Panel>
+              ))}
+            {Object.keys(groupedTests).length === 0 && (
+              <section className="rounded-lg border bg-card">
+                <EmptyState
+                  icon={Search}
+                  title={searchTerm ? 'No tests match this filter' : 'No tests in the price list'}
+                  description={searchTerm ? 'Try another name, code or category.' : 'Active tests from the test catalogue show up here.'}
+                  action={searchTerm ? <Button variant="outline" className="h-10" onClick={() => setSearchTerm('')}>Clear filter</Button> : undefined}
+                />
+              </section>
+            )}
+          </div>
+        )}
+      </div>
     </RoleLayout>
   );
 }
-
-

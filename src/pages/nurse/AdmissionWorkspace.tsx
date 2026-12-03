@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -32,6 +32,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, StatTile } from '@/components/dashboard/DashboardKit';
+import { PatientBanner } from '@/components/clinical/PatientBanner';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
@@ -41,10 +44,16 @@ import { admissionLocation, patientName } from '@/components/nurse/nurseUtils';
 
 import {
   Activity, Pill, Droplet, FileText, ClipboardList, AlertTriangle,
-  LogOut, ArrowRightLeft, Heart, Plus, Loader2, Save, Send, User,
-  CheckCircle, Clock, Stethoscope, BedDouble, Handshake, Printer,
+  LogOut, ArrowRightLeft, Heart, Plus, Loader2, Save,
+  CheckCircle, Stethoscope, Handshake, Printer,
   Wind, Square,
 } from 'lucide-react';
+
+/** "awaiting_payment" -> "Awaiting payment" */
+const toSentence = (value: unknown) => {
+  const text = String(value ?? '').replace(/_/g, ' ').trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
 
 interface Props {
   admissionId: string;
@@ -156,8 +165,20 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
 
   if (isLoading || !admission) {
     return (
-      <div className="bg-card border rounded-xl shadow-sm flex items-center justify-center h-96">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+      <div className="space-y-4 rounded-lg border bg-card p-4" aria-busy="true" aria-label="Loading admission">
+        <div className="flex items-center gap-3">
+          <Skeleton className="h-11 w-11 rounded-full" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-5 w-48" />
+            <Skeleton className="h-4 w-32" />
+          </div>
+        </div>
+        <Skeleton className="h-10 w-full" />
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <Skeleton className="h-28" />
+          <Skeleton className="h-28" />
+          <Skeleton className="h-28" />
+        </div>
       </div>
     );
   }
@@ -344,188 +365,179 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
   const activeOxygen = oxygenTherapies.filter((t: any) => t.status === 'active');
   const totalOxygenCost = oxygenTherapies.reduce((sum: number, t: any) => sum + (t.totalCost || 0), 0);
 
+  const allAllergies = [...(admission.allergies || []), ...(patient?.allergies || [])].filter((v: string, i: number, a: string[]) => v && a.indexOf(v) === i);
+  const netMl = fluidBalance?.netMl ?? 0;
+  const tabTrigger = 'h-10 shrink-0 gap-1.5 rounded-none border-b-2 border-transparent px-3 text-muted-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none';
+  const headRow = 'bg-muted/50 hover:bg-muted/50';
+  const head = 'h-9 whitespace-nowrap text-xs font-medium text-muted-foreground';
+
   return (
-    <div className="bg-card border rounded-xl shadow-sm">
+    <div className="overflow-hidden rounded-lg border bg-card">
       {/* Header: patient banner */}
-      <div className="px-5 py-4 border-b bg-gradient-to-r from-primary/5 to-transparent">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <User className="w-5 h-5 text-primary" />
-              <h2 className="text-lg font-semibold">
-                {patient?.firstName} {patient?.lastName}
-              </h2>
-              <Badge variant="outline">{admission.admissionNumber}</Badge>
-              <Badge className="bg-primary/80 capitalize">
-                {admission.wardType}{admission.bedNumber ? ` · ${admission.bedNumber}` : ''}
-              </Badge>
-              {admission.codeStatus && admission.codeStatus !== 'full_code' && (
-                <Badge variant="destructive" className="uppercase">{admission.codeStatus}</Badge>
-              )}
-            </div>
-            <div className="flex items-center gap-4 mt-1 text-sm text-muted-foreground">
-              <span>{patient?.patientId}</span>
-              <span>·</span>
-              <span>{patient?.gender || 'N/A'}</span>
-              <span>·</span>
-              <span>{patient?.age ? `${patient.age} yrs` : 'Age N/A'}</span>
-              <span>·</span>
-              <span>Admitted {fmtTime(admission.admittedAt)}</span>
-            </div>
-            {(admission.allergies?.length > 0 || patient?.allergies?.length > 0) && (
-              <div className="flex items-center gap-1 mt-2">
-                <AlertTriangle className="w-3.5 h-3.5 text-red-500" />
-                <span className="text-xs text-red-600 font-medium">
-                  Allergies: {[...(admission.allergies || []), ...(patient?.allergies || [])].filter((v, i, a) => a.indexOf(v) === i).join(', ')}
-                </span>
-              </div>
-            )}
-            {admission.precautions?.length > 0 && (
-              <div className="flex items-center gap-1 mt-1">
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
-                <span className="text-xs text-amber-700 font-medium">
-                  Precautions: {admission.precautions.join(', ')}
-                </span>
-              </div>
-            )}
-          </div>
-          <div className="flex gap-2 flex-shrink-0">
-            <Button size="sm" variant="outline" onClick={() => setTransferOpen(true)}>
-              <ArrowRightLeft className="w-3.5 h-3.5 mr-1.5" />
+      <PatientBanner
+        patient={{ ...patient, allergies: allAllergies }}
+        showJourney={false}
+        coverage={
+          <span className="tabular-nums">
+            {admission.admissionNumber} · <span className="capitalize">{admission.wardType}</span>
+            {admission.bedNumber ? ` · Bed ${admission.bedNumber}` : ''}
+          </span>
+        }
+        actions={
+          <>
+            <Button variant="outline" className="h-10" onClick={() => setTransferOpen(true)}>
+              <ArrowRightLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />
               Transfer
             </Button>
-            <Button size="sm" variant="destructive" onClick={() => setDischargeOpen(true)}>
-              <LogOut className="w-3.5 h-3.5 mr-1.5" />
+            <Button variant="outline" className="h-10" onClick={() => setDischargeOpen(true)}>
+              <LogOut className="mr-1.5 h-4 w-4" aria-hidden="true" />
               Discharge
             </Button>
             {onClose && (
-              <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
+              <Button variant="ghost" className="h-10" onClick={onClose}>Close</Button>
             )}
-          </div>
-        </div>
+          </>
+        }
+      />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2 text-sm text-muted-foreground md:px-5">
+        <span className="tabular-nums">Admitted {fmtTime(admission.admittedAt)}</span>
+        {admission.codeStatus && admission.codeStatus !== 'full_code' && (
+          <Badge variant="critical">
+            Code status: {String(admission.codeStatus).replace(/_/g, ' ').length <= 4
+              ? String(admission.codeStatus).toUpperCase()
+              : String(admission.codeStatus).replace(/_/g, ' ')}
+          </Badge>
+        )}
+        {admission.precautions?.length > 0 && (
+          <span className="inline-flex items-center gap-1 font-medium text-warning">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Precautions: {admission.precautions.join(', ')}
+          </span>
+        )}
       </div>
 
       {/* Tabs */}
       <Tabs value={tab} onValueChange={(v) => setTab(v as TabKey)}>
-        <div className="px-5 pt-3 border-b overflow-x-auto no-scrollbar">
-          <TabsList className="bg-transparent h-auto p-0 gap-1 flex-nowrap min-w-max">
-            <TabsTrigger value="overview" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
-              <Activity className="w-3.5 h-3.5 mr-1.5" />Overview
+        <div className="overflow-x-auto border-b px-2 md:px-3">
+          <TabsList className="h-auto min-w-max flex-nowrap justify-start gap-0 rounded-none bg-transparent p-0">
+            <TabsTrigger value="overview" className={tabTrigger}>
+              <Activity className="h-4 w-4" aria-hidden="true" />Overview
             </TabsTrigger>
-            <TabsTrigger value="vitals" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
-              <Heart className="w-3.5 h-3.5 mr-1.5" />Vitals
-              {vitalsLog.length > 0 && <Badge variant="secondary" className="ml-1.5 h-4 min-w-4 text-[10px]">{vitalsLog.length}</Badge>}
+            <TabsTrigger value="vitals" className={tabTrigger}>
+              <Heart className="h-4 w-4" aria-hidden="true" />Vitals
+              {vitalsLog.length > 0 && <TabCount n={vitalsLog.length} />}
             </TabsTrigger>
-            <TabsTrigger value="clinical" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
-              <Stethoscope className="w-3.5 h-3.5 mr-1.5" />Clinical Notes
-              {clinicalNotes.length > 0 && <Badge variant="secondary" className="ml-1.5 h-4 min-w-4 text-[10px]">{clinicalNotes.length}</Badge>}
+            <TabsTrigger value="clinical" className={tabTrigger}>
+              <Stethoscope className="h-4 w-4" aria-hidden="true" />Clinical notes
+              {clinicalNotes.length > 0 && <TabCount n={clinicalNotes.length} />}
             </TabsTrigger>
-            <TabsTrigger value="meds" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
-              <Pill className="w-3.5 h-3.5 mr-1.5" />MAR
-              {medsLog.length > 0 && <Badge variant="secondary" className="ml-1.5 h-4 min-w-4 text-[10px]">{medsLog.length}</Badge>}
+            <TabsTrigger value="meds" className={tabTrigger}>
+              <Pill className="h-4 w-4" aria-hidden="true" />Medicines
+              {medsLog.length > 0 && <TabCount n={medsLog.length} />}
             </TabsTrigger>
-            <TabsTrigger value="fluids" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
-              <Droplet className="w-3.5 h-3.5 mr-1.5" />Fluids
+            <TabsTrigger value="fluids" className={tabTrigger}>
+              <Droplet className="h-4 w-4" aria-hidden="true" />Fluids
             </TabsTrigger>
-            <TabsTrigger value="notes" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
-              <FileText className="w-3.5 h-3.5 mr-1.5" />Notes
-              {nursingNotes.length > 0 && <Badge variant="secondary" className="ml-1.5 h-4 min-w-4 text-[10px]">{nursingNotes.length}</Badge>}
+            <TabsTrigger value="notes" className={tabTrigger}>
+              <FileText className="h-4 w-4" aria-hidden="true" />Nursing notes
+              {nursingNotes.length > 0 && <TabCount n={nursingNotes.length} />}
             </TabsTrigger>
-            <TabsTrigger value="handover" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
-              <Handshake className="w-3.5 h-3.5 mr-1.5" />Handover
-              {shiftHandovers.length > 0 && <Badge variant="secondary" className="ml-1.5 h-4 min-w-4 text-[10px]">{shiftHandovers.length}</Badge>}
+            <TabsTrigger value="handover" className={tabTrigger}>
+              <Handshake className="h-4 w-4" aria-hidden="true" />Handover
+              {shiftHandovers.length > 0 && <TabCount n={shiftHandovers.length} />}
             </TabsTrigger>
-            <TabsTrigger value="care-plan" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
-              <ClipboardList className="w-3.5 h-3.5 mr-1.5" />Care Plan
-              {activeCarePlanItems.length > 0 && <Badge className="ml-1.5 h-4 min-w-4 text-[10px] bg-amber-500">{activeCarePlanItems.length}</Badge>}
+            <TabsTrigger value="care-plan" className={tabTrigger}>
+              <ClipboardList className="h-4 w-4" aria-hidden="true" />Care plan
+              {activeCarePlanItems.length > 0 && <TabCount n={activeCarePlanItems.length} />}
             </TabsTrigger>
-            <TabsTrigger value="incidents" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
-              <AlertTriangle className="w-3.5 h-3.5 mr-1.5" />Incidents
-              {incidents.length > 0 && <Badge variant="destructive" className="ml-1.5 h-4 min-w-4 text-[10px]">{incidents.length}</Badge>}
+            <TabsTrigger value="incidents" className={tabTrigger}>
+              <AlertTriangle className="h-4 w-4" aria-hidden="true" />Incidents
+              {incidents.length > 0 && <TabCount n={incidents.length} tone="warning" />}
             </TabsTrigger>
           </TabsList>
         </div>
 
         {/* ---------- Overview ---------- */}
-        <TabsContent value="overview" className="p-5 mt-0 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="border rounded-lg p-4 bg-card">
-              <p className="text-xs text-muted-foreground">Admission Reason</p>
-              <p className="text-sm font-medium mt-1">{admission.admissionReason}</p>
+        <TabsContent value="overview" className="mt-0 space-y-4 p-4 md:p-5">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div className="rounded-md border p-4">
+              <p className="text-xs font-medium text-muted-foreground">Reason for admission</p>
+              <p className="mt-1 text-sm font-medium">{admission.admissionReason}</p>
               {admission.diagnosis && (
                 <>
-                  <p className="text-xs text-muted-foreground mt-3">Diagnosis</p>
-                  <p className="text-sm mt-1">{admission.diagnosis}</p>
+                  <p className="mt-3 text-xs font-medium text-muted-foreground">Diagnosis</p>
+                  <p className="mt-1 text-sm">{admission.diagnosis}</p>
                 </>
               )}
             </div>
-            <div className="border rounded-lg p-4 bg-card">
-              <p className="text-xs text-muted-foreground">Latest Vitals</p>
+            <div className="rounded-md border p-4">
+              <p className="text-xs font-medium text-muted-foreground">Latest vitals</p>
               {latestVitals ? (
-                <div className="mt-2 space-y-1 text-sm">
-                  {latestVitals.temperature != null && <div>T: <span className="font-medium">{latestVitals.temperature}°C</span></div>}
-                  {latestVitals.bloodPressure && <div>BP: <span className="font-medium">{latestVitals.bloodPressure}</span></div>}
-                  {latestVitals.heartRate != null && <div>HR: <span className="font-medium">{latestVitals.heartRate} bpm</span></div>}
-                  {latestVitals.oxygenSaturation != null && <div>SpO2: <span className="font-medium">{latestVitals.oxygenSaturation}%</span></div>}
-                  <p className="text-xs text-muted-foreground mt-1">{fmtTime(latestVitals.recordedAt)}</p>
+                <div className="mt-2 space-y-1 text-sm tabular-nums">
+                  {latestVitals.temperature != null && <div>Temp <span className="font-medium">{latestVitals.temperature}°C</span></div>}
+                  {latestVitals.bloodPressure && <div>BP <span className="font-medium">{latestVitals.bloodPressure}</span></div>}
+                  {latestVitals.heartRate != null && <div>HR <span className="font-medium">{latestVitals.heartRate} bpm</span></div>}
+                  {latestVitals.oxygenSaturation != null && <div>SpO2 <span className="font-medium">{latestVitals.oxygenSaturation}%</span></div>}
+                  <p className="mt-1 text-xs text-muted-foreground">{fmtTime(latestVitals.recordedAt)}</p>
                 </div>
               ) : (
-                <p className="text-sm text-muted-foreground mt-2">No vitals recorded</p>
+                <p className="mt-2 text-sm text-muted-foreground">No vitals recorded</p>
               )}
             </div>
-            <div className="border rounded-lg p-4 bg-card">
-              <p className="text-xs text-muted-foreground">Fluid Balance (24h)</p>
+            <div className="rounded-md border p-4">
+              <p className="text-xs font-medium text-muted-foreground">Fluid balance (24 h)</p>
               {fluidBalance ? (
-                <div className="mt-2 space-y-1 text-sm">
-                  <div>Intake: <span className="font-medium text-green-600">+{fluidBalance.totalIntakeMl} mL</span></div>
-                  <div>Output: <span className="font-medium text-blue-600">-{fluidBalance.totalOutputMl} mL</span></div>
+                <div className="mt-2 space-y-1 text-sm tabular-nums">
+                  <div className="flex justify-between"><span>Intake</span><span className="font-medium">+{fluidBalance.totalIntakeMl} mL</span></div>
+                  <div className="flex justify-between"><span>Output</span><span className="font-medium">-{fluidBalance.totalOutputMl} mL</span></div>
                   <Separator className="my-1" />
-                  <div>Net: <span className={cn('font-semibold', (fluidBalance.netMl ?? 0) >= 0 ? 'text-green-600' : 'text-red-600')}>
-                    {(fluidBalance.netMl ?? 0) >= 0 ? '+' : ''}{fluidBalance.netMl} mL
-                  </span></div>
+                  <div className="flex justify-between">
+                    <span>Net</span>
+                    <span className="font-semibold">{netMl >= 0 ? '+' : ''}{fluidBalance.netMl} mL</span>
+                  </div>
                 </div>
               ) : (
-                <p className="text-sm text-muted-foreground mt-2">No entries</p>
+                <p className="mt-2 text-sm text-muted-foreground">No entries</p>
               )}
             </div>
           </div>
 
           {/* Quick actions */}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => setVitalsOpen(true)}><Heart className="w-3.5 h-3.5 mr-1.5" />Record Vitals</Button>
-            <Button size="sm" variant="outline" onClick={() => setMedsOpen(true)}><Pill className="w-3.5 h-3.5 mr-1.5" />Administer Med</Button>
-            <Button size="sm" variant="outline" onClick={() => setFluidOpen(true)}><Droplet className="w-3.5 h-3.5 mr-1.5" />Record Fluid</Button>
-            <Button size="sm" variant="outline" onClick={() => setNoteOpen(true)}><FileText className="w-3.5 h-3.5 mr-1.5" />Add Note</Button>
-            <Button size="sm" variant="outline" onClick={() => setHandoverOpen(true)}><Handshake className="w-3.5 h-3.5 mr-1.5" />Shift Handover</Button>
-            <Button size="sm" variant="outline" onClick={() => setCarePlanOpen(true)}><ClipboardList className="w-3.5 h-3.5 mr-1.5" />Add Care Plan</Button>
-            <Button size="sm" variant="outline" onClick={() => setIncidentOpen(true)}><AlertTriangle className="w-3.5 h-3.5 mr-1.5" />Report Incident</Button>
-            <Button size="sm" variant="outline" onClick={() => setOxygenOpen(true)}><Wind className="w-3.5 h-3.5 mr-1.5" />Oxygen Therapy</Button>
+            <Button className="h-10" onClick={() => setVitalsOpen(true)}><Heart className="mr-1.5 h-4 w-4" aria-hidden="true" />Record vitals</Button>
+            <Button className="h-10" variant="outline" onClick={() => setMedsOpen(true)}><Pill className="mr-1.5 h-4 w-4" aria-hidden="true" />Give medicine</Button>
+            <Button className="h-10" variant="outline" onClick={() => setFluidOpen(true)}><Droplet className="mr-1.5 h-4 w-4" aria-hidden="true" />Record fluid</Button>
+            <Button className="h-10" variant="outline" onClick={() => setNoteOpen(true)}><FileText className="mr-1.5 h-4 w-4" aria-hidden="true" />Add note</Button>
+            <Button className="h-10" variant="outline" onClick={() => setHandoverOpen(true)}><Handshake className="mr-1.5 h-4 w-4" aria-hidden="true" />Hand over</Button>
+            <Button className="h-10" variant="outline" onClick={() => setCarePlanOpen(true)}><ClipboardList className="mr-1.5 h-4 w-4" aria-hidden="true" />Add care plan</Button>
+            <Button className="h-10" variant="outline" onClick={() => setIncidentOpen(true)}><AlertTriangle className="mr-1.5 h-4 w-4" aria-hidden="true" />Report incident</Button>
+            <Button className="h-10" variant="outline" onClick={() => setOxygenOpen(true)}><Wind className="mr-1.5 h-4 w-4" aria-hidden="true" />Start oxygen</Button>
           </div>
 
           {/* Oxygen therapy summary */}
           {oxygenTherapies.length > 0 && (
-            <div className="border rounded-lg p-4">
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-sm font-semibold flex items-center gap-1.5">
-                  <Wind className="w-4 h-4 text-blue-500" />Oxygen Therapy
-                  {activeOxygen.length > 0 && <Badge className="bg-blue-500 ml-1">{activeOxygen.length} active</Badge>}
+            <div className="rounded-md border">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+                <p className="flex items-center gap-2 text-sm font-semibold">
+                  <Wind className="h-4 w-4 text-muted-foreground" aria-hidden="true" />Oxygen therapy
+                  {activeOxygen.length > 0 && <Badge variant="info" className="tabular-nums">{activeOxygen.length} active</Badge>}
                 </p>
-                <span className="text-sm font-medium">Total: Le {totalOxygenCost.toLocaleString()}</span>
+                <span className="text-sm font-medium tabular-nums">Total Le {totalOxygenCost.toLocaleString()}</span>
               </div>
-              <div className="space-y-2">
+              <div>
                 {oxygenTherapies.map((t: any, i: number) => (
-                  <div key={i} className={cn('flex items-center justify-between text-sm p-2 rounded', t.status === 'active' ? 'bg-blue-50' : 'bg-muted/50')}>
-                    <div>
+                  <div key={i} className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-sm last:border-b-0">
+                    <div className="tabular-nums">
                       <span className="font-medium">{t.litersPerMinute} L/min</span>
-                      <span className="text-muted-foreground mx-1.5">·</span>
-                      <span>{t.hoursPerDay}h/day × {t.days} days</span>
-                      <span className="text-muted-foreground mx-1.5">·</span>
+                      <span className="mx-1.5 text-muted-foreground">·</span>
+                      <span>{t.hoursPerDay} h a day for {t.days} days</span>
+                      <span className="mx-1.5 text-muted-foreground">·</span>
                       <span className="font-medium">Le {(t.totalCost || 0).toLocaleString()}</span>
-                      {t.status === 'stopped' && <Badge variant="secondary" className="ml-2">Stopped</Badge>}
+                      {t.status === 'stopped' && <Badge variant="neutral" className="ml-2">Stopped</Badge>}
                     </div>
                     {t.status === 'active' && (
-                      <Button size="sm" variant="ghost" className="h-7 text-red-600" onClick={() => handleStopOxygen(i)}>
-                        <Square className="w-3 h-3 mr-1" />Stop
+                      <Button variant="outline" className="h-10 text-critical hover:text-critical" onClick={() => handleStopOxygen(i)}>
+                        <Square className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />Stop oxygen
                       </Button>
                     )}
                   </div>
@@ -535,40 +547,38 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
           )}
 
           {totalOxygenCost > 0 && (
-            <div className="border rounded-lg p-4 bg-amber-50">
-              <p className="text-sm font-semibold mb-2 flex items-center gap-1.5">
-                <Wind className="w-4 h-4 text-amber-600" />Charges Summary
-              </p>
-              <div className="space-y-1 text-sm">
+            <div className="rounded-md border bg-muted/30 p-4">
+              <p className="mb-2 text-sm font-semibold">Charges</p>
+              <div className="space-y-1 text-sm tabular-nums">
                 {oxygenTherapies.filter((t: any) => t.status === 'active').length > 0 && (
                   <div className="flex justify-between">
-                    <span>Oxygen Therapy ({oxygenTherapies.filter((t: any) => t.status === 'active').length} active)</span>
+                    <span>Oxygen therapy ({oxygenTherapies.filter((t: any) => t.status === 'active').length} active)</span>
                     <span className="font-medium">Le {oxygenTherapies.filter((t: any) => t.status === 'active').reduce((s: number, t: any) => s + (t.totalCost || 0), 0).toLocaleString()}</span>
                   </div>
                 )}
                 {oxygenTherapies.filter((t: any) => t.status !== 'active').length > 0 && (
                   <div className="flex justify-between text-muted-foreground">
-                    <span>Oxygen Therapy (completed/stopped)</span>
+                    <span>Oxygen therapy (completed or stopped)</span>
                     <span>Le {oxygenTherapies.filter((t: any) => t.status !== 'active').reduce((s: number, t: any) => s + (t.totalCost || 0), 0).toLocaleString()}</span>
                   </div>
                 )}
-                <div className="flex justify-between font-bold text-base border-t pt-1 mt-1">
-                  <span>Total O2 Cost</span>
+                <div className="mt-1 flex justify-between border-t pt-1 font-semibold">
+                  <span>Total oxygen cost</span>
                   <span>Le {totalOxygenCost.toLocaleString()}</span>
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground mt-2">Charges will be billed at reception upon discharge. O2 rate: Le {oxygenHourlyRate.toLocaleString()}/hour.</p>
+              <p className="mt-2 text-xs text-muted-foreground tabular-nums">Billed at reception on discharge. Oxygen rate: Le {oxygenHourlyRate.toLocaleString()} an hour.</p>
             </div>
           )}
 
           {activeCarePlanItems.length > 0 && (
-            <div className="border rounded-lg p-4">
-              <p className="text-sm font-semibold mb-2">Active Care Plan</p>
+            <div className="rounded-md border p-4">
+              <p className="mb-2 text-sm font-semibold">Active care plan</p>
               <ul className="space-y-2">
                 {activeCarePlanItems.slice(0, 3).map((item: any, i: number) => (
                   <li key={i} className="text-sm">
                     <span className="font-medium">{item.problem}</span>
-                    {item.goal && <span className="text-muted-foreground"> — goal: {item.goal}</span>}
+                    {item.goal && <span className="text-muted-foreground"> · Goal: {item.goal}</span>}
                   </li>
                 ))}
               </ul>
@@ -577,37 +587,32 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
         </TabsContent>
 
         {/* ---------- Clinical Notes Timeline ---------- */}
-        <TabsContent value="clinical" className="p-5 mt-0 space-y-4">
-          <div>
-            <h3 className="font-semibold text-sm">Doctor and Nurse Clinical Notes</h3>
-            <p className="text-xs text-muted-foreground mt-1">
-              Consultation SOAP, ward round notes, and nursing SOAP notes for this admission visit.
-            </p>
-          </div>
+        <TabsContent value="clinical" className="mt-0 space-y-4 p-4 md:p-5">
+          <TabHeading title="Doctor and nurse notes" description="Consultation, ward round and nursing notes for this admission." />
           {clinicalNotes.length === 0 ? (
-            <div className="text-center py-10 text-muted-foreground text-sm">No clinical notes saved for this admission yet</div>
+            <EmptyState icon={Stethoscope} title="No clinical notes yet" description="Notes the doctor or nurses save for this admission appear here." />
           ) : (
             <ScrollArea className="max-h-[500px]">
               <div className="space-y-3 pr-2">
                 {clinicalNotes.map((note: any) => (
-                  <div key={note._id} className="border rounded-lg p-4 bg-muted/10">
-                    <div className="flex items-center justify-between gap-3 mb-2">
+                  <div key={note._id} className="rounded-md border p-4">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <Badge variant="outline" className="capitalize">{String(note.noteType || '').replace(/_/g, ' ')}</Badge>
+                        <Badge variant="neutral">{toSentence(note.noteType)}</Badge>
                         <p className="text-xs text-muted-foreground">
                           {note.doctorId?.fullName || note.nurseId?.fullName || note.nurseId?.fullName || 'Clinical staff'}
                         </p>
                       </div>
-                      <p className="text-xs text-muted-foreground">{fmtTime(note.createdAt)}</p>
+                      <p className="text-xs tabular-nums text-muted-foreground">{fmtTime(note.createdAt)}</p>
                     </div>
                     <div className="space-y-2 text-sm">
-                      {note.chiefComplaint && <div><span className="font-semibold text-blue-600">S:</span> {note.chiefComplaint}</div>}
+                      {note.chiefComplaint && <SoapLine label="S">{note.chiefComplaint}</SoapLine>}
                       {note.historyPresentIllness && note.historyPresentIllness !== note.chiefComplaint && (
-                        <div><span className="font-semibold text-blue-600">History:</span> {note.historyPresentIllness}</div>
+                        <SoapLine label="History">{note.historyPresentIllness}</SoapLine>
                       )}
-                      {note.physicalExamination && <div><span className="font-semibold text-green-600">O:</span> {note.physicalExamination}</div>}
-                      {note.diagnosis && <div><span className="font-semibold text-purple-600">A:</span> {note.diagnosis}</div>}
-                      {note.treatmentPlan && <div><span className="font-semibold text-orange-600">P:</span> {note.treatmentPlan}</div>}
+                      {note.physicalExamination && <SoapLine label="O">{note.physicalExamination}</SoapLine>}
+                      {note.diagnosis && <SoapLine label="A">{note.diagnosis}</SoapLine>}
+                      {note.treatmentPlan && <SoapLine label="P">{note.treatmentPlan}</SoapLine>}
                     </div>
                   </div>
                 ))}
@@ -617,48 +622,50 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
         </TabsContent>
 
         {/* ---------- Vitals ---------- */}
-        <TabsContent value="vitals" className="p-5 mt-0 space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="font-semibold text-sm">Vital Signs Log</h3>
-            <Button size="sm" onClick={() => setVitalsOpen(true)}>
-              <Plus className="w-3.5 h-3.5 mr-1.5" />Record
-            </Button>
-          </div>
+        <TabsContent value="vitals" className="mt-0 space-y-4 p-4 md:p-5">
+          <TabHeading
+            title="Vital signs"
+            action={
+              <Button className="h-10" onClick={() => setVitalsOpen(true)}>
+                <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Record vitals
+              </Button>
+            }
+          />
           {vitalsLog.length > 0 && (
             <VitalsTrends vitalsHistory={vitalsLog.map((v: any) => ({ ...v, date: v.recordedAt }))} />
           )}
           {vitalsLog.length === 0 ? (
-            <div className="text-center py-10 text-muted-foreground text-sm">No vitals recorded yet</div>
+            <EmptyState icon={Heart} title="No vitals recorded yet" description="Record the first set of observations for this admission." />
           ) : (
-            <div className="border rounded-lg overflow-hidden">
-              <Table>
+            <div className="overflow-hidden rounded-md border">
+              <Table className="tabular-nums">
                 <TableHeader>
-                  <TableRow>
-                    <TableHead>Time</TableHead>
-                    <TableHead>Temp</TableHead>
-                    <TableHead>BP</TableHead>
-                    <TableHead>HR</TableHead>
-                    <TableHead>RR</TableHead>
-                    <TableHead>SpO2</TableHead>
-                    <TableHead>Pain</TableHead>
-                    <TableHead>Glucose</TableHead>
-                    <TableHead>LOC</TableHead>
-                    <TableHead>By</TableHead>
+                  <TableRow className={headRow}>
+                    <TableHead className={head}>Time</TableHead>
+                    <TableHead className={head}>Temp</TableHead>
+                    <TableHead className={head}>BP</TableHead>
+                    <TableHead className={head}>HR</TableHead>
+                    <TableHead className={head}>RR</TableHead>
+                    <TableHead className={head}>SpO2</TableHead>
+                    <TableHead className={head}>Pain</TableHead>
+                    <TableHead className={head}>Glucose</TableHead>
+                    <TableHead className={head}>Alertness</TableHead>
+                    <TableHead className={head}>By</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {[...vitalsLog].reverse().map((v: any, i: number) => (
                     <TableRow key={i}>
-                      <TableCell className="text-xs whitespace-nowrap">{fmtTime(v.recordedAt)}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs">{fmtTime(v.recordedAt)}</TableCell>
                       <TableCell>{v.temperature != null ? `${v.temperature}°` : '—'}</TableCell>
-                      <TableCell>{v.bloodPressure || '—'}</TableCell>
+                      <TableCell className="whitespace-nowrap">{v.bloodPressure || '—'}</TableCell>
                       <TableCell>{v.heartRate ?? '—'}</TableCell>
                       <TableCell>{v.respiratoryRate ?? '—'}</TableCell>
                       <TableCell>{v.oxygenSaturation != null ? `${v.oxygenSaturation}%` : '—'}</TableCell>
                       <TableCell>{v.painScale ?? '—'}</TableCell>
                       <TableCell>{v.bloodGlucose ?? '—'}</TableCell>
                       <TableCell>{v.consciousnessLevel || '—'}</TableCell>
-                      <TableCell className="text-xs">{v.recordedBy?.fullName || '—'}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs">{v.recordedBy?.fullName || '—'}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -668,47 +675,49 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
         </TabsContent>
 
         {/* ---------- Medication Administration Record ---------- */}
-        <TabsContent value="meds" className="p-5 mt-0">
-          <div className="flex justify-between items-center mb-3">
-            <h3 className="font-semibold text-sm">Medication Administration Record (MAR)</h3>
-            <Button size="sm" onClick={() => setMedsOpen(true)}>
-              <Plus className="w-3.5 h-3.5 mr-1.5" />Administer
-            </Button>
-          </div>
+        <TabsContent value="meds" className="mt-0 space-y-4 p-4 md:p-5">
+          <TabHeading
+            title="Medicines given"
+            action={
+              <Button className="h-10" onClick={() => setMedsOpen(true)}>
+                <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Give medicine
+              </Button>
+            }
+          />
           {medsLog.length === 0 ? (
-            <div className="text-center py-10 text-muted-foreground text-sm">No medications administered yet</div>
+            <EmptyState icon={Pill} title="No medicines given yet" description="Each dose you give or hold is recorded here." />
           ) : (
-            <div className="border rounded-lg overflow-hidden">
+            <div className="overflow-hidden rounded-md border">
               <Table>
                 <TableHeader>
-                  <TableRow>
-                    <TableHead>Time</TableHead>
-                    <TableHead>Medication</TableHead>
-                    <TableHead>Dose</TableHead>
-                    <TableHead>Route</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Notes</TableHead>
-                    <TableHead>By</TableHead>
+                  <TableRow className={headRow}>
+                    <TableHead className={head}>Time</TableHead>
+                    <TableHead className={head}>Medicine</TableHead>
+                    <TableHead className={head}>Dose</TableHead>
+                    <TableHead className={head}>Route</TableHead>
+                    <TableHead className={head}>Status</TableHead>
+                    <TableHead className={head}>Notes</TableHead>
+                    <TableHead className={head}>By</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {[...medsLog].reverse().map((m: any, i: number) => (
                     <TableRow key={i}>
-                      <TableCell className="text-xs whitespace-nowrap">{fmtTime(m.administeredAt)}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs tabular-nums">{fmtTime(m.administeredAt)}</TableCell>
                       <TableCell className="font-medium">{m.medicationName}</TableCell>
-                      <TableCell>{m.dosage}</TableCell>
-                      <TableCell><Badge variant="outline">{m.route || '—'}</Badge></TableCell>
+                      <TableCell className="whitespace-nowrap tabular-nums">{m.dosage}</TableCell>
+                      <TableCell><Badge variant="neutral">{m.route || '—'}</Badge></TableCell>
                       <TableCell>
                         {m.refused ? (
-                          <Badge variant="destructive">Refused</Badge>
+                          <Badge variant="warning">Refused</Badge>
                         ) : (
-                          <Badge className="bg-green-500">Given</Badge>
+                          <Badge variant="success">Given</Badge>
                         )}
                       </TableCell>
-                      <TableCell className="text-xs max-w-xs truncate">
+                      <TableCell className="max-w-xs truncate text-xs">
                         {m.refused ? m.refusalReason : m.notes || '—'}
                       </TableCell>
-                      <TableCell className="text-xs">{m.administeredBy?.fullName || '—'}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs">{m.administeredBy?.fullName || '—'}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -718,60 +727,45 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
         </TabsContent>
 
         {/* ---------- Fluid Balance ---------- */}
-        <TabsContent value="fluids" className="p-5 mt-0 space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="font-semibold text-sm">Intake / Output Chart</h3>
-            <Button size="sm" onClick={() => setFluidOpen(true)}>
-              <Plus className="w-3.5 h-3.5 mr-1.5" />Add Entry
-            </Button>
-          </div>
+        <TabsContent value="fluids" className="mt-0 space-y-4 p-4 md:p-5">
+          <TabHeading
+            title="Intake and output"
+            action={
+              <Button className="h-10" onClick={() => setFluidOpen(true)}>
+                <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Add entry
+              </Button>
+            }
+          />
 
           {fluidBalance && (
             <div className="space-y-3">
               <div className="grid grid-cols-3 gap-3">
-                <div className="border rounded-lg p-4 bg-green-50">
-                  <p className="text-xs text-green-700">Total Intake</p>
-                  <p className="text-xl font-semibold text-green-700">+{fluidBalance.totalIntakeMl} mL</p>
-                </div>
-                <div className="border rounded-lg p-4 bg-blue-50">
-                  <p className="text-xs text-blue-700">Total Output</p>
-                  <p className="text-xl font-semibold text-blue-700">-{fluidBalance.totalOutputMl} mL</p>
-                </div>
-                <div className={cn(
-                  'border rounded-lg p-4',
-                  (fluidBalance.netMl ?? 0) >= 0 ? 'bg-emerald-50' : 'bg-red-50',
-                )}>
-                  <p className={cn('text-xs', (fluidBalance.netMl ?? 0) >= 0 ? 'text-emerald-700' : 'text-red-700')}>Net Balance</p>
-                  <p className={cn(
-                    'text-xl font-semibold',
-                    (fluidBalance.netMl ?? 0) >= 0 ? 'text-emerald-700' : 'text-red-700',
-                  )}>
-                    {(fluidBalance.netMl ?? 0) >= 0 ? '+' : ''}{fluidBalance.netMl} mL
-                  </p>
-                </div>
+                <StatTile label="Intake" value={`+${fluidBalance.totalIntakeMl} mL`} />
+                <StatTile label="Output" value={`-${fluidBalance.totalOutputMl} mL`} />
+                <StatTile label="Net balance" value={`${netMl >= 0 ? '+' : ''}${fluidBalance.netMl} mL`} />
               </div>
               {(() => {
                 const max = Math.max(Number(fluidBalance.totalIntakeMl || 0), Number(fluidBalance.totalOutputMl || 0), 1);
                 const intakePct = (Number(fluidBalance.totalIntakeMl || 0) / max) * 100;
                 const outputPct = (Number(fluidBalance.totalOutputMl || 0) / max) * 100;
                 return (
-                  <div className="border rounded-lg p-4 bg-muted/10">
-                    <p className="text-xs text-muted-foreground mb-2">Intake vs Output</p>
+                  <div className="rounded-md border p-4">
+                    <p className="mb-2 text-xs font-medium text-muted-foreground">Intake compared with output</p>
                     <div className="space-y-2">
                       <div>
-                        <div className="flex justify-between text-[10px] text-green-700 mb-0.5">
+                        <div className="mb-0.5 flex justify-between text-xs tabular-nums">
                           <span>Intake</span><span>{fluidBalance.totalIntakeMl} mL</span>
                         </div>
-                        <div className="h-2 bg-green-100 rounded overflow-hidden">
-                          <div className="h-full bg-green-500" style={{ width: `${intakePct}%` }} />
+                        <div className="h-2 overflow-hidden rounded bg-muted">
+                          <div className="h-full bg-primary" style={{ width: `${intakePct}%` }} />
                         </div>
                       </div>
                       <div>
-                        <div className="flex justify-between text-[10px] text-blue-700 mb-0.5">
+                        <div className="mb-0.5 flex justify-between text-xs tabular-nums">
                           <span>Output</span><span>{fluidBalance.totalOutputMl} mL</span>
                         </div>
-                        <div className="h-2 bg-blue-100 rounded overflow-hidden">
-                          <div className="h-full bg-blue-500" style={{ width: `${outputPct}%` }} />
+                        <div className="h-2 overflow-hidden rounded bg-muted">
+                          <div className="h-full bg-muted-foreground/60" style={{ width: `${outputPct}%` }} />
                         </div>
                       </div>
                     </div>
@@ -782,37 +776,35 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
           )}
 
           {fluidsLog.length === 0 ? (
-            <div className="text-center py-10 text-muted-foreground text-sm">No fluid entries yet</div>
+            <EmptyState icon={Droplet} title="No fluid entries yet" description="Record what goes in and what comes out." />
           ) : (
-            <div className="border rounded-lg overflow-hidden">
+            <div className="overflow-hidden rounded-md border">
               <Table>
                 <TableHeader>
-                  <TableRow>
-                    <TableHead>Time</TableHead>
-                    <TableHead>Direction</TableHead>
-                    <TableHead>Fluid</TableHead>
-                    <TableHead className="text-right">Volume</TableHead>
-                    <TableHead>Route</TableHead>
-                    <TableHead>Notes</TableHead>
-                    <TableHead>By</TableHead>
+                  <TableRow className={headRow}>
+                    <TableHead className={head}>Time</TableHead>
+                    <TableHead className={head}>In or out</TableHead>
+                    <TableHead className={head}>Fluid</TableHead>
+                    <TableHead className={cn(head, 'text-right')}>Volume</TableHead>
+                    <TableHead className={head}>Route</TableHead>
+                    <TableHead className={head}>Notes</TableHead>
+                    <TableHead className={head}>By</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {[...fluidsLog].reverse().map((f: any, i: number) => (
                     <TableRow key={i}>
-                      <TableCell className="text-xs whitespace-nowrap">{fmtTime(f.recordedAt)}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs tabular-nums">{fmtTime(f.recordedAt)}</TableCell>
                       <TableCell>
-                        <Badge className={cn(f.direction === 'intake' ? 'bg-green-500' : 'bg-blue-500')}>
-                          {f.direction}
-                        </Badge>
+                        <Badge variant="neutral">{f.direction === 'intake' ? 'Intake' : 'Output'}</Badge>
                       </TableCell>
                       <TableCell>{f.fluidType}</TableCell>
-                      <TableCell className="text-right font-medium">
+                      <TableCell className="whitespace-nowrap text-right font-medium tabular-nums">
                         {f.direction === 'intake' ? '+' : '-'}{f.volumeMl} mL
                       </TableCell>
                       <TableCell>{f.route || '—'}</TableCell>
-                      <TableCell className="text-xs max-w-xs truncate">{f.notes || '—'}</TableCell>
-                      <TableCell className="text-xs">{f.recordedBy?.fullName || '—'}</TableCell>
+                      <TableCell className="max-w-xs truncate text-xs">{f.notes || '—'}</TableCell>
+                      <TableCell className="whitespace-nowrap text-xs">{f.recordedBy?.fullName || '—'}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -822,32 +814,34 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
         </TabsContent>
 
         {/* ---------- Nursing Notes (SOAP) ---------- */}
-        <TabsContent value="notes" className="p-5 mt-0 space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="font-semibold text-sm">Nursing Notes</h3>
-            <Button size="sm" onClick={() => setNoteOpen(true)}>
-              <Plus className="w-3.5 h-3.5 mr-1.5" />Add Note
-            </Button>
-          </div>
+        <TabsContent value="notes" className="mt-0 space-y-4 p-4 md:p-5">
+          <TabHeading
+            title="Nursing notes"
+            action={
+              <Button className="h-10" onClick={() => setNoteOpen(true)}>
+                <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Add note
+              </Button>
+            }
+          />
           {nursingNotes.length === 0 ? (
-            <div className="text-center py-10 text-muted-foreground text-sm">No notes yet</div>
+            <EmptyState icon={FileText} title="No nursing notes yet" description="Write a SOAP or narrative note for this patient." />
           ) : (
             <ScrollArea className="max-h-[500px]">
               <div className="space-y-3 pr-2">
                 {[...nursingNotes].reverse().map((n: any, i: number) => (
-                  <div key={i} className="border rounded-lg p-4 bg-muted/10">
-                    <div className="flex items-center justify-between mb-2">
-                      <p className="text-xs text-muted-foreground">{fmtTime(n.authoredAt)}</p>
+                  <div key={i} className="rounded-md border p-4">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <p className="text-xs tabular-nums text-muted-foreground">{fmtTime(n.authoredAt)}</p>
                       <p className="text-xs font-medium">{n.authoredBy?.fullName || ''}</p>
                     </div>
                     {n.narrative ? (
-                      <p className="text-sm whitespace-pre-line">{n.narrative}</p>
+                      <p className="whitespace-pre-line text-sm">{n.narrative}</p>
                     ) : (
                       <div className="space-y-2 text-sm">
-                        {n.subjective && <div><span className="font-semibold text-blue-600">S:</span> {n.subjective}</div>}
-                        {n.objective && <div><span className="font-semibold text-green-600">O:</span> {n.objective}</div>}
-                        {n.assessment && <div><span className="font-semibold text-purple-600">A:</span> {n.assessment}</div>}
-                        {n.plan && <div><span className="font-semibold text-orange-600">P:</span> {n.plan}</div>}
+                        {n.subjective && <SoapLine label="S">{n.subjective}</SoapLine>}
+                        {n.objective && <SoapLine label="O">{n.objective}</SoapLine>}
+                        {n.assessment && <SoapLine label="A">{n.assessment}</SoapLine>}
+                        {n.plan && <SoapLine label="P">{n.plan}</SoapLine>}
                       </div>
                     )}
                   </div>
@@ -858,72 +852,72 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
         </TabsContent>
 
         {/* ---------- Shift Handover ---------- */}
-        <TabsContent value="handover" className="p-5 mt-0 space-y-4">
-          <div className="flex justify-between items-center">
-            <div>
-              <h3 className="font-semibold text-sm">Shift Handover</h3>
-              <p className="text-xs text-muted-foreground mt-1">Structured handoff for the next nursing team.</p>
-            </div>
-            <div className="flex gap-2">
-              {shiftHandovers.length > 0 && (
-                <Button size="sm" variant="outline" onClick={() => {
-                  const printable = document.getElementById('handover-print-area');
-                  if (!printable) return;
-                  const win = window.open('', '_blank', 'width=800,height=900');
-                  if (!win) return;
-                  win.document.write(`<!doctype html><html><head><title>Handover - ${patientName(patient)} - ${admission?.admissionNumber}</title>
-                    <style>
-                      body{font-family:Arial,sans-serif;padding:24px;color:#000}
-                      h1{font-size:18px;margin:0 0 4px 0}
-                      h2{font-size:14px;margin:18px 0 4px 0;border-bottom:1px solid #ccc;padding-bottom:2px}
-                      .meta{font-size:11px;color:#555;margin-bottom:12px}
-                      .handover{border:1px solid #ddd;padding:12px;margin-bottom:12px;border-radius:4px;page-break-inside:avoid}
-                      .label{font-weight:bold}
-                      .row{margin:2px 0}
-                      .badge{display:inline-block;padding:2px 6px;background:#eef;color:#225;border-radius:3px;font-size:10px;text-transform:uppercase}
-                    </style></head><body>
-                    <h1>Shift Handover Note</h1>
-                    <div class="meta">${patientName(patient)} - ${admission?.admissionNumber} - ${admissionLocation(admission)} - Printed ${new Date().toLocaleString()}</div>
-                    ${printable.innerHTML}
-                    </body></html>`);
-                  win.document.close();
-                  win.focus();
-                  setTimeout(() => { win.print(); }, 300);
-                }}>
-                  <Printer className="w-3.5 h-3.5 mr-1.5" />Print
+        <TabsContent value="handover" className="mt-0 space-y-4 p-4 md:p-5">
+          <TabHeading
+            title="Shift handover"
+            description="Structured handover for the next nursing team."
+            action={
+              <>
+                {shiftHandovers.length > 0 && (
+                  <Button variant="outline" className="h-10" onClick={() => {
+                    const printable = document.getElementById('handover-print-area');
+                    if (!printable) return;
+                    const win = window.open('', '_blank', 'width=800,height=900');
+                    if (!win) return;
+                    win.document.write(`<!doctype html><html><head><title>Handover - ${patientName(patient)} - ${admission?.admissionNumber}</title>
+                      <style>
+                        body{font-family:Arial,sans-serif;padding:24px;color:#000}
+                        h1{font-size:18px;margin:0 0 4px 0}
+                        h2{font-size:14px;margin:18px 0 4px 0;border-bottom:1px solid #ccc;padding-bottom:2px}
+                        .meta{font-size:11px;color:#555;margin-bottom:12px}
+                        .handover{border:1px solid #ddd;padding:12px;margin-bottom:12px;border-radius:4px;page-break-inside:avoid}
+                        .label{font-weight:bold}
+                        .row{margin:2px 0}
+                        .badge{display:inline-block;padding:2px 6px;background:#eef;color:#225;border-radius:3px;font-size:10px;text-transform:uppercase}
+                      </style></head><body>
+                      <h1>Shift Handover Note</h1>
+                      <div class="meta">${patientName(patient)} - ${admission?.admissionNumber} - ${admissionLocation(admission)} - Printed ${new Date().toLocaleString()}</div>
+                      ${printable.innerHTML}
+                      </body></html>`);
+                    win.document.close();
+                    win.focus();
+                    setTimeout(() => { win.print(); }, 300);
+                  }}>
+                    <Printer className="mr-1.5 h-4 w-4" aria-hidden="true" />Print
+                  </Button>
+                )}
+                <Button className="h-10" onClick={() => setHandoverOpen(true)}>
+                  <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Add handover
                 </Button>
-              )}
-              <Button size="sm" onClick={() => setHandoverOpen(true)}>
-                <Plus className="w-3.5 h-3.5 mr-1.5" />Add Handover
-              </Button>
-            </div>
-          </div>
+              </>
+            }
+          />
           <div id="handover-print-area">
             {shiftHandovers.length === 0 ? (
-              <div className="text-center py-10 text-muted-foreground text-sm">No shift handovers recorded yet</div>
+              <EmptyState icon={Handshake} title="No handovers recorded yet" description="Add a handover before the end of your shift." />
             ) : (
               <ScrollArea className="max-h-[500px]">
                 <div className="space-y-3 pr-2">
                   {[...shiftHandovers].reverse().map((h: any, i: number) => (
-                    <div key={i} className="border rounded-lg p-4 bg-muted/10">
-                      <div className="flex items-center justify-between gap-3 mb-3">
+                    <div key={i} className="rounded-md border p-4">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <Badge className="capitalize">{h.shift}</Badge>
+                          <Badge variant="neutral" className="capitalize">{h.shift}</Badge>
                           <p className="text-xs text-muted-foreground">To: {h.receivingNurse || 'Next shift'}</p>
                         </div>
-                        <p className="text-xs text-muted-foreground">{fmtTime(h.handedOverAt)}</p>
+                        <p className="text-xs tabular-nums text-muted-foreground">{fmtTime(h.handedOverAt)}</p>
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
-                        {h.conditionSummary && <div><span className="font-semibold">Condition:</span> {h.conditionSummary}</div>}
-                        {h.latestVitalsSummary && <div><span className="font-semibold">Vitals:</span> {h.latestVitalsSummary}</div>}
-                        {h.pendingLabs && <div><span className="font-semibold">Pending labs:</span> {h.pendingLabs}</div>}
-                        {h.medicationsDue && <div><span className="font-semibold">Meds due:</span> {h.medicationsDue}</div>}
-                        {h.fluidBalanceConcern && <div><span className="font-semibold">Fluids:</span> {h.fluidBalanceConcern}</div>}
-                        {h.risksAndAllergies && <div><span className="font-semibold">Risks/allergies:</span> {h.risksAndAllergies}</div>}
+                      <div className="grid grid-cols-1 gap-3 text-sm md:grid-cols-2">
+                        {h.conditionSummary && <div><span className="font-medium">Condition:</span> {h.conditionSummary}</div>}
+                        {h.latestVitalsSummary && <div><span className="font-medium">Vitals:</span> {h.latestVitalsSummary}</div>}
+                        {h.pendingLabs && <div><span className="font-medium">Pending labs:</span> {h.pendingLabs}</div>}
+                        {h.medicationsDue && <div><span className="font-medium">Medicines due:</span> {h.medicationsDue}</div>}
+                        {h.fluidBalanceConcern && <div><span className="font-medium">Fluids:</span> {h.fluidBalanceConcern}</div>}
+                        {h.risksAndAllergies && <div><span className="font-medium">Risks and allergies:</span> {h.risksAndAllergies}</div>}
                       </div>
-                      {h.tasksForNextShift && <p className="text-sm mt-3"><span className="font-semibold">Tasks:</span> {h.tasksForNextShift}</p>}
-                      {h.notes && <p className="text-sm text-muted-foreground mt-2 whitespace-pre-line">{h.notes}</p>}
-                      <p className="text-xs text-muted-foreground mt-3">Handed over by {h.handedOverBy?.fullName || 'Nurse'}</p>
+                      {h.tasksForNextShift && <p className="mt-3 text-sm"><span className="font-medium">Tasks:</span> {h.tasksForNextShift}</p>}
+                      {h.notes && <p className="mt-2 whitespace-pre-line text-sm text-muted-foreground">{h.notes}</p>}
+                      <p className="mt-3 text-xs text-muted-foreground">Handed over by {h.handedOverBy?.fullName || 'Nurse'}</p>
                     </div>
                   ))}
                 </div>
@@ -933,60 +927,62 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
         </TabsContent>
 
         {/* ---------- Care Plan ---------- */}
-        <TabsContent value="care-plan" className="p-5 mt-0 space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="font-semibold text-sm">Nursing Care Plan</h3>
-            <Button size="sm" onClick={() => setCarePlanOpen(true)}>
-              <Plus className="w-3.5 h-3.5 mr-1.5" />Add Item
-            </Button>
-          </div>
+        <TabsContent value="care-plan" className="mt-0 space-y-4 p-4 md:p-5">
+          <TabHeading
+            title="Nursing care plan"
+            action={
+              <Button className="h-10" onClick={() => setCarePlanOpen(true)}>
+                <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Add item
+              </Button>
+            }
+          />
           {carePlan.length === 0 ? (
-            <div className="text-center py-10 text-muted-foreground text-sm">No care plan items yet</div>
+            <EmptyState icon={ClipboardList} title="No care plan items yet" description="Add a problem, a goal and the interventions to reach it." />
           ) : (
             <div className="space-y-3">
               {carePlan.map((item: any, i: number) => (
                 <div key={i} className={cn(
-                  'border rounded-lg p-4',
-                  item.status === 'resolved' && 'bg-muted/30 opacity-70',
+                  'rounded-md border p-4',
+                  item.status === 'resolved' && 'bg-muted/30',
                 )}>
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <p className="font-semibold text-sm">{item.problem}</p>
-                        <Badge variant={item.status === 'resolved' ? 'outline' : 'default'} className={cn(
-                          item.status === 'active' && 'bg-amber-500',
-                          item.status === 'ongoing' && 'bg-blue-500',
-                        )}>{item.status}</Badge>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className={cn('text-sm font-semibold', item.status === 'resolved' && 'text-muted-foreground')}>{item.problem}</p>
+                        <Badge
+                          variant={item.status === 'resolved' ? 'success' : 'info'}
+                        >
+                          {toSentence(item.status)}
+                        </Badge>
                       </div>
-                      {item.goal && <p className="text-sm text-muted-foreground mt-1">Goal: {item.goal}</p>}
+                      {item.goal && <p className="mt-1 text-sm text-muted-foreground">Goal: {item.goal}</p>}
                       {item.interventions?.length > 0 && (
-                        <ul className="mt-2 space-y-0.5 text-sm">
+                        <ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm text-muted-foreground">
                           {item.interventions.map((intv: string, j: number) => (
-                            <li key={j} className="text-muted-foreground">• {intv}</li>
+                            <li key={j}>{intv}</li>
                           ))}
                         </ul>
                       )}
                       {item.evaluation && (
-                        <p className="text-sm mt-2 italic text-muted-foreground">Evaluation: {item.evaluation}</p>
+                        <p className="mt-2 text-sm text-muted-foreground">Evaluation: {item.evaluation}</p>
                       )}
-                      <p className="text-xs text-muted-foreground mt-2">
+                      <p className="mt-2 text-xs tabular-nums text-muted-foreground">
                         Added {fmtTime(item.createdAt)} by {item.createdBy?.fullName || '—'}
                       </p>
                     </div>
                     {item.status !== 'resolved' && (
                       <Button
-                        size="sm"
                         variant="outline"
-                        className="flex-shrink-0"
+                        className="h-10 shrink-0"
                         onClick={async () => {
                           const evaluation = prompt('Evaluation (optional):') || undefined;
                           try {
                             await resolveCarePlan.mutateAsync({ index: i, evaluation });
                             toast.success('Item resolved');
-                          } catch (e) { toast.error(apiErrorMessage(e, 'Failed')); }
+                          } catch (e) { toast.error(apiErrorMessage(e, 'Could not resolve the item. Try again.')); }
                         }}
                       >
-                        <CheckCircle className="w-3.5 h-3.5 mr-1.5" />Resolve
+                        <CheckCircle className="mr-1.5 h-4 w-4" aria-hidden="true" />Resolve
                       </Button>
                     )}
                   </div>
@@ -997,40 +993,42 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
         </TabsContent>
 
         {/* ---------- Incidents ---------- */}
-        <TabsContent value="incidents" className="p-5 mt-0 space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="font-semibold text-sm">Incident Reports</h3>
-            <Button size="sm" variant="destructive" onClick={() => setIncidentOpen(true)}>
-              <Plus className="w-3.5 h-3.5 mr-1.5" />Report Incident
-            </Button>
-          </div>
+        <TabsContent value="incidents" className="mt-0 space-y-4 p-4 md:p-5">
+          <TabHeading
+            title="Incident reports"
+            action={
+              <Button className="h-10" onClick={() => setIncidentOpen(true)}>
+                <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />Report incident
+              </Button>
+            }
+          />
           {incidents.length === 0 ? (
-            <div className="text-center py-10 text-muted-foreground text-sm">No incidents reported</div>
+            <EmptyState icon={AlertTriangle} title="No incidents reported" description="Report falls, medication errors and other events here." />
           ) : (
             <div className="space-y-3">
               {[...incidents].reverse().map((inc: any, i: number) => (
                 <div key={i} className={cn(
-                  'border-l-4 border rounded-lg p-4',
-                  inc.severity === 'severe' && 'border-l-red-600 bg-red-50',
-                  inc.severity === 'moderate' && 'border-l-amber-500 bg-amber-50',
-                  inc.severity === 'minor' && 'border-l-blue-500 bg-blue-50',
+                  'rounded-md border border-l-4 p-4',
+                  inc.severity === 'severe' && 'border-l-critical',
+                  inc.severity === 'moderate' && 'border-l-warning',
+                  inc.severity === 'minor' && 'border-l-info',
                 )}>
-                  <div className="flex items-center justify-between mb-2">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Badge className={cn(
-                        inc.severity === 'severe' && 'bg-red-600',
-                        inc.severity === 'moderate' && 'bg-amber-500',
-                        inc.severity === 'minor' && 'bg-blue-500',
-                      )}>{inc.severity}</Badge>
-                      <span className="text-sm font-semibold capitalize">{inc.incidentType.replace(/_/g, ' ')}</span>
+                      <Badge
+                        variant={inc.severity === 'severe' ? 'critical' : inc.severity === 'moderate' ? 'warning' : 'info'}
+                      >
+                        {toSentence(inc.severity)}
+                      </Badge>
+                      <span className="text-sm font-semibold">{toSentence(inc.incidentType)}</span>
                     </div>
-                    <p className="text-xs text-muted-foreground">{fmtTime(inc.occurredAt)}</p>
+                    <p className="text-xs tabular-nums text-muted-foreground">{fmtTime(inc.occurredAt)}</p>
                   </div>
                   <p className="text-sm">{inc.description}</p>
                   {inc.actionTaken && (
-                    <p className="text-sm text-muted-foreground mt-2">Action: {inc.actionTaken}</p>
+                    <p className="mt-2 text-sm text-muted-foreground">Action: {inc.actionTaken}</p>
                   )}
-                  <p className="text-xs text-muted-foreground mt-2">
+                  <p className="mt-2 text-xs text-muted-foreground">
                     Reported by {inc.reportedBy?.fullName || '—'}
                   </p>
                 </div>
@@ -1043,20 +1041,20 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
       {/* ---------- Modals ---------- */}
       {/* Vitals */}
       <Dialog open={vitalsOpen} onOpenChange={setVitalsOpen}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader><DialogTitle>Record Vital Signs</DialogTitle></DialogHeader>
+        <DialogContent className={cn(dialogFit, 'max-w-xl')}>
+          <DialogHeader><DialogTitle>Record vital signs</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-3">
-            <div><Label className="text-xs">Temperature (°C)</Label><Input value={vitalsForm.temperature} onChange={(e) => setVitalsForm({...vitalsForm, temperature: e.target.value})} placeholder="36.5" className="h-8" /></div>
-            <div><Label className="text-xs">Blood Pressure</Label><Input value={vitalsForm.bloodPressure} onChange={(e) => setVitalsForm({...vitalsForm, bloodPressure: e.target.value})} placeholder="120/80" className="h-8" /></div>
-            <div><Label className="text-xs">Heart Rate</Label><Input value={vitalsForm.heartRate} onChange={(e) => setVitalsForm({...vitalsForm, heartRate: e.target.value})} placeholder="72" className="h-8" /></div>
-            <div><Label className="text-xs">Resp. Rate</Label><Input value={vitalsForm.respiratoryRate} onChange={(e) => setVitalsForm({...vitalsForm, respiratoryRate: e.target.value})} placeholder="16" className="h-8" /></div>
-            <div><Label className="text-xs">SpO2 (%)</Label><Input value={vitalsForm.oxygenSaturation} onChange={(e) => setVitalsForm({...vitalsForm, oxygenSaturation: e.target.value})} placeholder="98" className="h-8" /></div>
-            <div><Label className="text-xs">Pain (0-10)</Label><Input value={vitalsForm.painScale} onChange={(e) => setVitalsForm({...vitalsForm, painScale: e.target.value})} placeholder="0" className="h-8" /></div>
-            <div><Label className="text-xs">Blood glucose (mmol/L, not mg/dL)</Label><Input value={vitalsForm.bloodGlucose} onChange={(e) => setVitalsForm({...vitalsForm, bloodGlucose: e.target.value})} placeholder="5.5" className="h-8" /></div>
-            <div>
-              <Label className="text-xs">LOC (AVPU or GCS)</Label>
+            <div className="space-y-1"><Label className="text-xs">Temperature (°C)</Label><Input inputMode="decimal" value={vitalsForm.temperature} onChange={(e) => setVitalsForm({...vitalsForm, temperature: e.target.value})} placeholder="36.5" className="h-10 tabular-nums" /></div>
+            <div className="space-y-1"><Label className="text-xs">Blood pressure</Label><Input value={vitalsForm.bloodPressure} onChange={(e) => setVitalsForm({...vitalsForm, bloodPressure: e.target.value})} placeholder="120/80" className="h-10 tabular-nums" /></div>
+            <div className="space-y-1"><Label className="text-xs">Heart rate</Label><Input inputMode="numeric" value={vitalsForm.heartRate} onChange={(e) => setVitalsForm({...vitalsForm, heartRate: e.target.value})} placeholder="72" className="h-10 tabular-nums" /></div>
+            <div className="space-y-1"><Label className="text-xs">Respiratory rate</Label><Input inputMode="numeric" value={vitalsForm.respiratoryRate} onChange={(e) => setVitalsForm({...vitalsForm, respiratoryRate: e.target.value})} placeholder="16" className="h-10 tabular-nums" /></div>
+            <div className="space-y-1"><Label className="text-xs">SpO2 (%)</Label><Input inputMode="numeric" value={vitalsForm.oxygenSaturation} onChange={(e) => setVitalsForm({...vitalsForm, oxygenSaturation: e.target.value})} placeholder="98" className="h-10 tabular-nums" /></div>
+            <div className="space-y-1"><Label className="text-xs">Pain (0 to 10)</Label><Input inputMode="numeric" value={vitalsForm.painScale} onChange={(e) => setVitalsForm({...vitalsForm, painScale: e.target.value})} placeholder="0" className="h-10 tabular-nums" /></div>
+            <div className="space-y-1"><Label className="text-xs">Blood glucose (mmol/L, not mg/dL)</Label><Input inputMode="decimal" value={vitalsForm.bloodGlucose} onChange={(e) => setVitalsForm({...vitalsForm, bloodGlucose: e.target.value})} placeholder="5.5" className="h-10 tabular-nums" /></div>
+            <div className="space-y-1">
+              <Label className="text-xs">Alertness (AVPU)</Label>
               <Select value={vitalsForm.consciousnessLevel} onValueChange={(v) => setVitalsForm({...vitalsForm, consciousnessLevel: v})}>
-                <SelectTrigger className="h-8"><SelectValue placeholder="Alert" /></SelectTrigger>
+                <SelectTrigger className="h-10"><SelectValue placeholder="Alert" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Alert">Alert</SelectItem>
                   <SelectItem value="Voice">Voice responsive</SelectItem>
@@ -1066,11 +1064,11 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
               </Select>
             </div>
           </div>
-          <div><Label className="text-xs">Notes</Label><Textarea value={vitalsForm.notes} onChange={(e) => setVitalsForm({...vitalsForm, notes: e.target.value})} rows={2} /></div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setVitalsOpen(false)}>Cancel</Button>
-            <Button onClick={submitVitals} disabled={recordVitals.isPending}>
-              {recordVitals.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}Record
+          <div className="space-y-1"><Label className="text-xs">Notes</Label><Textarea value={vitalsForm.notes} onChange={(e) => setVitalsForm({...vitalsForm, notes: e.target.value})} rows={2} /></div>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button variant="outline" className="h-10" onClick={() => setVitalsOpen(false)}>Cancel</Button>
+            <Button className="h-10" onClick={submitVitals} disabled={recordVitals.isPending}>
+              {recordVitals.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="mr-2 h-4 w-4" aria-hidden="true" />}Record vitals
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1078,18 +1076,18 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
 
       {/* Medications */}
       <Dialog open={medsOpen} onOpenChange={setMedsOpen}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader><DialogTitle>Administer Medication</DialogTitle></DialogHeader>
+        <DialogContent className={cn(dialogFit, 'max-w-xl')}>
+          <DialogHeader><DialogTitle>Give medicine</DialogTitle></DialogHeader>
           <div className="space-y-3">
             {prescribedMedicationItems.length > 0 && (
               <div>
-                <Label>Medication Chart From Prescriptions</Label>
-                <div className="mt-2 max-h-36 overflow-y-auto border rounded-lg divide-y">
+                <Label>Choose from the prescription</Label>
+                <div className="mt-2 max-h-40 divide-y overflow-y-auto rounded-md border">
                   {prescribedMedicationItems.map((item: any, index: number) => (
                     <button
                       key={`${item.prescriptionId}-${index}`}
                       type="button"
-                      className="w-full text-left px-3 py-2 hover:bg-muted/50"
+                      className="min-h-12 w-full px-3 py-2 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
                       onClick={() => setMedForm({
                         ...medForm,
                         medicationName: item.medicationName,
@@ -1099,24 +1097,24 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
                       })}
                     >
                       <div className="flex items-center justify-between gap-3">
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-sm font-medium">{item.medicationName}</p>
-                          <p className="text-xs text-muted-foreground">{item.dosage} - {item.frequency} - {item.duration}</p>
+                          <p className="text-xs tabular-nums text-muted-foreground">{[item.dosage, item.frequency, item.duration].filter(Boolean).join(' · ')}</p>
                         </div>
-                        <Badge variant="outline" className="text-[10px]">{item.prescriptionNumber}</Badge>
+                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{item.prescriptionNumber}</span>
                       </div>
                     </button>
                   ))}
                 </div>
               </div>
             )}
-            <div><Label>Medication</Label><Input value={medForm.medicationName} onChange={(e) => setMedForm({...medForm, medicationName: e.target.value})} placeholder="e.g., Paracetamol 500mg" /></div>
+            <div className="space-y-1"><Label>Medicine</Label><Input className="h-10" value={medForm.medicationName} onChange={(e) => setMedForm({...medForm, medicationName: e.target.value})} placeholder="e.g. Paracetamol 500mg" /></div>
             <div className="grid grid-cols-2 gap-3">
-              <div><Label>Dose</Label><Input value={medForm.dosage} onChange={(e) => setMedForm({...medForm, dosage: e.target.value})} placeholder="500mg" /></div>
-              <div>
+              <div className="space-y-1"><Label>Dose</Label><Input className="h-10 tabular-nums" value={medForm.dosage} onChange={(e) => setMedForm({...medForm, dosage: e.target.value})} placeholder="500mg" /></div>
+              <div className="space-y-1">
                 <Label>Route</Label>
                 <Select value={medForm.route} onValueChange={(v) => setMedForm({...medForm, route: v})}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-10"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="PO">PO (oral)</SelectItem>
                     <SelectItem value="IV">IV</SelectItem>
@@ -1129,19 +1127,19 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
                 </Select>
               </div>
             </div>
-            <div className="flex items-center gap-2 p-3 border rounded-lg">
-              <input type="checkbox" id="refused" checked={medForm.refused} onChange={(e) => setMedForm({...medForm, refused: e.target.checked})} />
-              <Label htmlFor="refused" className="cursor-pointer">Patient refused / not given</Label>
-            </div>
+            <label htmlFor="refused" className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md border p-3 text-sm font-medium">
+              <input type="checkbox" id="refused" className="h-4 w-4" checked={medForm.refused} onChange={(e) => setMedForm({...medForm, refused: e.target.checked})} />
+              Patient refused or dose not given
+            </label>
             {medForm.refused && (
-              <div><Label>Reason not given *</Label><Input value={medForm.refusalReason} onChange={(e) => setMedForm({...medForm, refusalReason: e.target.value})} /></div>
+              <div className="space-y-1"><Label>Reason not given (required)</Label><Input className="h-10" value={medForm.refusalReason} onChange={(e) => setMedForm({...medForm, refusalReason: e.target.value})} /></div>
             )}
-            <div><Label>Notes</Label><Textarea value={medForm.notes} onChange={(e) => setMedForm({...medForm, notes: e.target.value})} rows={2} /></div>
+            <div className="space-y-1"><Label>Notes</Label><Textarea value={medForm.notes} onChange={(e) => setMedForm({...medForm, notes: e.target.value})} rows={2} /></div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setMedsOpen(false)}>Cancel</Button>
-            <Button onClick={submitMed} disabled={recordMedication.isPending || !medForm.medicationName || !medForm.dosage}>
-              {recordMedication.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Pill className="w-4 h-4 mr-2" />}Record
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button variant="outline" className="h-10" onClick={() => setMedsOpen(false)}>Cancel</Button>
+            <Button className="h-10" onClick={submitMed} disabled={recordMedication.isPending || !medForm.medicationName || !medForm.dosage}>
+              {recordMedication.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Pill className="mr-2 h-4 w-4" aria-hidden="true" />}Record
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1149,27 +1147,40 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
 
       {/* Fluid */}
       <Dialog open={fluidOpen} onOpenChange={setFluidOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>Record Fluid</DialogTitle></DialogHeader>
+        <DialogContent className={cn(dialogFit, 'max-w-md')}>
+          <DialogHeader><DialogTitle>Record fluid</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div>
-              <Label>Direction</Label>
-              <div className="grid grid-cols-2 gap-2 mt-1">
-                <button type="button" onClick={() => setFluidForm({...fluidForm, direction: 'intake'})} className={cn('px-4 py-2 rounded-lg border-2 text-sm font-medium', fluidForm.direction === 'intake' ? 'bg-green-500 text-white border-transparent' : 'border-border')}>Intake</button>
-                <button type="button" onClick={() => setFluidForm({...fluidForm, direction: 'output'})} className={cn('px-4 py-2 rounded-lg border-2 text-sm font-medium', fluidForm.direction === 'output' ? 'bg-blue-500 text-white border-transparent' : 'border-border')}>Output</button>
+              <Label>In or out</Label>
+              <div className="mt-1 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Fluid direction">
+                {(['intake', 'output'] as const).map((dir) => (
+                  <button
+                    key={dir}
+                    type="button"
+                    role="radio"
+                    aria-checked={fluidForm.direction === dir}
+                    onClick={() => setFluidForm({...fluidForm, direction: dir})}
+                    className={cn(
+                      'h-10 rounded-md border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      fluidForm.direction === dir ? 'border-primary bg-accent text-accent-foreground' : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {dir === 'intake' ? 'Intake' : 'Output'}
+                  </button>
+                ))}
               </div>
             </div>
-            <div><Label>Fluid Type</Label><Input value={fluidForm.fluidType} onChange={(e) => setFluidForm({...fluidForm, fluidType: e.target.value})} placeholder={fluidForm.direction === 'intake' ? 'e.g., Normal saline IV, oral water' : 'e.g., urine, vomitus'} /></div>
+            <div className="space-y-1"><Label>Fluid type</Label><Input className="h-10" value={fluidForm.fluidType} onChange={(e) => setFluidForm({...fluidForm, fluidType: e.target.value})} placeholder={fluidForm.direction === 'intake' ? 'e.g. Normal saline IV, oral water' : 'e.g. urine, vomit'} /></div>
             <div className="grid grid-cols-2 gap-3">
-              <div><Label>Volume (mL)</Label><Input type="number" value={fluidForm.volumeMl} onChange={(e) => setFluidForm({...fluidForm, volumeMl: e.target.value})} placeholder="250" /></div>
-              <div><Label>Route</Label><Input value={fluidForm.route} onChange={(e) => setFluidForm({...fluidForm, route: e.target.value})} placeholder="PO / IV / urinary" /></div>
+              <div className="space-y-1"><Label>Volume (mL)</Label><Input className="h-10 tabular-nums" type="number" value={fluidForm.volumeMl} onChange={(e) => setFluidForm({...fluidForm, volumeMl: e.target.value})} placeholder="250" /></div>
+              <div className="space-y-1"><Label>Route</Label><Input className="h-10" value={fluidForm.route} onChange={(e) => setFluidForm({...fluidForm, route: e.target.value})} placeholder="PO, IV, urinary" /></div>
             </div>
-            <div><Label>Notes</Label><Textarea value={fluidForm.notes} onChange={(e) => setFluidForm({...fluidForm, notes: e.target.value})} rows={2} /></div>
+            <div className="space-y-1"><Label>Notes</Label><Textarea value={fluidForm.notes} onChange={(e) => setFluidForm({...fluidForm, notes: e.target.value})} rows={2} /></div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setFluidOpen(false)}>Cancel</Button>
-            <Button onClick={submitFluid} disabled={recordFluid.isPending || !fluidForm.fluidType || !fluidForm.volumeMl}>
-              {recordFluid.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Droplet className="w-4 h-4 mr-2" />}Record
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button variant="outline" className="h-10" onClick={() => setFluidOpen(false)}>Cancel</Button>
+            <Button className="h-10" onClick={submitFluid} disabled={recordFluid.isPending || !fluidForm.fluidType || !fluidForm.volumeMl}>
+              {recordFluid.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Droplet className="mr-2 h-4 w-4" aria-hidden="true" />}Record
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1177,21 +1188,21 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
 
       {/* Nursing note */}
       <Dialog open={noteOpen} onOpenChange={setNoteOpen}>
-        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Nursing Note</DialogTitle></DialogHeader>
+        <DialogContent className={cn(dialogFit, 'max-w-2xl')}>
+          <DialogHeader><DialogTitle>Nursing note</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <p className="text-xs text-muted-foreground">Use SOAP format or narrative. Either is saved.</p>
-            <div><Label className="text-blue-600">S — Subjective</Label><Textarea value={noteForm.subjective} onChange={(e) => setNoteForm({...noteForm, subjective: e.target.value})} rows={2} placeholder="What patient reports/complains of..." /></div>
-            <div><Label className="text-green-600">O — Objective</Label><Textarea value={noteForm.objective} onChange={(e) => setNoteForm({...noteForm, objective: e.target.value})} rows={2} placeholder="Observable findings, vitals trend, behaviour..." /></div>
-            <div><Label className="text-purple-600">A — Assessment</Label><Textarea value={noteForm.assessment} onChange={(e) => setNoteForm({...noteForm, assessment: e.target.value})} rows={2} placeholder="Clinical judgment, priority..." /></div>
-            <div><Label className="text-orange-600">P — Plan</Label><Textarea value={noteForm.plan} onChange={(e) => setNoteForm({...noteForm, plan: e.target.value})} rows={2} placeholder="Interventions, monitoring plan..." /></div>
+            <p className="text-xs text-muted-foreground">Use SOAP or a narrative note. Either is saved.</p>
+            <div className="space-y-1"><Label>S: Subjective</Label><Textarea value={noteForm.subjective} onChange={(e) => setNoteForm({...noteForm, subjective: e.target.value})} rows={2} placeholder="What the patient reports" /></div>
+            <div className="space-y-1"><Label>O: Objective</Label><Textarea value={noteForm.objective} onChange={(e) => setNoteForm({...noteForm, objective: e.target.value})} rows={2} placeholder="What you see: findings, vitals trend, behaviour" /></div>
+            <div className="space-y-1"><Label>A: Assessment</Label><Textarea value={noteForm.assessment} onChange={(e) => setNoteForm({...noteForm, assessment: e.target.value})} rows={2} placeholder="Your clinical judgement and priority" /></div>
+            <div className="space-y-1"><Label>P: Plan</Label><Textarea value={noteForm.plan} onChange={(e) => setNoteForm({...noteForm, plan: e.target.value})} rows={2} placeholder="Interventions and monitoring" /></div>
             <Separator />
-            <div><Label>Or narrative note</Label><Textarea value={noteForm.narrative} onChange={(e) => setNoteForm({...noteForm, narrative: e.target.value})} rows={3} placeholder="Free-text narrative..." /></div>
+            <div className="space-y-1"><Label>Or a narrative note</Label><Textarea value={noteForm.narrative} onChange={(e) => setNoteForm({...noteForm, narrative: e.target.value})} rows={3} placeholder="Free text" /></div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setNoteOpen(false)}>Cancel</Button>
-            <Button onClick={submitNote} disabled={addNote.isPending}>
-              {addNote.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}Save Note
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button variant="outline" className="h-10" onClick={() => setNoteOpen(false)}>Cancel</Button>
+            <Button className="h-10" onClick={submitNote} disabled={addNote.isPending}>
+              {addNote.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="mr-2 h-4 w-4" aria-hidden="true" />}Save note
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1199,14 +1210,14 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
 
       {/* Shift Handover */}
       <Dialog open={handoverOpen} onOpenChange={setHandoverOpen}>
-        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Shift Handover</DialogTitle></DialogHeader>
+        <DialogContent className={cn(dialogFit, 'max-w-2xl')}>
+          <DialogHeader><DialogTitle>Shift handover</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
                 <Label>Shift</Label>
                 <Select value={handoverForm.shift} onValueChange={(v) => setHandoverForm({ ...handoverForm, shift: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-10"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="morning">Morning</SelectItem>
                     <SelectItem value="afternoon">Afternoon</SelectItem>
@@ -1214,23 +1225,23 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
                   </SelectContent>
                 </Select>
               </div>
-              <div><Label>Receiving Nurse / Team</Label><Input value={handoverForm.receivingNurse} onChange={(e) => setHandoverForm({ ...handoverForm, receivingNurse: e.target.value })} placeholder="Next nurse/team" /></div>
+              <div className="space-y-1"><Label>Receiving nurse or team</Label><Input className="h-10" value={handoverForm.receivingNurse} onChange={(e) => setHandoverForm({ ...handoverForm, receivingNurse: e.target.value })} placeholder="Next nurse or team" /></div>
             </div>
-            <div><Label>Condition Summary</Label><Textarea value={handoverForm.conditionSummary} onChange={(e) => setHandoverForm({ ...handoverForm, conditionSummary: e.target.value })} rows={2} placeholder="Current condition, response to treatment..." /></div>
-            <div className="grid grid-cols-2 gap-3">
-              <div><Label>Latest Vitals</Label><Textarea value={handoverForm.latestVitalsSummary} onChange={(e) => setHandoverForm({ ...handoverForm, latestVitalsSummary: e.target.value })} rows={2} /></div>
-              <div><Label>Pending Labs / Results</Label><Textarea value={handoverForm.pendingLabs} onChange={(e) => setHandoverForm({ ...handoverForm, pendingLabs: e.target.value })} rows={2} /></div>
-              <div><Label>Medications Due</Label><Textarea value={handoverForm.medicationsDue} onChange={(e) => setHandoverForm({ ...handoverForm, medicationsDue: e.target.value })} rows={2} /></div>
-              <div><Label>Fluid Balance Concern</Label><Textarea value={handoverForm.fluidBalanceConcern} onChange={(e) => setHandoverForm({ ...handoverForm, fluidBalanceConcern: e.target.value })} rows={2} /></div>
+            <div className="space-y-1"><Label>Condition summary</Label><Textarea value={handoverForm.conditionSummary} onChange={(e) => setHandoverForm({ ...handoverForm, conditionSummary: e.target.value })} rows={2} placeholder="Current condition and response to treatment" /></div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1"><Label>Latest vitals</Label><Textarea value={handoverForm.latestVitalsSummary} onChange={(e) => setHandoverForm({ ...handoverForm, latestVitalsSummary: e.target.value })} rows={2} /></div>
+              <div className="space-y-1"><Label>Pending labs or results</Label><Textarea value={handoverForm.pendingLabs} onChange={(e) => setHandoverForm({ ...handoverForm, pendingLabs: e.target.value })} rows={2} /></div>
+              <div className="space-y-1"><Label>Medicines due</Label><Textarea value={handoverForm.medicationsDue} onChange={(e) => setHandoverForm({ ...handoverForm, medicationsDue: e.target.value })} rows={2} /></div>
+              <div className="space-y-1"><Label>Fluid balance concern</Label><Textarea value={handoverForm.fluidBalanceConcern} onChange={(e) => setHandoverForm({ ...handoverForm, fluidBalanceConcern: e.target.value })} rows={2} /></div>
             </div>
-            <div><Label>Risks / Allergies</Label><Textarea value={handoverForm.risksAndAllergies} onChange={(e) => setHandoverForm({ ...handoverForm, risksAndAllergies: e.target.value })} rows={2} placeholder="Falls risk, allergy warning, isolation, oxygen..." /></div>
-            <div><Label>Tasks For Next Shift</Label><Textarea value={handoverForm.tasksForNextShift} onChange={(e) => setHandoverForm({ ...handoverForm, tasksForNextShift: e.target.value })} rows={3} placeholder="What must be done or watched next..." /></div>
-            <div><Label>Additional Notes</Label><Textarea value={handoverForm.notes} onChange={(e) => setHandoverForm({ ...handoverForm, notes: e.target.value })} rows={2} /></div>
+            <div className="space-y-1"><Label>Risks and allergies</Label><Textarea value={handoverForm.risksAndAllergies} onChange={(e) => setHandoverForm({ ...handoverForm, risksAndAllergies: e.target.value })} rows={2} placeholder="Falls risk, allergy, isolation, oxygen" /></div>
+            <div className="space-y-1"><Label>Tasks for next shift</Label><Textarea value={handoverForm.tasksForNextShift} onChange={(e) => setHandoverForm({ ...handoverForm, tasksForNextShift: e.target.value })} rows={3} placeholder="What must be done or watched next" /></div>
+            <div className="space-y-1"><Label>Other notes</Label><Textarea value={handoverForm.notes} onChange={(e) => setHandoverForm({ ...handoverForm, notes: e.target.value })} rows={2} /></div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setHandoverOpen(false)}>Cancel</Button>
-            <Button onClick={submitHandover} disabled={addHandover.isPending || !handoverForm.shift}>
-              {addHandover.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Handshake className="w-4 h-4 mr-2" />}Save Handover
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button variant="outline" className="h-10" onClick={() => setHandoverOpen(false)}>Cancel</Button>
+            <Button className="h-10" onClick={submitHandover} disabled={addHandover.isPending || !handoverForm.shift}>
+              {addHandover.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Handshake className="mr-2 h-4 w-4" aria-hidden="true" />}Save handover
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1238,24 +1249,24 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
 
       {/* Care plan */}
       <Dialog open={carePlanOpen} onOpenChange={setCarePlanOpen}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader><DialogTitle>Add Care Plan Item</DialogTitle></DialogHeader>
+        <DialogContent className={cn(dialogFit, 'max-w-xl')}>
+          <DialogHeader><DialogTitle>Add care plan item</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <div><Label>Problem / Diagnosis *</Label><Input value={carePlanForm.problem} onChange={(e) => setCarePlanForm({...carePlanForm, problem: e.target.value})} placeholder="e.g., Risk of pressure ulcer" /></div>
-            <div><Label>Goal</Label><Input value={carePlanForm.goal} onChange={(e) => setCarePlanForm({...carePlanForm, goal: e.target.value})} placeholder="e.g., Skin remains intact throughout admission" /></div>
-            <div><Label>Interventions (one per line)</Label>
+            <div className="space-y-1"><Label>Problem or nursing diagnosis (required)</Label><Input className="h-10" value={carePlanForm.problem} onChange={(e) => setCarePlanForm({...carePlanForm, problem: e.target.value})} placeholder="e.g. Risk of pressure ulcer" /></div>
+            <div className="space-y-1"><Label>Goal</Label><Input className="h-10" value={carePlanForm.goal} onChange={(e) => setCarePlanForm({...carePlanForm, goal: e.target.value})} placeholder="e.g. Skin stays intact throughout admission" /></div>
+            <div className="space-y-1"><Label>Interventions (one per line)</Label>
               <Textarea
                 value={carePlanForm.interventions}
                 onChange={(e) => setCarePlanForm({...carePlanForm, interventions: e.target.value})}
                 rows={4}
                 placeholder={'Turn patient every 2h\nInspect skin daily\nKeep linens dry'}
               /></div>
-            <div><Label>Evaluation</Label><Input value={carePlanForm.evaluation} onChange={(e) => setCarePlanForm({...carePlanForm, evaluation: e.target.value})} placeholder="Optional" /></div>
+            <div className="space-y-1"><Label>Evaluation</Label><Input className="h-10" value={carePlanForm.evaluation} onChange={(e) => setCarePlanForm({...carePlanForm, evaluation: e.target.value})} placeholder="Optional" /></div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCarePlanOpen(false)}>Cancel</Button>
-            <Button onClick={submitCarePlan} disabled={addCarePlan.isPending || !carePlanForm.problem}>
-              {addCarePlan.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}Add
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button variant="outline" className="h-10" onClick={() => setCarePlanOpen(false)}>Cancel</Button>
+            <Button className="h-10" onClick={submitCarePlan} disabled={addCarePlan.isPending || !carePlanForm.problem}>
+              {addCarePlan.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="mr-2 h-4 w-4" aria-hidden="true" />}Add item
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1263,29 +1274,29 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
 
       {/* Incident */}
       <Dialog open={incidentOpen} onOpenChange={setIncidentOpen}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader><DialogTitle>Report Incident</DialogTitle></DialogHeader>
+        <DialogContent className={cn(dialogFit, 'max-w-xl')}>
+          <DialogHeader><DialogTitle>Report incident</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
                 <Label>Type</Label>
                 <Select value={incidentForm.incidentType} onValueChange={(v) => setIncidentForm({...incidentForm, incidentType: v})}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-10"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="fall">Fall</SelectItem>
                     <SelectItem value="medication_error">Medication error</SelectItem>
                     <SelectItem value="pressure_ulcer">Pressure ulcer</SelectItem>
                     <SelectItem value="equipment_failure">Equipment failure</SelectItem>
                     <SelectItem value="aggression">Aggression</SelectItem>
-                    <SelectItem value="elopement">Elopement</SelectItem>
+                    <SelectItem value="elopement">Left without notice</SelectItem>
                     <SelectItem value="other">Other</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-              <div>
+              <div className="space-y-1">
                 <Label>Severity</Label>
                 <Select value={incidentForm.severity} onValueChange={(v) => setIncidentForm({...incidentForm, severity: v})}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-10"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="minor">Minor</SelectItem>
                     <SelectItem value="moderate">Moderate</SelectItem>
@@ -1294,13 +1305,13 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
                 </Select>
               </div>
             </div>
-            <div><Label>Description *</Label><Textarea value={incidentForm.description} onChange={(e) => setIncidentForm({...incidentForm, description: e.target.value})} rows={3} /></div>
-            <div><Label>Action Taken</Label><Textarea value={incidentForm.actionTaken} onChange={(e) => setIncidentForm({...incidentForm, actionTaken: e.target.value})} rows={2} placeholder="Who was informed, what was done..." /></div>
+            <div className="space-y-1"><Label>What happened (required)</Label><Textarea value={incidentForm.description} onChange={(e) => setIncidentForm({...incidentForm, description: e.target.value})} rows={3} /></div>
+            <div className="space-y-1"><Label>Action taken</Label><Textarea value={incidentForm.actionTaken} onChange={(e) => setIncidentForm({...incidentForm, actionTaken: e.target.value})} rows={2} placeholder="Who was told and what was done" /></div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIncidentOpen(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={submitIncident} disabled={reportIncident.isPending || !incidentForm.description}>
-              {reportIncident.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <AlertTriangle className="w-4 h-4 mr-2" />}Report
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button variant="outline" className="h-10" onClick={() => setIncidentOpen(false)}>Cancel</Button>
+            <Button className="h-10" onClick={submitIncident} disabled={reportIncident.isPending || !incidentForm.description}>
+              {reportIncident.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <AlertTriangle className="mr-2 h-4 w-4" aria-hidden="true" />}Report
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1308,13 +1319,13 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
 
       {/* Transfer */}
       <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>Transfer Patient</DialogTitle></DialogHeader>
+        <DialogContent className={cn(dialogFit, 'max-w-md')}>
+          <DialogHeader><DialogTitle>Transfer patient</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <div>
-              <Label>New Ward (optional)</Label>
+            <div className="space-y-1">
+              <Label>New ward (optional)</Label>
               <Select value={transferForm.wardType} onValueChange={(v) => setTransferForm({...transferForm, wardType: v})}>
-                <SelectTrigger><SelectValue placeholder="Keep current" /></SelectTrigger>
+                <SelectTrigger className="h-10"><SelectValue placeholder="Keep current" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="general">General</SelectItem>
                   <SelectItem value="private">Private</SelectItem>
@@ -1325,13 +1336,13 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
                 </SelectContent>
               </Select>
             </div>
-            <div><Label>New Bed Number</Label><Input value={transferForm.bedNumber} onChange={(e) => setTransferForm({...transferForm, bedNumber: e.target.value})} /></div>
-            <div><Label>Reason / Handoff</Label><Textarea value={transferForm.notes} onChange={(e) => setTransferForm({...transferForm, notes: e.target.value})} rows={3} /></div>
+            <div className="space-y-1"><Label>New bed number</Label><Input className="h-10" value={transferForm.bedNumber} onChange={(e) => setTransferForm({...transferForm, bedNumber: e.target.value})} /></div>
+            <div className="space-y-1"><Label>Reason and handover</Label><Textarea value={transferForm.notes} onChange={(e) => setTransferForm({...transferForm, notes: e.target.value})} rows={3} /></div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setTransferOpen(false)}>Cancel</Button>
-            <Button onClick={submitTransfer} disabled={transfer.isPending}>
-              {transfer.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <ArrowRightLeft className="w-4 h-4 mr-2" />}Transfer
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button variant="outline" className="h-10" onClick={() => setTransferOpen(false)}>Cancel</Button>
+            <Button className="h-10" onClick={submitTransfer} disabled={transfer.isPending}>
+              {transfer.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <ArrowRightLeft className="mr-2 h-4 w-4" aria-hidden="true" />}Transfer
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1339,25 +1350,25 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
 
       {/* Discharge */}
       <Dialog open={dischargeOpen} onOpenChange={setDischargeOpen}>
-        <DialogContent className="max-w-xl">
-          <DialogHeader><DialogTitle>Discharge Patient</DialogTitle></DialogHeader>
+        <DialogContent className={cn(dialogFit, 'max-w-xl')}>
+          <DialogHeader><DialogTitle>Discharge patient</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            <div><Label>Discharge Diagnosis</Label><Input value={dischargeForm.dischargeDiagnosis} onChange={(e) => setDischargeForm({...dischargeForm, dischargeDiagnosis: e.target.value})} /></div>
-            <div><Label>Discharge Instructions (for patient)</Label><Textarea value={dischargeForm.dischargeInstructions} onChange={(e) => setDischargeForm({...dischargeForm, dischargeInstructions: e.target.value})} rows={4} placeholder="Medication, follow-up, activity restrictions, warning signs..." /></div>
-            <div><Label>Internal Notes</Label><Textarea value={dischargeForm.dischargeNotes} onChange={(e) => setDischargeForm({...dischargeForm, dischargeNotes: e.target.value})} rows={2} /></div>
+            <div className="space-y-1"><Label>Discharge diagnosis</Label><Input className="h-10" value={dischargeForm.dischargeDiagnosis} onChange={(e) => setDischargeForm({...dischargeForm, dischargeDiagnosis: e.target.value})} /></div>
+            <div className="space-y-1"><Label>Discharge instructions (for the patient)</Label><Textarea value={dischargeForm.dischargeInstructions} onChange={(e) => setDischargeForm({...dischargeForm, dischargeInstructions: e.target.value})} rows={4} placeholder="Medicines, follow-up, activity limits, warning signs" /></div>
+            <div className="space-y-1"><Label>Internal notes</Label><Textarea value={dischargeForm.dischargeNotes} onChange={(e) => setDischargeForm({...dischargeForm, dischargeNotes: e.target.value})} rows={2} /></div>
             {totalOxygenCost > 0 && (
-              <div className="bg-amber-50 p-3 rounded-lg border border-amber-200">
-                <p className="text-sm font-semibold text-amber-800 flex items-center gap-1.5">
-                  <Wind className="w-4 h-4" />Oxygen Therapy Charges: Le {totalOxygenCost.toLocaleString()}
+              <div className="rounded-md border border-warning/30 bg-warning/10 p-3">
+                <p className="flex items-center gap-1.5 text-sm font-semibold tabular-nums text-warning">
+                  <Wind className="h-4 w-4" aria-hidden="true" />Oxygen charges to bill: Le {totalOxygenCost.toLocaleString()}
                 </p>
-                <p className="text-xs text-amber-700 mt-1">Bill at reception upon discharge. O2 rate: Le {oxygenHourlyRate.toLocaleString()}/hour.</p>
+                <p className="mt-1 text-xs tabular-nums text-muted-foreground">Bill at reception on discharge. Oxygen rate: Le {oxygenHourlyRate.toLocaleString()} an hour.</p>
               </div>
             )}
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDischargeOpen(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={submitDischarge} disabled={discharge.isPending}>
-              {discharge.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <LogOut className="w-4 h-4 mr-2" />}Discharge
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button variant="outline" className="h-10" onClick={() => setDischargeOpen(false)}>Cancel</Button>
+            <Button variant="destructive" className="h-10" onClick={submitDischarge} disabled={discharge.isPending}>
+              {discharge.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />}Discharge
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1365,49 +1376,85 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
 
       {/* Oxygen Therapy */}
       <Dialog open={oxygenOpen} onOpenChange={setOxygenOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className={cn(dialogFit, 'max-w-md')}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Wind className="w-5 h-5 text-blue-500" />Start Oxygen Therapy
+              <Wind className="h-5 w-5 text-muted-foreground" aria-hidden="true" />Start oxygen therapy
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
             <div className="grid grid-cols-3 gap-3">
-              <div>
-                <Label>Flow Rate (L/min)</Label>
-                <Input type="number" min="0.1" step="0.1" value={oxygenForm.litersPerMinute} onChange={(e) => setOxygenForm({...oxygenForm, litersPerMinute: parseFloat(e.target.value) || 0})} />
+              <div className="space-y-1">
+                <Label>Flow (L/min)</Label>
+                <Input className="h-10 tabular-nums" type="number" min="0.1" step="0.1" value={oxygenForm.litersPerMinute} onChange={(e) => setOxygenForm({...oxygenForm, litersPerMinute: parseFloat(e.target.value) || 0})} />
               </div>
-              <div>
-                <Label>Hours/Day</Label>
-                <Input type="number" min="1" max="24" step="0.5" value={oxygenForm.hoursPerDay} onChange={(e) => setOxygenForm({...oxygenForm, hoursPerDay: parseFloat(e.target.value) || 0})} />
+              <div className="space-y-1">
+                <Label>Hours a day</Label>
+                <Input className="h-10 tabular-nums" type="number" min="1" max="24" step="0.5" value={oxygenForm.hoursPerDay} onChange={(e) => setOxygenForm({...oxygenForm, hoursPerDay: parseFloat(e.target.value) || 0})} />
               </div>
-              <div>
+              <div className="space-y-1">
                 <Label>Days</Label>
-                <Input type="number" min="0.5" step="0.5" value={oxygenForm.days} onChange={(e) => setOxygenForm({...oxygenForm, days: parseFloat(e.target.value) || 0})} />
+                <Input className="h-10 tabular-nums" type="number" min="0.5" step="0.5" value={oxygenForm.days} onChange={(e) => setOxygenForm({...oxygenForm, days: parseFloat(e.target.value) || 0})} />
               </div>
             </div>
-            <div className="bg-blue-50 p-3 rounded-lg text-sm">
-              <div className="flex justify-between">
-                <span>Total hours: <strong>{oxygenForm.hoursPerDay * oxygenForm.days}h</strong></span>
-                <span>Rate: <strong>Le {oxygenHourlyRate.toLocaleString()}/hour</strong></span>
+            <div className="rounded-md border bg-muted/40 p-3 text-sm tabular-nums">
+              <div className="flex flex-wrap justify-between gap-2">
+                <span>Total hours: <span className="font-semibold">{oxygenForm.hoursPerDay * oxygenForm.days} h</span></span>
+                <span>Rate: <span className="font-semibold">Le {oxygenHourlyRate.toLocaleString()} an hour</span></span>
               </div>
-              <div className="text-lg font-bold text-blue-700 mt-1">
+              <div className="mt-1 text-base font-semibold">
                 Estimated cost: Le {(oxygenForm.hoursPerDay * oxygenForm.days * oxygenHourlyRate).toLocaleString()}
               </div>
             </div>
-            <div>
+            <div className="space-y-1">
               <Label>Notes (optional)</Label>
-              <Textarea value={oxygenForm.notes} onChange={(e) => setOxygenForm({...oxygenForm, notes: e.target.value})} rows={2} placeholder="e.g., Post-surgical O2 support, pneumonia..." />
+              <Textarea value={oxygenForm.notes} onChange={(e) => setOxygenForm({...oxygenForm, notes: e.target.value})} rows={2} placeholder="e.g. Post-surgical oxygen support, pneumonia" />
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOxygenOpen(false)}>Cancel</Button>
-            <Button onClick={submitOxygen} disabled={startOxygen.isPending || oxygenForm.litersPerMinute <= 0 || oxygenForm.hoursPerDay <= 0 || oxygenForm.hoursPerDay > 24 || oxygenForm.days <= 0}>
-              {startOxygen.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Wind className="w-4 h-4 mr-2" />}Start O2 Therapy
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button variant="outline" className="h-10" onClick={() => setOxygenOpen(false)}>Cancel</Button>
+            <Button className="h-10" onClick={submitOxygen} disabled={startOxygen.isPending || oxygenForm.litersPerMinute <= 0 || oxygenForm.hoursPerDay <= 0 || oxygenForm.hoursPerDay > 24 || oxygenForm.days <= 0}>
+              {startOxygen.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Wind className="mr-2 h-4 w-4" aria-hidden="true" />}Start oxygen
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+/** Dialogs fit phones: full width minus a gutter, scroll inside. */
+const dialogFit = 'max-h-[90dvh] w-[calc(100vw-2rem)] overflow-y-auto';
+
+function TabCount({ n, tone }: { n: number; tone?: 'warning' }) {
+  return (
+    <span
+      className={cn(
+        'rounded px-1.5 text-xs font-medium tabular-nums',
+        tone === 'warning' ? 'bg-warning/10 text-warning' : 'bg-muted text-muted-foreground',
+      )}
+    >
+      {n}
+    </span>
+  );
+}
+
+function TabHeading({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
+      </div>
+      {action && <div className="flex flex-wrap gap-2">{action}</div>}
+    </div>
+  );
+}
+
+function SoapLine({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <span className="font-semibold text-muted-foreground">{label}:</span> {children}
     </div>
   );
 }

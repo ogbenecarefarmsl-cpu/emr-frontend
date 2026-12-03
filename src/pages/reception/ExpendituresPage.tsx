@@ -11,6 +11,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, StatGrid, StatTile } from '@/components/dashboard/DashboardKit';
 import {
   Dialog,
   DialogContent,
@@ -45,7 +47,6 @@ import {
   Calendar,
 } from 'lucide-react';
 import { format, subDays } from 'date-fns';
-import { cn } from '@/lib/utils';
 
 const CATEGORIES = [
   { value: 'supplies', label: 'Supplies', icon: ShoppingCart },
@@ -61,8 +62,8 @@ const CATEGORIES = [
 
 const PAYMENT_METHODS = [
   { value: 'cash', label: 'Cash' },
-  { value: 'mobile_money', label: 'Mobile Money' },
-  { value: 'bank_transfer', label: 'Bank Transfer' },
+  { value: 'mobile_money', label: 'Mobile money' },
+  { value: 'bank_transfer', label: 'Bank transfer' },
   { value: 'other', label: 'Other' },
 ];
 
@@ -204,62 +205,42 @@ export default function ExpendituresPage() {
       role={currentRole as any}
       userName={profile?.fullName}
     >
-      {/* Top Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-        <div className="bg-card border-l-4 border-l-status-critical border rounded-lg p-5 flex items-start gap-4">
-          <div className="p-3 rounded-lg bg-status-critical/10">
-            <Receipt className="w-6 h-6 text-status-critical" />
-          </div>
-          <div className="flex-1">
-            <p className="text-sm font-medium text-muted-foreground">
-              Total Expenditure ({dateRange === 'today' ? 'Today' : dateRange === 'week' ? '7 Days' : '30 Days'})
-            </p>
-            <p className="text-3xl font-bold text-status-critical mt-1">
-              Le {totalSpent.toLocaleString()}
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">
-              {Array.isArray(expenditures) ? expenditures.length : 0} expense(s) recorded
-            </p>
-          </div>
-        </div>
+      <div className="space-y-4">
+        <StatGrid className="md:grid-cols-2 xl:grid-cols-2">
+          <StatTile
+            label={`Total spent (${dateRange === 'today' ? 'today' : dateRange === 'week' ? '7 days' : '30 days'})`}
+            value={`Le ${totalSpent.toLocaleString()}`}
+            icon={Receipt}
+            hint={`${Array.isArray(expenditures) ? expenditures.length : 0} expense(s) recorded`}
+          />
+          <StatTile
+            label="Approved"
+            value={`Le ${approvedTotal.toLocaleString()}`}
+            icon={CheckCircle2}
+            hint={`Le ${pendingTotal.toLocaleString()} pending approval`}
+          />
+        </StatGrid>
 
-        <div className="bg-card border-l-4 border-l-status-normal border rounded-lg p-5 flex items-start gap-4">
-          <div className="p-3 rounded-lg bg-status-normal/10">
-            <CheckCircle2 className="w-6 h-6 text-status-normal" />
-          </div>
-          <div className="flex-1">
-            <p className="text-sm font-medium text-muted-foreground">Approved</p>
-            <p className="text-3xl font-bold text-status-normal mt-1">
-              Le {approvedTotal.toLocaleString()}
-            </p>
-            <p className="text-xs text-muted-foreground mt-1">
-              Le {pendingTotal.toLocaleString()} pending approval
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Filters & Add Button */}
-      <div className="flex items-center justify-between gap-3 mb-6">
-        <div className="flex items-center gap-3">
-          <Calendar className="w-4 h-4 text-muted-foreground" />
+        {/* Filters & add */}
+        <div className="flex flex-wrap items-center gap-3">
+          <Calendar className="hidden h-4 w-4 text-muted-foreground sm:block" aria-hidden />
           <Select value={dateRange} onValueChange={setDateRange}>
-            <SelectTrigger className="w-40">
+            <SelectTrigger className="h-10 w-[calc(50%-0.375rem)] sm:w-40" aria-label="Date range">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="today">Today</SelectItem>
-              <SelectItem value="week">Last 7 Days</SelectItem>
-              <SelectItem value="month">Last 30 Days</SelectItem>
+              <SelectItem value="week">Last 7 days</SelectItem>
+              <SelectItem value="month">Last 30 days</SelectItem>
             </SelectContent>
           </Select>
 
           <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-            <SelectTrigger className="w-40">
+            <SelectTrigger className="h-10 w-[calc(50%-0.375rem)] sm:w-40" aria-label="Category">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Categories</SelectItem>
+              <SelectItem value="all">All categories</SelectItem>
               {CATEGORIES.map((c) => (
                 <SelectItem key={c.value} value={c.value}>
                   {c.label}
@@ -267,115 +248,114 @@ export default function ExpendituresPage() {
               ))}
             </SelectContent>
           </Select>
+
+          <Button className="h-10 w-full sm:ml-auto sm:w-auto" onClick={() => setShowAddDialog(true)}>
+            <Plus className="mr-2 h-4 w-4" aria-hidden />
+            Add expenditure
+          </Button>
         </div>
 
-        <Button onClick={() => setShowAddDialog(true)}>
-          <Plus className="w-4 h-4 mr-2" />
-          Add Expenditure
-        </Button>
-      </div>
-
-      {/* Expenditures List */}
-      <div className="bg-card border rounded-lg overflow-hidden">
-        {isLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-          </div>
-        ) : (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Description</th>
-                <th>Category</th>
-                <th>Amount</th>
-                <th>Method</th>
-                <th>Vendor</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Array.isArray(expenditures) &&
-                expenditures.map((exp: any) => {
-                  const CatIcon = getCategoryIcon(exp.category);
-                  return (
-                    <tr key={exp._id || exp.id}>
-                      <td className="text-sm">
-                        {format(new Date(exp.expenditureDate), 'MMM dd, yyyy')}
-                      </td>
-                      <td>
-                        <div>
-                          <p className="font-medium">{exp.description}</p>
-                          {exp.receiptNumber && (
-                            <p className="text-xs text-muted-foreground">
-                              Rcpt: {exp.receiptNumber}
-                            </p>
+        {/* Expenditures list */}
+        <section className="overflow-hidden rounded-lg border bg-card">
+          {isLoading ? (
+            <div className="space-y-2 p-4">
+              {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
+            </div>
+          ) : !Array.isArray(expenditures) || expenditures.length === 0 ? (
+            <EmptyState
+              icon={Receipt}
+              title="No expenditures for this period"
+              description="Pick a longer date range, or record a new expense."
+              action={
+                <Button className="h-10" onClick={() => setShowAddDialog(true)}>
+                  <Plus className="mr-2 h-4 w-4" aria-hidden />Add expenditure
+                </Button>
+              }
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="data-table min-w-[760px]">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Description</th>
+                    <th>Category</th>
+                    <th className="!text-right">Amount</th>
+                    <th>Method</th>
+                    <th>Vendor</th>
+                    <th>Status</th>
+                    <th><span className="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {expenditures.map((exp: any) => {
+                    const CatIcon = getCategoryIcon(exp.category);
+                    return (
+                      <tr key={exp._id || exp.id}>
+                        <td className="whitespace-nowrap text-sm tabular-nums">
+                          {format(new Date(exp.expenditureDate), 'MMM dd, yyyy')}
+                        </td>
+                        <td>
+                          <div>
+                            <p className="font-medium">{exp.description}</p>
+                            {exp.receiptNumber && (
+                              <p className="text-xs text-muted-foreground">
+                                Rcpt: {exp.receiptNumber}
+                              </p>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <span className="inline-flex items-center gap-1 text-sm capitalize">
+                            <CatIcon className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+                            {getCategoryLabel(exp.category)}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap text-right font-semibold tabular-nums">
+                          Le {Number(exp.amount).toLocaleString()}
+                        </td>
+                        <td className="text-sm capitalize text-muted-foreground">
+                          {exp.paymentMethod?.replace(/_/g, ' ')}
+                        </td>
+                        <td className="text-sm text-muted-foreground">
+                          {exp.vendor || '-'}
+                        </td>
+                        <td>
+                          <Badge variant={exp.approved ? 'success' : 'warning'}>
+                            {exp.approved ? (
+                              <>
+                                <CheckCircle2 className="mr-1 h-3 w-3" aria-hidden />
+                                Approved
+                              </>
+                            ) : (
+                              <>
+                                <Clock className="mr-1 h-3 w-3" aria-hidden />
+                                Pending
+                              </>
+                            )}
+                          </Badge>
+                        </td>
+                        <td>
+                          {!exp.approved && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="text-critical hover:bg-critical/10 hover:text-critical"
+                              aria-label="Delete expenditure"
+                              onClick={() => handleDelete(exp._id || exp.id)}
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden />
+                            </Button>
                           )}
-                        </div>
-                      </td>
-                      <td>
-                        <span className="inline-flex items-center gap-1 text-sm capitalize">
-                          <CatIcon className="w-3.5 h-3.5 text-muted-foreground" />
-                          {getCategoryLabel(exp.category)}
-                        </span>
-                      </td>
-                      <td className="font-bold text-status-critical">
-                        Le {Number(exp.amount).toLocaleString()}
-                      </td>
-                      <td className="capitalize text-sm text-muted-foreground">
-                        {exp.paymentMethod?.replace(/_/g, ' ')}
-                      </td>
-                      <td className="text-sm text-muted-foreground">
-                        {exp.vendor || '-'}
-                      </td>
-                      <td>
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            exp.approved
-                              ? 'bg-status-normal/10 text-status-normal'
-                              : 'bg-status-warning/10 text-status-warning'
-                          )}
-                        >
-                          {exp.approved ? (
-                            <>
-                              <CheckCircle2 className="w-3 h-3 mr-1" />
-                              Approved
-                            </>
-                          ) : (
-                            <>
-                              <Clock className="w-3 h-3 mr-1" />
-                              Pending
-                            </>
-                          )}
-                        </Badge>
-                      </td>
-                      <td>
-                        {!exp.approved && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="text-destructive hover:text-destructive"
-                            onClick={() => handleDelete(exp._id || exp.id)}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              {(!expenditures || expenditures.length === 0) && (
-                <tr>
-                  <td colSpan={8} className="text-center py-8 text-muted-foreground">
-                    No expenditures found for this period
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </div>
 
       {/* Add Expenditure Dialog */}
@@ -388,20 +368,20 @@ export default function ExpendituresPage() {
       >
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Record Expenditure</DialogTitle>
+            <DialogTitle>Record expenditure</DialogTitle>
           </DialogHeader>
 
-          <div className="space-y-4 py-4">
+          <div className="space-y-4 py-2">
             <div>
               <Label>Description *</Label>
               <Input
-                placeholder="e.g. Blood collection tubes, Printer paper..."
+                placeholder="e.g. Blood collection tubes, printer paper"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <Label>Amount (Le) *</Label>
                 <Input
@@ -424,7 +404,7 @@ export default function ExpendituresPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <Label>Category</Label>
                 <Select value={category} onValueChange={setCategory}>
@@ -441,7 +421,7 @@ export default function ExpendituresPage() {
                 </Select>
               </div>
               <div>
-                <Label>Payment Method</Label>
+                <Label>Payment method</Label>
                 <Select value={paymentMethod} onValueChange={setPaymentMethod}>
                   <SelectTrigger>
                     <SelectValue />
@@ -457,7 +437,7 @@ export default function ExpendituresPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <Label>Vendor / Supplier</Label>
                 <Input
@@ -467,7 +447,7 @@ export default function ExpendituresPage() {
                 />
               </div>
               <div>
-                <Label>Receipt Number</Label>
+                <Label>Receipt number</Label>
                 <Input
                   placeholder="Optional"
                   value={receiptNumber}
@@ -479,7 +459,7 @@ export default function ExpendituresPage() {
             <div>
               <Label>Notes</Label>
               <Textarea
-                placeholder="Any additional notes..."
+                placeholder="Any additional notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 rows={2}
@@ -496,10 +476,10 @@ export default function ExpendituresPage() {
               disabled={createExpenditure.isPending}
             >
               {createExpenditure.isPending && (
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
               )}
-              <Banknote className="w-4 h-4 mr-2" />
-              Record Expenditure
+              <Banknote className="mr-2 h-4 w-4" aria-hidden />
+              Record expenditure
             </Button>
           </DialogFooter>
         </DialogContent>

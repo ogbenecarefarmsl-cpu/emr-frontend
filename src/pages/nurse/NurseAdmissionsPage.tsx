@@ -6,7 +6,8 @@ import { AdmissionList } from '@/components/nurse/AdmissionList';
 import { useAdmissionsDashboard } from '@/hooks/useAdmissions';
 import { AdmissionWorkspace } from './AdmissionWorkspace';
 import { Button } from '@/components/ui/button';
-import { Stethoscope } from 'lucide-react';
+import { EmptyState } from '@/components/dashboard/DashboardKit';
+import { BedDouble } from 'lucide-react';
 
 export default function NurseAdmissionsPage() {
   const { profile } = useAuth();
@@ -36,11 +37,11 @@ export default function NurseAdmissionsPage() {
   return (
     <RoleLayout
       title="Admissions"
-      subtitle="Inpatient ward board, nursing chart and care documentation"
+      subtitle="Inpatient ward board, nursing chart and care notes"
       role="nurse"
       userName={profile?.fullName}
     >
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="lg:col-span-1">
           <AdmissionList
             admissions={activeAdmissions}
@@ -58,17 +59,19 @@ export default function NurseAdmissionsPage() {
               onDischarged={() => handleSelectAdmission(null)}
             />
           ) : (
-            <div className="bg-card border rounded-xl shadow-sm flex flex-col items-center justify-center h-96 text-muted-foreground p-6 text-center">
-              <Stethoscope className="w-16 h-16 mb-4 opacity-30" />
-              <p className="text-lg font-medium">No Admission Selected</p>
-              <p className="text-sm mt-1 max-w-sm">
-                Select an active admission to open vitals, MAR, fluids, nursing notes, handover and care plan.
-              </p>
-              {activeAdmissions.length > 0 && (
-                <Button variant="outline" className="mt-4" onClick={() => handleSelectAdmission(activeAdmissions[0]._id)}>
-                  Open first admission
-                </Button>
-              )}
+            <div className="flex min-h-80 items-center justify-center rounded-lg border bg-card">
+              <EmptyState
+                icon={BedDouble}
+                title="No admission selected"
+                description="Choose a patient to open vitals, medicines, fluids, notes, handover and care plan."
+                action={
+                  activeAdmissions.length > 0 ? (
+                    <Button variant="outline" className="h-10" onClick={() => handleSelectAdmission(activeAdmissions[0]._id)}>
+                      Open first admission
+                    </Button>
+                  ) : undefined
+                }
+              />
             </div>
           )}
         </div>

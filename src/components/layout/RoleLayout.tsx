@@ -5,6 +5,9 @@ import { UpdateBanner } from './UpdateBanner';
 import { UserRole } from '@/types/lis';
 import { Menu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ClinicalShell } from '@/components/shell/ClinicalShell';
+import { ROLE_NAV, areaForRole } from '@/components/shell/roleNav';
+import { useWorkspaceVersion, type WorkspaceArea } from '@/lib/uiPreferences';
 
 interface RoleLayoutProps {
   children: ReactNode;
@@ -16,7 +19,47 @@ interface RoleLayoutProps {
   onExitDoctorMode?: () => void;
 }
 
-export function RoleLayout({ children, title, subtitle, role, userName, doctorMode, onExitDoctorMode }: RoleLayoutProps) {
+export function RoleLayout(props: RoleLayoutProps) {
+  const area = areaForRole(props.role);
+  return area ? <ShellOrClassic area={area} {...props} /> : <ClassicLayout {...props} />;
+}
+
+function ShellOrClassic({ area, ...props }: RoleLayoutProps & { area: WorkspaceArea }) {
+  const [version, setVersion] = useWorkspaceVersion(area);
+  if (version !== 'new') return <ClassicLayout {...props} />;
+  return <ShellLayout area={area} onClassic={() => setVersion('classic')} {...props} />;
+}
+
+/** Inner pages of the reception, nurse and doctor workspaces, framed by the same clinical shell as their home screens. */
+function ShellLayout({
+  area,
+  onClassic,
+  children,
+  title,
+  subtitle,
+  doctorMode,
+  onExitDoctorMode,
+}: RoleLayoutProps & { area: WorkspaceArea; onClassic: () => void }) {
+  const nav = ROLE_NAV[area];
+  const menuItems = [
+    ...(doctorMode && onExitDoctorMode ? [{ label: 'Exit doctor mode', onSelect: onExitDoctorMode }] : []),
+    { label: 'Switch to classic view', onSelect: onClassic },
+  ];
+  return (
+    <ClinicalShell rail={nav.rail} more={nav.more} menuItems={menuItems}>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <UpdateBanner />
+        <header className="border-b bg-card px-4 py-3 md:px-6">
+          <h1 className="text-lg font-semibold leading-tight md:text-xl">{title}</h1>
+          {subtitle && <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>}
+        </header>
+        <main className="mx-auto w-full max-w-[1400px] p-4 md:p-6">{children}</main>
+      </div>
+    </ClinicalShell>
+  );
+}
+
+function ClassicLayout({ children, title, subtitle, role, userName, doctorMode, onExitDoctorMode }: RoleLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 

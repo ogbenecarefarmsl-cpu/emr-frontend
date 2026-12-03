@@ -5,7 +5,7 @@ import { useAuth } from '@/context/AuthContext';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Panel } from '@/components/dashboard/DashboardKit';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -14,8 +14,14 @@ import { medicationService } from '@/services/medicationService';
 import { prescriptionService, CreatePrescriptionItemInput } from '@/services/prescriptionService';
 import { visitsAPI } from '@/services/api';
 import { RouteOfAdministrationEnum } from '@/types/prescription';
-import { Loader2, Pill, Plus, Search, Send, Trash2 } from 'lucide-react';
+import { AlertTriangle, Loader2, Pill, Plus, Search, Send, Trash2 } from 'lucide-react';
 import { computeMedicationQuantity } from '@/lib/medicationIntelligence';
+
+/** "awaiting_payment" -> "Awaiting payment" */
+const toSentence = (value: unknown) => {
+  const text = String(value ?? '').replace(/_/g, ' ').trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
 
 const CLOSED_VISIT_STATUSES = new Set(['completed', 'cancelled']);
 
@@ -258,39 +264,35 @@ export default function NursePrescriptionPage() {
 
   return (
     <RoleLayout
-      title="Nurse Prescribing"
-      subtitle="Write prescriptions for active visits; reception collects payment and dispenses"
+      title="Prescribe"
+      subtitle="Write a prescription for a patient in clinic. Reception collects payment and dispenses."
       role="nurse"
       userName={profile?.fullName}
     >
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6">
-        <div className="space-y-4">
-          <Card>
-            <CardHeader className="pb-4">
-              <CardTitle className="text-lg">Patient Visit</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="min-w-0 space-y-4">
+          <Panel title="Patient visit" bodyClassName="space-y-3">
               <div className="space-y-2">
-                <Label>Active visit</Label>
+                <Label>Patient in clinic</Label>
                 <Select value={visitId} onValueChange={setVisitId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder={visitsLoading ? 'Loading active visits' : 'Select patient visit'} />
+                  <SelectTrigger className="h-10">
+                    <SelectValue placeholder={visitsLoading ? 'Loading patients' : 'Choose a patient'} />
                   </SelectTrigger>
                   <SelectContent>
                     {activeVisits.map((visit: any) => (
                       <SelectItem key={visit._id || visit.id} value={visit._id || visit.id}>
-                        {patientName(visit)} - {visit.visitNumber || 'No visit number'}
+                        {patientName(visit)} · {visit.visitNumber || 'No visit number'}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
               {selectedVisit && (
-                <div className="rounded-lg border bg-muted/30 p-3 text-sm">
+                <div className="rounded-md border bg-muted/40 p-3 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{patientName(selectedVisit)}</span>
-                    <Badge variant="outline">{selectedVisit.visitNumber}</Badge>
-                    <Badge variant="secondary" className="capitalize">{(selectedVisit.status || '').replace(/_/g, ' ')}</Badge>
+                    <span className="text-xs tabular-nums text-muted-foreground">{selectedVisit.visitNumber}</span>
+                    <Badge variant="neutral">{toSentence(selectedVisit.status)}</Badge>
                   </div>
                   {selectedVisit.chiefComplaint && <p className="mt-2 text-muted-foreground">{selectedVisit.chiefComplaint}</p>}
                   {(() => {
@@ -299,28 +301,24 @@ export default function NursePrescriptionPage() {
                       return <p className="mt-2 text-xs text-muted-foreground">No known drug allergies on file</p>;
                     }
                     return (
-                      <div className="mt-2 flex flex-wrap items-center gap-1">
-                        <span className="text-xs font-semibold text-red-700">Allergies:</span>
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-md bg-critical/10 px-2 py-1.5">
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-critical" aria-hidden="true" />
+                        <span className="text-xs font-semibold text-critical">Allergy:</span>
                         {allergies.map((a: string, i: number) => (
-                          <span key={i} className="px-1.5 py-0.5 rounded bg-red-50 text-red-700 text-[11px] font-medium border border-red-200">
+                          <Badge key={i} variant="critical">
                             {a}
-                          </span>
+                          </Badge>
                         ))}
                       </div>
                     );
                   })()}
                 </div>
               )}
-            </CardContent>
-          </Card>
+          </Panel>
 
-          <Card>
-            <CardHeader className="pb-4">
-              <CardTitle className="text-lg">Add Medications</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
+          <Panel title="Add medicines">
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                 <Input
                   value={searchTerm}
                   onChange={(event) => {
@@ -328,56 +326,61 @@ export default function NursePrescriptionPage() {
                     setIsMedicationPickerOpen(true);
                   }}
                   onFocus={() => setIsMedicationPickerOpen(true)}
-                  placeholder="Search by drug name, generic, brand, SKU, strength..."
-                  className="pl-9"
+                  placeholder="Find a medicine by name, generic, brand or strength"
+                  aria-label="Find a medicine"
+                  className="h-10 pl-9"
                 />
                 {isMedicationPickerOpen && (
-                  <div className="absolute z-30 mt-2 max-h-80 w-full overflow-y-auto rounded-lg border bg-background shadow-xl">
+                  <div className="absolute z-30 mt-2 max-h-80 w-full overflow-y-auto rounded-md border bg-popover shadow-lg">
                     {(searchLoading || medicationsLoading) && (
-                      <p className="p-3 text-sm text-muted-foreground">Loading products...</p>
+                      <p className="p-3 text-sm text-muted-foreground">Loading medicines</p>
                     )}
                     {!searchLoading && !medicationsLoading && medicationOptions.length === 0 && (
-                      <p className="p-3 text-sm text-muted-foreground">No medications or CAF products found</p>
+                      <p className="p-3 text-sm text-muted-foreground">No medicines found. Try the generic name.</p>
                     )}
-                    {medicationOptions.map((med: any) => (
+                    {medicationOptions.map((med: any) => {
+                    const allergyMatch = checkAllergy(med);
+                    return (
                     <button
                       key={med._id}
                       type="button"
                       onClick={() => addMedication(med)}
-                      className="flex w-full items-center justify-between gap-3 border-b p-3 text-left last:border-b-0 hover:bg-muted/50"
+                      className="flex min-h-12 w-full items-center justify-between gap-3 border-b p-3 text-left last:border-b-0 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="font-medium">{med.name}</p>
-                          {med.__cafProduct && <Badge variant="secondary">CAF</Badge>}
+                          <p className="text-sm font-medium">{med.name}</p>
+                          {med.__cafProduct && <Badge variant="neutral">Pharmacy stock</Badge>}
+                          {allergyMatch && (
+                            <Badge variant="critical">
+                              <AlertTriangle className="mr-1 h-3 w-3" aria-hidden="true" />
+                              Allergy: {allergyMatch}
+                            </Badge>
+                          )}
                         </div>
                         <p className="text-xs text-muted-foreground">
-                          {med.genericName || med.medicationCode || 'Medication'} {med.strength ? `- ${med.strength}` : ''}
+                          {med.genericName || med.medicationCode || 'Medication'} {med.strength ? `· ${med.strength}` : ''}
                         </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          {med.medicationCode || 'No code'} {med.unit ? `- ${med.unit}` : ''} {med.category ? `- ${med.category}` : ''}
+                        <p className="text-xs text-muted-foreground">
+                          {med.medicationCode || 'No code'} {med.unit ? `· ${med.unit}` : ''} {med.category ? `· ${med.category}` : ''}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
-                        <Badge variant={Number(med.stockQuantity || 0) > 0 ? 'outline' : 'destructive'}>
-                          {Number(med.stockQuantity || 0).toLocaleString()} stock
+                        <Badge variant={Number(med.stockQuantity || 0) > 0 ? 'neutral' : 'critical'} className="tabular-nums">
+                          {Number(med.stockQuantity || 0) > 0 ? `${Number(med.stockQuantity || 0).toLocaleString()} in stock` : 'Out of stock'}
                         </Badge>
-                        <Plus className="h-4 w-4" />
+                        <Plus className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                       </div>
                     </button>
-                    ))}
+                    );
+                    })}
                   </div>
                 )}
               </div>
-            </CardContent>
-          </Card>
+          </Panel>
 
           {selectedMeds.length > 0 && (
-            <Card>
-              <CardHeader className="pb-4">
-                <CardTitle className="text-lg">Medication Orders</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
+            <Panel title="Prescription" count={selectedMeds.length} bodyClassName="space-y-4">
                 {selectedMeds.map((med, index) => {
                   // Compute quantity preview from structured fields
                   const unitsPerDose = (() => {
@@ -391,35 +394,37 @@ export default function NursePrescriptionPage() {
                   })();
                   const computedQty = unitsPerDose * (med.dosesPerDay || 0) * (med.durationDays || 0);
                   return (
-                  <div key={med.medicationId} className="rounded-lg border p-4 space-y-4">
+                  <div key={med.medicationId} className="space-y-4 rounded-md border p-4">
                     <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-semibold">{med.medicationName}</p>
-                        <p className="text-sm text-muted-foreground">Le {med.unitPrice.toLocaleString()} per {med.baseUnit || 'unit'}</p>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold">{med.medicationName}</p>
+                        <p className="text-sm tabular-nums text-muted-foreground">Le {med.unitPrice.toLocaleString()} per {med.baseUnit || 'unit'}</p>
                         {med.packSizes && med.packSizes.length > 0 && (
-                          <p className="text-xs text-muted-foreground mt-0.5">
+                          <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
                             Packs: {med.packSizes.map((ps: any) => `${ps.name} (${ps.unitsPerPack ?? ps.quantityPerPack} ${med.baseUnit || ps.unit}) @ Le ${(ps.sellingPrice || 0).toLocaleString()}`).join(' • ')}
                           </p>
                         )}
                       </div>
-                      <Button variant="ghost" size="icon" onClick={() => setSelectedMeds((current) => current.filter((_, i) => i !== index))}>
-                        <Trash2 className="h-4 w-4 text-destructive" />
+                      <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" aria-label={`Remove ${med.medicationName}`} onClick={() => setSelectedMeds((current) => current.filter((_, i) => i !== index))}>
+                        <Trash2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                       </Button>
                     </div>
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <div className="space-y-1">
                         <Label>Per dose</Label>
                         <Input
                           value={med.strengthPerDose || ''}
                           onChange={(event) => updateMedication(index, 'strengthPerDose', event.target.value)}
                           placeholder="e.g. 500mg or 1 tablet"
+                          className="h-10"
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label>Doses/day</Label>
+                        <Label>Doses a day</Label>
                         <Input
                           type="number"
                           min={1}
+                          className="h-10 tabular-nums"
                           value={med.dosesPerDay || 1}
                           onChange={(event) => updateMedication(index, 'dosesPerDay', Math.max(1, Number(event.target.value)))}
                         />
@@ -429,20 +434,21 @@ export default function NursePrescriptionPage() {
                         <Input
                           type="number"
                           min={1}
+                          className="h-10 tabular-nums"
                           value={med.durationDays || 1}
                           onChange={(event) => updateMedication(index, 'durationDays', Math.max(1, Number(event.target.value)))}
                         />
                       </div>
                     </div>
-                    <div className="text-xs text-muted-foreground bg-muted/50 px-3 py-2 rounded">
-                      Computed quantity: <strong>{computedQty} {med.baseUnit || 'unit'}</strong>
-                      {med.unitPrice ? <> · Est. line: Le {(computedQty * med.unitPrice).toLocaleString()}</> : null}
+                    <div className="rounded-md bg-muted/50 px-3 py-2 text-xs tabular-nums text-muted-foreground">
+                      Quantity to dispense: <span className="font-semibold text-foreground">{computedQty} {med.baseUnit || 'unit'}</span>
+                      {med.unitPrice ? <> · Estimated cost: Le {(computedQty * med.unitPrice).toLocaleString()}</> : null}
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       <div className="space-y-1">
                         <Label>Route</Label>
                         <Select value={med.route || RouteOfAdministrationEnum.ORAL} onValueChange={(value) => updateMedication(index, 'route', value)}>
-                          <SelectTrigger>
+                          <SelectTrigger className="h-10">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -454,7 +460,7 @@ export default function NursePrescriptionPage() {
                       </div>
                       <div className="space-y-1">
                         <Label>Pharmacist note</Label>
-                        <Input value={med.pharmacistNote || ''} onChange={(event) => updateMedication(index, 'pharmacistNote', event.target.value)} />
+                        <Input className="h-10" value={med.pharmacistNote || ''} onChange={(event) => updateMedication(index, 'pharmacistNote', event.target.value)} />
                       </div>
                     </div>
                     <div className="space-y-1">
@@ -469,43 +475,34 @@ export default function NursePrescriptionPage() {
                   </div>
                   );
                 })}
-              </CardContent>
-            </Card>
+            </Panel>
           )}
         </div>
 
-        <Card className="h-fit xl:sticky xl:top-6">
-          <CardHeader className="pb-4">
-            <CardTitle className="flex items-center gap-2 text-lg">
-              <Pill className="h-5 w-5 text-primary" />
-              Summary
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
+        <Panel icon={Pill} title="Summary" className="h-fit xl:sticky xl:top-6" bodyClassName="space-y-4">
             <div className="space-y-2">
               <Label>General notes</Label>
               <Textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={4} />
             </div>
-            <div className="rounded-lg border p-3">
+            <div className="rounded-md border p-3">
               <div className="flex items-center justify-between text-sm">
-                <span>Medications</span>
-                <Badge variant="outline">{selectedMeds.length}</Badge>
+                <span>Medicines</span>
+                <span className="font-medium tabular-nums">{selectedMeds.length}</span>
               </div>
               <div className="mt-3 flex items-center justify-between">
                 <span className="text-sm text-muted-foreground">Patient pays at reception</span>
-                <span className="font-semibold">Le {totalAmount.toLocaleString()}</span>
+                <span className="font-semibold tabular-nums">Le {totalAmount.toLocaleString()}</span>
               </div>
             </div>
             <Button
-              className="w-full"
+              className="h-10 w-full"
               onClick={() => createPrescription.mutate()}
               disabled={createPrescription.isPending || !selectedVisit || selectedMeds.length === 0}
             >
-              {createPrescription.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
-              Send To Reception
+              {createPrescription.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="mr-2 h-4 w-4" aria-hidden="true" />}
+              Send to reception
             </Button>
-          </CardContent>
-        </Card>
+        </Panel>
       </div>
     </RoleLayout>
   );

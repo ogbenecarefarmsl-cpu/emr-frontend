@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { RoleLayout } from '@/components/layout/RoleLayout';
-import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Printer, Check, ArrowLeft, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -153,31 +152,29 @@ export default function PrescriptionReceipt() {
 
   return (
     <RoleLayout
-      title="Prescription Receipt"
-      subtitle={rx ? `${rx.prescriptionNumber} — dispensed` : 'Loading'}
+      title="Prescription receipt"
+      subtitle={rx ? `${rx.prescriptionNumber} · dispensed` : 'Loading'}
       role="receptionist"
       userName={profile?.fullName}
     >
       <div className="max-w-2xl space-y-4">
         {/* Print action bar */}
-        <Card className="p-4">
-          <div className="flex items-center justify-between">
-            <Button onClick={() => navigate(-1)} variant="outline">
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back
-            </Button>
-            <Button onClick={handlePrint} disabled={isPrinting || !rx}>
-              {isPrinting ? (
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              ) : printed ? (
-                <Check className="w-4 h-4 mr-2" />
-              ) : (
-                <Printer className="w-4 h-4 mr-2" />
-              )}
-              {printed ? 'Printed' : 'Print Receipt'}
-            </Button>
-          </div>
-        </Card>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button onClick={() => navigate(-1)} variant="outline" className="h-10 gap-2">
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+            Back
+          </Button>
+          <Button onClick={handlePrint} disabled={isPrinting || !rx} className="h-10 gap-2">
+            {isPrinting ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            ) : printed ? (
+              <Check className="h-4 w-4" aria-hidden />
+            ) : (
+              <Printer className="h-4 w-4" aria-hidden />
+            )}
+            {printed ? 'Printed' : 'Print receipt'}
+          </Button>
+        </div>
 
         {/* The printable receipt — thermal styling */}
         {rx && (
@@ -306,7 +303,7 @@ export default function PrescriptionReceipt() {
               </div>
             </>
           ) : (
-            <div className="text-center p-8 text-muted-foreground">Prescription not found.</div>
+            <div className="p-8 text-center text-sm text-muted-foreground">Prescription not found. Go back and open it again.</div>
           )}
         </div>
       </div>

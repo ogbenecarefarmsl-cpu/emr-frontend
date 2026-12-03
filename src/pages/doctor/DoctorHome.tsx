@@ -5,7 +5,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/dashboard/DashboardKit';
-import { ClinicalShell, type RailItem } from '@/components/shell/ClinicalShell';
+import { ClinicalShell } from '@/components/shell/ClinicalShell';
+import { ROLE_NAV } from '@/components/shell/roleNav';
 import { WorklistRow } from '@/components/clinical/WorklistRow';
 import { PatientBanner } from '@/components/clinical/PatientBanner';
 import { PriorityChip } from '@/components/clinical/StatusChip';
@@ -22,11 +23,8 @@ import { cn } from '@/lib/utils';
 
 type Filter = 'all' | 'waiting' | 'results' | 'mine';
 
-const RAIL: RailItem[] = [
-  { to: '/doctor', label: 'Queue', icon: Users, end: true },
-  { to: '/doctor/treatment-plans', label: 'Plans', icon: ClipboardList },
-  { to: '/patient/search', label: 'Patients', icon: Search },
-];
+const RAIL = ROLE_NAV.doctor.rail;
+const MORE = ROLE_NAV.doctor.more;
 
 /** Statuses that count as an open encounter when the backend does not send openEncounters */
 const OPEN_STATUSES = ['in_consultation', 'awaiting_lab', 'awaiting_results', 'results_ready', 'awaiting_pharmacy', 'awaiting_dispensing', 'awaiting_doctor_review'];
@@ -282,6 +280,7 @@ export default function DoctorHome() {
   return (
     <ClinicalShell
       rail={RAIL}
+      more={MORE}
       alertsDoctorId={user?.doctorId}
       onOpenAlert={(alert) => alert.visitId && select(alert.visitId)}
       menuItems={[{ label: 'Switch to classic view', onSelect: switchToClassic }]}

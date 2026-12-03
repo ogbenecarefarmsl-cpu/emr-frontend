@@ -5,7 +5,7 @@ import { usePrinterContext } from '@/context/PrinterContext';
 import { usbPrinterService } from '@/services/usbPrinterService';
 import { btPrinterService } from '@/services/bluetoothPrinterService';
 import { buildReceiptESCPOS, buildTestReceiptESCPOS } from '@/utils/escpos';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Panel } from '@/components/dashboard/DashboardKit';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
@@ -186,247 +186,219 @@ export default function PrinterSetup() {
       : `VID:${thermalDevice.vendorId.toString(16).toUpperCase().padStart(4, '0')} PID:${thermalDevice.productId.toString(16).toUpperCase().padStart(4, '0')}`
     : null;
 
+  const statusBadge = (connected: boolean) => (
+    <Badge variant={connected ? 'success' : 'neutral'}>
+      {connected ? (
+        <><CheckCircle2 className="mr-1 h-3 w-3" aria-hidden /> Connected</>
+      ) : (
+        <><XCircle className="mr-1 h-3 w-3" aria-hidden /> Disconnected</>
+      )}
+    </Badge>
+  );
+
   return (
     <RoleLayout
-      title="Printer Setup"
+      title="Printer setup"
       subtitle="Connect the receipt printer on this computer"
       role="receptionist"
       userName={profile?.fullName}
     >
-      <div className="max-w-2xl mx-auto space-y-6">
-        {/* Bluetooth Thermal Printer */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-indigo-50 rounded-lg">
-                  <Bluetooth className="w-5 h-5 text-indigo-600" />
-                </div>
-                <div>
-                  <CardTitle>Bluetooth Thermal Printer</CardTitle>
-                  <CardDescription>58 mm / 80 mm Bluetooth thermal</CardDescription>
-                </div>
-              </div>
-              <Badge
-                variant={btConnected ? 'default' : 'secondary'}
-                className={btConnected ? 'bg-green-600' : ''}
-              >
-                {btConnected ? (
-                  <><CheckCircle2 className="w-3 h-3 mr-1" /> Connected</>
-                ) : (
-                  <><XCircle className="w-3 h-3 mr-1" /> Disconnected</>
-                )}
-              </Badge>
+      <div className="mx-auto max-w-2xl space-y-4">
+        {/* Bluetooth thermal printer */}
+        <Panel
+          title="Bluetooth thermal printer"
+          description="58 mm / 80 mm Bluetooth thermal"
+          icon={Bluetooth}
+          actions={statusBadge(btConnected)}
+          bodyClassName="space-y-4"
+        >
+          {btDevice && (
+            <div className="flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
+              <Printer className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="truncate">{btDevice.name}</span>
             </div>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            {btDevice && (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground bg-muted/50 rounded p-2">
-                <Printer className="w-4 h-4 shrink-0" />
-                <span>{btDevice.name}</span>
-              </div>
-            )}
+          )}
 
-            {!btSupported && (
-              <Alert variant="destructive">
-                <AlertTriangle className="w-4 h-4" />
-                <AlertDescription>
-                  Web Bluetooth is not supported in this browser. Please use{' '}
-                  <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>.
-                </AlertDescription>
-              </Alert>
-            )}
+          {!btSupported && (
+            <Alert className="border-critical/30 bg-critical/10 text-critical">
+              <AlertTriangle className="h-4 w-4 !text-critical" />
+              <AlertDescription>
+                This browser cannot use Bluetooth printers. Open the app in{' '}
+                <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>.
+              </AlertDescription>
+            </Alert>
+          )}
 
-            {btReconnecting && !btConnected && (
-              <Alert>
-                <RefreshCw className="w-4 h-4 animate-spin" />
-                <AlertDescription>
-                  Reconnecting to printer{btReconnectAttempt > 0 ? ` (attempt ${btReconnectAttempt})` : ''}…
-                  If this takes too long, click <strong>Connect Bluetooth</strong> to re-pair.
-                </AlertDescription>
-              </Alert>
-            )}
+          {btReconnecting && !btConnected && (
+            <Alert className="border-info/30 bg-info/10">
+              <RefreshCw className="h-4 w-4 animate-spin !text-info" />
+              <AlertDescription>
+                Reconnecting to printer{btReconnectAttempt > 0 ? ` (attempt ${btReconnectAttempt})` : ''}…
+                If this takes too long, click <strong>Connect Bluetooth</strong> to pair again.
+              </AlertDescription>
+            </Alert>
+          )}
 
-            <div className="flex flex-wrap gap-2">
-              {!btConnected ? (
-                <>
-                  <Button onClick={handleBtConnect} disabled={!btSupported || connectingBt || btReconnecting}>
-                    {connectingBt ? (
-                      <><RefreshCw className="w-4 h-4 mr-2 animate-spin" />Pairing…</>
+          <div className="flex flex-wrap gap-2">
+            {!btConnected ? (
+              <>
+                <Button className="h-10" onClick={handleBtConnect} disabled={!btSupported || connectingBt || btReconnecting}>
+                  {connectingBt ? (
+                    <><RefreshCw className="mr-2 h-4 w-4 animate-spin" aria-hidden />Pairing…</>
+                  ) : (
+                    <><Bluetooth className="mr-2 h-4 w-4" aria-hidden />Connect Bluetooth</>
+                  )}
+                </Button>
+                {btDevice && (
+                  <Button
+                    variant="outline"
+                    className="h-10"
+                    onClick={handleBtReconnect}
+                    disabled={!btSupported || btReconnecting}
+                  >
+                    {btReconnecting ? (
+                      <><RefreshCw className="mr-2 h-4 w-4 animate-spin" aria-hidden />Reconnecting{btReconnectAttempt > 0 ? ` (attempt ${btReconnectAttempt})` : ''}…</>
                     ) : (
-                      <><Bluetooth className="w-4 h-4 mr-2" />Connect Bluetooth</>
+                      <><RefreshCw className="mr-2 h-4 w-4" aria-hidden />Reconnect</>
                     )}
                   </Button>
-                  {btDevice && (
-                    <Button
-                      variant="outline"
-                      onClick={handleBtReconnect}
-                      disabled={!btSupported || btReconnecting}
-                    >
-                      {btReconnecting ? (
-                        <><RefreshCw className="w-4 h-4 mr-2 animate-spin" />Reconnecting{btReconnectAttempt > 0 ? ` (attempt ${btReconnectAttempt})` : ''}…</>
-                      ) : (
-                        <><RefreshCw className="w-4 h-4 mr-2" />Reconnect</>
-                      )}
-                    </Button>
-                  )}
-                </>
-              ) : (
-                <Button variant="outline" onClick={handleBtDisconnect} disabled={disconnectingBt}>
-                  {disconnectingBt ? (
-                    <><RefreshCw className="w-4 h-4 mr-2 animate-spin" />Disconnecting…</>
-                  ) : (
-                    <><XCircle className="w-4 h-4 mr-2" />Disconnect</>
-                  )}
-                </Button>
-              )}
-
-              <Button
-                variant="outline"
-                onClick={handleBtTestPrint}
-                disabled={testPrintingBt || !btConnected}
-              >
-                {testPrintingBt ? (
-                  <><RefreshCw className="w-4 h-4 mr-2 animate-spin" />Printing…</>
+                )}
+              </>
+            ) : (
+              <Button variant="outline" className="h-10" onClick={handleBtDisconnect} disabled={disconnectingBt}>
+                {disconnectingBt ? (
+                  <><RefreshCw className="mr-2 h-4 w-4 animate-spin" aria-hidden />Disconnecting…</>
                 ) : (
-                  <><TestTube2 className="w-4 h-4 mr-2" />Test Print</>
+                  <><XCircle className="mr-2 h-4 w-4" aria-hidden />Disconnect</>
                 )}
               </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* USB Thermal Printer */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-blue-50 rounded-lg">
-                  <Usb className="w-5 h-5 text-blue-600" />
-                </div>
-                <div>
-                  <CardTitle>USB Thermal Printer</CardTitle>
-                  <CardDescription>Xprinter · 80 mm USB thermal</CardDescription>
-                </div>
-              </div>
-              <Badge
-                variant={thermalConnected ? 'default' : 'secondary'}
-                className={thermalConnected ? 'bg-green-600' : ''}
-              >
-                {thermalConnected ? (
-                  <><CheckCircle2 className="w-3 h-3 mr-1" /> Connected</>
-                ) : (
-                  <><XCircle className="w-3 h-3 mr-1" /> Disconnected</>
-                )}
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            {deviceLabel && (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground bg-muted/50 rounded p-2">
-                <Printer className="w-4 h-4 shrink-0" />
-                <span>{deviceLabel}</span>
-              </div>
             )}
 
-            {!webUsbSupported && (
-              <Alert variant="destructive">
-                <AlertTriangle className="w-4 h-4" />
-                <AlertDescription>
-                  WebUSB is not supported in this browser. Please use{' '}
-                  <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>.
-                </AlertDescription>
-              </Alert>
-            )}
-
-            <div className="flex flex-wrap gap-2">
-              {!thermalConnected ? (
-                <Button onClick={handleConnect} disabled={!webUsbSupported || connectingThermal}>
-                  {connectingThermal ? (
-                    <><RefreshCw className="w-4 h-4 mr-2 animate-spin" />Connecting…</>
-                  ) : (
-                    <><Usb className="w-4 h-4 mr-2" />Connect USB</>
-                  )}
-                </Button>
-              ) : (
-                <Button variant="outline" onClick={handleDisconnect} disabled={disconnectingThermal}>
-                  {disconnectingThermal ? (
-                    <><RefreshCw className="w-4 h-4 mr-2 animate-spin" />Disconnecting…</>
-                  ) : (
-                    <><XCircle className="w-4 h-4 mr-2" />Disconnect</>
-                  )}
-                </Button>
-              )}
-
-              <Button
-                variant="outline"
-                onClick={handleTestPrint}
-                disabled={testPrintingThermal || !thermalConnected}
-              >
-                {testPrintingThermal ? (
-                  <><RefreshCw className="w-4 h-4 mr-2 animate-spin" />Printing…</>
-                ) : (
-                  <><TestTube2 className="w-4 h-4 mr-2" />Test Print</>
-                )}
-              </Button>
-            </div>
-
-            <Accordion
-              type="single"
-              collapsible
-              value={showZadigGuide ? 'setup' : undefined}
-              onValueChange={v => setShowZadigGuide(v === 'setup')}
+            <Button
+              variant="outline"
+              className="h-10"
+              onClick={handleBtTestPrint}
+              disabled={testPrintingBt || !btConnected}
             >
-              <AccordionItem value="setup">
-                <AccordionTrigger className={`text-sm ${showZadigGuide ? 'text-destructive' : ''}`}>
-                  <span className="flex items-center gap-2">
-                    <Info className={`w-4 h-4 ${showZadigGuide ? 'text-destructive' : 'text-blue-500'}`} />
-                    {showZadigGuide
-                      ? 'Action required: replace the USB driver (see steps below)'
-                      : 'Having trouble connecting via USB? See setup instructions'}
-                  </span>
-                </AccordionTrigger>
-                <AccordionContent>
-                  <div className="text-sm text-muted-foreground space-y-3 pt-1">
-                    <p>
-                      Windows installs a USB printer driver by default that{' '}
-                      <strong>blocks WebUSB access</strong>. The driver must be replaced
-                      with WinUSB using the free <strong>Zadig</strong> tool.
-                    </p>
-                    <ol className="list-decimal list-inside space-y-1 pl-2">
-                      <li>Download Zadig from <strong>zadig.akeo.ie</strong></li>
-                      <li>Connect the Xprinter via USB and power it on</li>
-                      <li>Open Zadig → <em>Options → List All Devices</em></li>
-                      <li>Select <strong>Xprinter</strong> from the dropdown</li>
-                      <li>In the driver box on the right, choose <strong>WinUSB</strong></li>
-                      <li>Click <strong>Replace Driver</strong> and wait ~30 s</li>
-                      <li>Return here and click <strong>Connect USB</strong></li>
-                    </ol>
-                    <Alert>
-                      <AlertTriangle className="w-4 h-4" />
-                      <AlertDescription>
-                        This only needs to be done once per computer. After replacing the
-                        driver, the browser can talk directly to the printer — no print
-                        dialog needed.
-                      </AlertDescription>
-                    </Alert>
-                  </div>
-                </AccordionContent>
-              </AccordionItem>
-            </Accordion>
-          </CardContent>
-        </Card>
+              {testPrintingBt ? (
+                <><RefreshCw className="mr-2 h-4 w-4 animate-spin" aria-hidden />Printing…</>
+              ) : (
+                <><TestTube2 className="mr-2 h-4 w-4" aria-hidden />Test print</>
+              )}
+            </Button>
+          </div>
+        </Panel>
 
-        {/* Shared Settings */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Receipt Settings</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex items-center justify-between p-3 bg-muted/30 rounded">
+        {/* USB thermal printer */}
+        <Panel
+          title="USB thermal printer"
+          description="Xprinter · 80 mm USB thermal"
+          icon={Usb}
+          actions={statusBadge(thermalConnected)}
+          bodyClassName="space-y-4"
+        >
+          {deviceLabel && (
+            <div className="flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
+              <Printer className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="truncate">{deviceLabel}</span>
+            </div>
+          )}
+
+          {!webUsbSupported && (
+            <Alert className="border-critical/30 bg-critical/10 text-critical">
+              <AlertTriangle className="h-4 w-4 !text-critical" />
+              <AlertDescription>
+                This browser cannot use USB printers. Open the app in{' '}
+                <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            {!thermalConnected ? (
+              <Button className="h-10" onClick={handleConnect} disabled={!webUsbSupported || connectingThermal}>
+                {connectingThermal ? (
+                  <><RefreshCw className="mr-2 h-4 w-4 animate-spin" aria-hidden />Connecting…</>
+                ) : (
+                  <><Usb className="mr-2 h-4 w-4" aria-hidden />Connect USB</>
+                )}
+              </Button>
+            ) : (
+              <Button variant="outline" className="h-10" onClick={handleDisconnect} disabled={disconnectingThermal}>
+                {disconnectingThermal ? (
+                  <><RefreshCw className="mr-2 h-4 w-4 animate-spin" aria-hidden />Disconnecting…</>
+                ) : (
+                  <><XCircle className="mr-2 h-4 w-4" aria-hidden />Disconnect</>
+                )}
+              </Button>
+            )}
+
+            <Button
+              variant="outline"
+              className="h-10"
+              onClick={handleTestPrint}
+              disabled={testPrintingThermal || !thermalConnected}
+            >
+              {testPrintingThermal ? (
+                <><RefreshCw className="mr-2 h-4 w-4 animate-spin" aria-hidden />Printing…</>
+              ) : (
+                <><TestTube2 className="mr-2 h-4 w-4" aria-hidden />Test print</>
+              )}
+            </Button>
+          </div>
+
+          <Accordion
+            type="single"
+            collapsible
+            value={showZadigGuide ? 'setup' : undefined}
+            onValueChange={v => setShowZadigGuide(v === 'setup')}
+          >
+            <AccordionItem value="setup" className="border-b-0">
+              <AccordionTrigger className={`text-left text-sm ${showZadigGuide ? 'text-critical' : ''}`}>
+                <span className="flex items-center gap-2">
+                  <Info className={`h-4 w-4 shrink-0 ${showZadigGuide ? 'text-critical' : 'text-muted-foreground'}`} aria-hidden />
+                  {showZadigGuide
+                    ? 'Action required: replace the USB driver (see steps below)'
+                    : 'Having trouble connecting via USB? See setup instructions'}
+                </span>
+              </AccordionTrigger>
+              <AccordionContent>
+                <div className="space-y-3 pt-1 text-sm text-muted-foreground">
+                  <p>
+                    Windows installs a USB printer driver by default that{' '}
+                    <strong>blocks WebUSB access</strong>. The driver must be replaced
+                    with WinUSB using the free <strong>Zadig</strong> tool.
+                  </p>
+                  <ol className="list-inside list-decimal space-y-1 pl-2">
+                    <li>Download Zadig from <strong>zadig.akeo.ie</strong></li>
+                    <li>Connect the Xprinter via USB and power it on</li>
+                    <li>Open Zadig → <em>Options → List All Devices</em></li>
+                    <li>Select <strong>Xprinter</strong> from the dropdown</li>
+                    <li>In the driver box on the right, choose <strong>WinUSB</strong></li>
+                    <li>Click <strong>Replace Driver</strong> and wait ~30 s</li>
+                    <li>Return here and click <strong>Connect USB</strong></li>
+                  </ol>
+                  <Alert className="border-warning/30 bg-warning/10">
+                    <AlertTriangle className="h-4 w-4 !text-warning" />
+                    <AlertDescription>
+                      This only needs to be done once per computer. After replacing the
+                      driver, the browser can talk directly to the printer — no print
+                      dialog needed.
+                    </AlertDescription>
+                  </Alert>
+                </div>
+              </AccordionContent>
+            </AccordionItem>
+          </Accordion>
+        </Panel>
+
+        {/* Shared settings */}
+        <Panel title="Receipt settings" flush>
+          <div className="divide-y">
+            <div className="flex items-center justify-between gap-4 p-4">
               <div className="space-y-0.5">
                 <Label htmlFor="thermal-enabled" className="text-sm font-medium">
-                  Enable Thermal Printing
+                  Enable thermal printing
                 </Label>
                 <p className="text-xs text-muted-foreground">
                   Print receipts directly to thermal printer
@@ -439,26 +411,26 @@ export default function PrinterSetup() {
               />
             </div>
 
-            <div className="flex items-center justify-between p-3 bg-muted/30 rounded">
+            <div className="flex items-center justify-between gap-4 p-4">
               <div className="space-y-0.5">
                 <Label htmlFor="thermal-copies" className="text-sm font-medium">
-                  Number of Copies
+                  Number of copies
                 </Label>
                 <p className="text-xs text-muted-foreground">
-                  1 = Patient copy only, 2 = Patient + Clinic copy
+                  1 = patient copy only, 2 = patient + clinic copy
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex shrink-0 gap-2">
                 <Button
                   variant={settings.thermal.copies === 1 ? 'default' : 'outline'}
-                  size="sm"
+                  className="h-10 w-10 tabular-nums"
                   onClick={() => updateThermalSettings({ copies: 1 })}
                 >
                   1
                 </Button>
                 <Button
                   variant={settings.thermal.copies === 2 ? 'default' : 'outline'}
-                  size="sm"
+                  className="h-10 w-10 tabular-nums"
                   onClick={() => updateThermalSettings({ copies: 2 })}
                 >
                   2
@@ -466,10 +438,10 @@ export default function PrinterSetup() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between p-3 bg-muted/30 rounded">
+            <div className="flex items-center justify-between gap-4 p-4">
               <div className="space-y-0.5">
                 <Label htmlFor="thermal-auto" className="text-sm font-medium">
-                  Auto-print on Payment
+                  Auto-print on payment
                 </Label>
                 <p className="text-xs text-muted-foreground">
                   Automatically print receipts when payment is confirmed
@@ -481,10 +453,9 @@ export default function PrinterSetup() {
                 onCheckedChange={(checked) => updateThermalSettings({ autoPrintOnPayment: checked })}
               />
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </Panel>
       </div>
     </RoleLayout>
   );
 }
-
