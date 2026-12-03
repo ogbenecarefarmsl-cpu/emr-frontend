@@ -245,7 +245,7 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
       collapsed ? "lg:w-20 w-64" : "w-64"
     )}>
       {/* Logo & Branch Badge */}
-      <div className={cn("border-b border-slate-200/80", collapsed ? "lg:p-3.5 p-4" : "px-4 py-4")}>
+      <div className={cn("border-b border-border", collapsed ? "lg:p-3.5 p-4" : "px-4 py-4")}>
         <div className={cn("flex items-center justify-between", collapsed && "lg:justify-center")}>
           <div className="flex items-center gap-2.5 min-w-0">
             <img
@@ -257,15 +257,15 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
           {onClose && (
             <button
               onClick={onClose}
-              className="lg:hidden p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 transition-colors"
+              className="lg:hidden p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           )}
         </div>
         {myBranch?.name && !collapsed && (
-          <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-teal-200/80 bg-teal-50/70 px-2.5 py-0.5 text-[11px] font-medium text-teal-800 max-w-full">
-            <span className="h-1.5 w-1.5 rounded-full bg-teal-600 shrink-0" />
+          <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground max-w-full">
+            <span className="h-1.5 w-1.5 rounded-full bg-success shrink-0" />
             <span className="truncate">{myBranch.name}</span>
           </div>
         )}
@@ -273,7 +273,7 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
 
       {/* Admin viewing another station banner */}
       {isAdminInspectingOtherRole && (
-        <div className={cn("border-b border-amber-200 bg-amber-50/80 px-3 py-2", collapsed && "lg:px-2")}>
+        <div className={cn("border-b border-warning/30 bg-warning/10 px-3 py-2", collapsed && "lg:px-2")}>
           <Button
             type="button"
             size="sm"
@@ -281,7 +281,7 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
             onClick={() => { navigate('/admin'); onClose?.(); }}
             title="Return to Admin Hub"
             className={cn(
-              "w-full h-8 gap-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 hover:text-amber-950",
+              "w-full h-8 gap-2 text-xs font-semibold text-warning hover:bg-warning/15 hover:text-warning",
               collapsed ? "lg:justify-center lg:px-0 justify-start" : "justify-start"
             )}
           >
@@ -296,8 +296,8 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
         {groupedNav && !collapsed ? (
           <>
             {groupedNav.map((group, groupIdx) => (
-              <div key={group.label} className={cn(groupIdx > 0 && "pt-4 mt-4 border-t border-slate-100")}>
-                <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div key={group.label} className={cn(groupIdx > 0 && "pt-4 mt-4 border-t border-border/60")}>
+                <p className="px-3 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground/80">
                   {group.label}
                 </p>
                 <div className="space-y-0.5">
@@ -311,8 +311,8 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
                         className={cn(
                           'flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] transition-all duration-150',
                           isActive
-                            ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-medium'
+                            ? 'bg-primary/10 text-primary font-semibold'
+                            : 'text-muted-foreground hover:bg-muted hover:text-foreground font-medium'
                         )}
                       >
                         <Icon className="w-4 h-4 flex-shrink-0" />
@@ -338,8 +338,8 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
                     'flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] transition-all duration-150',
                     collapsed && 'lg:justify-center lg:px-2',
                     isActive
-                      ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-medium'
+                      ? 'bg-primary/10 text-primary font-semibold'
+                      : 'text-muted-foreground hover:bg-muted hover:text-foreground font-medium'
                   )}
                 >
                   <Icon className="w-4 h-4 flex-shrink-0" />
@@ -395,14 +395,14 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
       </nav>
 
       {/* User Profile & Logout Footer */}
-      <div className="p-3 border-t border-slate-200/80 space-y-2 bg-slate-50/50">
+      <div className="p-3 border-t border-border space-y-2 bg-muted/30">
         {doctorMode && onExitDoctorMode && (
           <Button
             onClick={onExitDoctorMode}
             variant="ghost"
             title={collapsed ? 'Exit Doctor Mode' : undefined}
             className={cn(
-              "w-full h-8 gap-2.5 text-xs text-amber-700 hover:bg-amber-100/70 hover:text-amber-900",
+              "w-full h-8 gap-2.5 text-xs text-warning hover:bg-warning/10 hover:text-warning",
               collapsed ? "lg:justify-center lg:px-2 justify-start" : "justify-start"
             )}
           >
@@ -412,13 +412,13 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
         )}
 
         <div className={cn("flex items-center gap-2.5 px-1.5 py-1", collapsed && "lg:justify-center lg:px-0")}>
-          <div className="h-8 w-8 rounded-full bg-teal-700 text-white text-xs font-semibold flex items-center justify-center shrink-0">
+          <div className="h-8 w-8 rounded-full bg-primary text-primary-foreground text-xs font-semibold flex items-center justify-center shrink-0">
             {userInitials}
           </div>
           {!collapsed && (
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-slate-900 truncate">{userName || 'Harbour Staff'}</p>
-              <p className="text-[10px] text-slate-500 capitalize truncate">{role.replace(/_/g, ' ')}</p>
+              <p className="text-xs font-semibold text-foreground truncate">{userName || 'Harbour Staff'}</p>
+              <p className="text-xs text-muted-foreground capitalize truncate">{role.replace(/_/g, ' ')}</p>
             </div>
           )}
           <Button
@@ -426,7 +426,7 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
             variant="ghost"
             size="icon"
             title="Logout"
-            className="h-8 w-8 text-slate-500 hover:text-red-600 hover:bg-red-50 shrink-0"
+            className="h-8 w-8 text-muted-foreground hover:text-critical hover:bg-critical/10 shrink-0"
           >
             <LogOut className="w-4 h-4" />
           </Button>

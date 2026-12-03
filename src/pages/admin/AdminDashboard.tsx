@@ -7,7 +7,7 @@ import { useRealtimePatients } from '@/hooks/useRealtimePatients';
 import { useAllBranches } from '@/hooks/useBranch';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api, { adminAPI } from '@/services/api';
-import { MetricCard } from '@/components/dashboard/MetricCard';
+import { StatTile, StatGrid, Panel, ListRow, EmptyState, type Tone } from '@/components/dashboard/DashboardKit';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -52,6 +52,7 @@ import {
   LayoutDashboard,
   Wallet,
   CheckCircle,
+  type LucideIcon,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -257,31 +258,28 @@ export default function AdminDashboard() {
   return (
     <RoleLayout
       title="Admin Dashboard"
-      subtitle={`Hospital Executive Hub — ${s?.date || new Date().toLocaleDateString()}`}
+      subtitle={`Hospital-wide overview · ${s?.date || new Date().toLocaleDateString()}`}
       role="admin"
       userName={profile?.fullName}
     >
-      {/* ───────── TOP SCOPE & TAB SELECTION BAR ───────── */}
-      <div className="mb-5 flex flex-col md:flex-row md:items-center md:justify-between gap-3 rounded-xl border bg-card p-3.5 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-primary/10 text-primary">
-            <Building2 className="w-5 h-5" />
+      <div className="space-y-4">
+        {/* Branch scope */}
+        <div className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3 md:flex-row md:items-center md:justify-between">
+          <div className="flex items-center gap-3 min-w-0">
+            <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-foreground">Branch scope</h2>
+              <p className="text-xs text-muted-foreground">
+                Showing figures for {selectedBranchId === 'all' ? 'all branches' : 'the selected branch'}
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">Clinic Administration Scope</h3>
-            <p className="text-xs text-muted-foreground">
-              Filtering metrics for {selectedBranchId === 'all' ? 'All Branches' : 'Selected Branch'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
           <Select value={selectedBranchId} onValueChange={setSelectedBranchId}>
-            <SelectTrigger className="w-full md:w-56 h-9 text-xs">
+            <SelectTrigger className="h-9 w-full text-sm md:w-56">
               <SelectValue placeholder="Choose branch" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">🏥 All branches (Consolidated)</SelectItem>
+              <SelectItem value="all">All branches (consolidated)</SelectItem>
               {branches.map((branch: any) => (
                 <SelectItem key={branch._id} value={branch._id}>
                   {branch.name}
@@ -290,133 +288,98 @@ export default function AdminDashboard() {
             </SelectContent>
           </Select>
         </div>
-      </div>
 
-      {/* ───────── MAIN TABBED ARCHITECTURE ───────── */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <div className="border-b bg-card rounded-t-xl px-4 pt-2 shadow-xs">
-          <TabsList className="bg-transparent h-auto p-0 gap-2">
-            <TabsTrigger
-              value="overview"
-              className="data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent rounded-none pb-3 text-xs gap-1.5 font-medium"
-            >
-              <LayoutDashboard className="w-3.5 h-3.5" />
-              Executive Overview
-            </TabsTrigger>
-            <TabsTrigger
-              value="operations"
-              className="data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent rounded-none pb-3 text-xs gap-1.5 font-medium"
-            >
-              <Activity className="w-3.5 h-3.5" />
-              Department Operations
-            </TabsTrigger>
-            <TabsTrigger
-              value="financials"
-              className="data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent rounded-none pb-3 text-xs gap-1.5 font-medium"
-            >
-              <TrendingUp className="w-3.5 h-3.5" />
-              Financials & Trends
-            </TabsTrigger>
-            <TabsTrigger
-              value="admin_system"
-              className="data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent rounded-none pb-3 text-xs gap-1.5 font-medium"
-            >
-              <Settings className="w-3.5 h-3.5" />
-              System Admin & Backups
-            </TabsTrigger>
-          </TabsList>
-        </div>
-
-        {/* ───────── TAB 1: EXECUTIVE OVERVIEW ───────── */}
-        <TabsContent value="overview" className="space-y-5 mt-0">
-          {/* Top Banner: revenue + throughput */}
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
-            <div className="lg:col-span-2 bg-gradient-to-br from-primary to-primary/80 text-primary-foreground rounded-xl p-5 shadow-xs flex flex-col justify-between">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-[11px] uppercase tracking-wider font-semibold opacity-80">Today's Revenue</p>
-                  <p className="text-3xl font-extrabold mt-1">{fmtLe(rev?.totalRevenue || 0)}</p>
-                  <p className="text-xs opacity-80 mt-1">{rev?.transactionCount || 0} financial transactions</p>
-                </div>
-                <div className="p-3 rounded-xl bg-white/20">
-                  <DollarSign className="w-6 h-6" />
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-3 mt-4 pt-3 border-t border-white/20 text-xs">
-                <div>
-                  <p className="text-[10px] uppercase opacity-70">Consultation</p>
-                  <p className="font-semibold text-sm">{fmtLe(rev?.consultationRevenue || 0)}</p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase opacity-70">Laboratory</p>
-                  <p className="font-semibold text-sm">{fmtLe(rev?.labRevenue || 0)}</p>
-                </div>
-                <div>
-                  <p className="text-[10px] uppercase opacity-70">Pharmacy</p>
-                  <p className="font-semibold text-sm">{fmtLe(rev?.pharmacyRevenue || 0)}</p>
-                </div>
-              </div>
-            </div>
-
-            <MetricCard
-              title="Total Visits Today"
-              value={s?.totalVisitsToday || 0}
-              icon={Calendar}
-              variant="primary"
-            />
-            <MetricCard
-              title="New Registered Patients"
-              value={s?.newPatientsToday || 0}
-              icon={Users}
-            />
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+          <div className="overflow-x-auto border-b">
+            <TabsList className="h-auto gap-4 bg-transparent p-0">
+              <TabsTrigger
+                value="overview"
+                className="gap-1.5 rounded-none px-1 pb-2.5 text-sm font-medium data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+              >
+                <LayoutDashboard className="h-4 w-4" />
+                Overview
+              </TabsTrigger>
+              <TabsTrigger
+                value="operations"
+                className="gap-1.5 rounded-none px-1 pb-2.5 text-sm font-medium data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+              >
+                <Activity className="h-4 w-4" />
+                Departments
+              </TabsTrigger>
+              <TabsTrigger
+                value="financials"
+                className="gap-1.5 rounded-none px-1 pb-2.5 text-sm font-medium data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+              >
+                <TrendingUp className="h-4 w-4" />
+                Financials
+              </TabsTrigger>
+              <TabsTrigger
+                value="admin_system"
+                className="gap-1.5 rounded-none px-1 pb-2.5 text-sm font-medium data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+              >
+                <Settings className="h-4 w-4" />
+                System and backups
+              </TabsTrigger>
+            </TabsList>
           </div>
 
-          {/* Live clinical pipeline */}
-          <div className="bg-card border rounded-xl p-4 shadow-xs">
-            <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
-              Live Patient Care Flow Pipeline
-            </h3>
-            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-11 gap-2">
-              <PipelineStep label="Waiting Pay" value={s?.visitsWaitingPayment || 0} color="slate" onClick={() => navigate('/admin/orders')} />
-              <PipelineStep label="Awaiting Vitals" value={s?.visitsAwaitingTriage || 0} color="amber" onClick={() => navigate('/nurse')} />
-              <PipelineStep label="In Queue" value={s?.visitsInQueue || 0} color="blue" onClick={() => navigate('/admin/patients')} />
-              <PipelineStep label="In Consult" value={s?.visitsInConsultation || 0} color="indigo" onClick={() => navigate('/admin/patients')} />
-              <PipelineStep label="Lab Pay Due" value={s?.visitsAwaitingLab || 0} color="amber" onClick={() => navigate('/admin/orders')} />
-              <PipelineStep label="At Lab (LIS)" value={s?.visitsAwaitingResults || 0} color="orange" onClick={() => navigate('/admin/orders')} />
-              <PipelineStep label="LIS Ready" value={s?.visitsResultsReady || 0} color="emerald" onClick={() => navigate('/admin/results')} />
-              <PipelineStep label="Pharm Pay" value={s?.visitsAwaitingPharmacy || 0} color="purple" onClick={() => navigate('/admin/orders')} />
-              <PipelineStep label="Dispensing" value={s?.visitsAwaitingDispensing || 0} color="fuchsia" onClick={() => navigate('/pharmacy')} />
-              <PipelineStep label="Doc Review" value={(s?.visitsAwaitingDoctorReview || 0) + (s?.visitsAdmitted || 0)} color="cyan" onClick={() => handleEnterDoctorMode()} />
-              <PipelineStep label="Completed" value={s?.visitsCompleted || 0} color="emerald" onClick={() => navigate('/admin/patients')} />
-            </div>
-          </div>
+          {/* ───────── TAB 1: OVERVIEW ───────── */}
+          <TabsContent value="overview" className="mt-0 space-y-4">
+            <StatGrid className="xl:grid-cols-4">
+              <StatTile
+                label="Today's revenue"
+                value={fmtLe(rev?.totalRevenue || 0)}
+                icon={DollarSign}
+                hint={`${rev?.transactionCount || 0} transactions`}
+              />
+              <StatTile label="Visits today" value={s?.totalVisitsToday || 0} icon={Calendar} />
+              <StatTile label="New patients" value={s?.newPatientsToday || 0} icon={Users} />
+              <StatTile
+                label="Staff on duty"
+                value={staff?.totalActiveStaff || 0}
+                icon={UserCog}
+                hint="Manage staff and roles"
+                onClick={() => navigate('/admin/users')}
+              />
+            </StatGrid>
 
-          {/* Alerts & Warnings Row */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <div className="lg:col-span-2 bg-card border rounded-xl shadow-xs overflow-hidden">
-              <div className="px-5 py-3.5 border-b flex items-center justify-between">
-                <h3 className="font-semibold text-sm flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-amber-500" />
-                  Operational Alerts & Action Items
-                </h3>
+            <Panel title="Patient flow today" description="Select a step to open its list">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
+                <PipelineStep label="Awaiting payment" value={s?.visitsWaitingPayment || 0} attention="warning" onClick={() => navigate('/admin/orders')} />
+                <PipelineStep label="Awaiting vitals" value={s?.visitsAwaitingTriage || 0} onClick={() => navigate('/nurse')} />
+                <PipelineStep label="In queue" value={s?.visitsInQueue || 0} onClick={() => navigate('/admin/patients')} />
+                <PipelineStep label="In consultation" value={s?.visitsInConsultation || 0} onClick={() => navigate('/admin/patients')} />
+                <PipelineStep label="Lab payment due" value={s?.visitsAwaitingLab || 0} attention="warning" onClick={() => navigate('/admin/orders')} />
+                <PipelineStep label="At lab" value={s?.visitsAwaitingResults || 0} onClick={() => navigate('/admin/orders')} />
+                <PipelineStep label="Results ready" value={s?.visitsResultsReady || 0} attention="info" onClick={() => navigate('/admin/results')} />
+                <PipelineStep label="Pharmacy payment due" value={s?.visitsAwaitingPharmacy || 0} attention="warning" onClick={() => navigate('/admin/orders')} />
+                <PipelineStep label="Dispensing" value={s?.visitsAwaitingDispensing || 0} onClick={() => navigate('/pharmacy')} />
+                <PipelineStep label="Doctor review" value={(s?.visitsAwaitingDoctorReview || 0) + (s?.visitsAdmitted || 0)} onClick={() => handleEnterDoctorMode()} />
+                <PipelineStep label="Completed" value={s?.visitsCompleted || 0} onClick={() => navigate('/admin/patients')} />
               </div>
-              <div className="divide-y">
+            </Panel>
+
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              <Panel title="Operational alerts" icon={AlertTriangle} flush className="lg:col-span-2">
                 <AlertRow
-                  label={`LIS & CAF integration failures (${failedLisCount} LIS · ${failedCafCount} CAF)`}
+                  label="Integration failures"
+                  meta={`${failedLisCount} LIS · ${failedCafCount} CAF`}
                   count={failedIntegrationJobs.length}
                   severity={failedIntegrationJobs.length > 0 ? 'critical' : 'ok'}
                   cta={failedIntegrationJobs.length > 0 ? 'Retry jobs' : 'Branches & APIs'}
                   onClick={() => (failedIntegrationJobs.length > 0 ? retryIntegrationJobsMutation.mutate() : navigate('/admin/branches'))}
                 />
                 <AlertRow
-                  label="CAF pharmacy low-stock items (≤ 10 units)"
+                  label="CAF pharmacy low stock"
+                  meta="10 units or fewer"
                   count={cafLowStockItems.length}
                   severity={cafLowStockItems.length > 0 ? 'warning' : 'ok'}
                   cta="CAF catalog"
                   onClick={() => navigate('/pharmacy/inventory')}
                 />
                 <AlertRow
-                  label="CAF pharmacy out-of-stock SKUs (0 units)"
+                  label="CAF pharmacy out of stock"
+                  meta="0 units"
                   count={cafOutOfStockCount}
                   severity={cafOutOfStockCount > 0 ? 'critical' : 'ok'}
                   cta="CAF catalog"
@@ -430,145 +393,91 @@ export default function AdminDashboard() {
                   onClick={() => navigate('/admin/daily-report')}
                 />
                 <AlertRow
-                  label="Active patients currently in consultation / queue"
+                  label="In consultation or queue"
                   count={inProgress}
                   severity="info"
                   cta="View queue"
                   onClick={() => navigate('/admin/patients')}
                 />
-              </div>
-            </div>
+              </Panel>
 
-            <div className="bg-card border rounded-xl shadow-xs p-5 flex flex-col justify-between">
-              <div>
-                <h3 className="font-semibold text-sm flex items-center gap-2 mb-2">
-                  <UserCog className="w-4 h-4 text-primary" />
-                  Staffing & Workforce
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Active healthcare providers currently logged into the system.
-                </p>
-                <div className="mt-4 p-4 rounded-xl bg-muted/40 text-center">
-                  <p className="text-3xl font-bold text-foreground">{staff?.totalActiveStaff || 0}</p>
-                  <p className="text-xs text-muted-foreground mt-1">Staff on active duty</p>
-                </div>
+              <Panel title="Revenue by department" flush>
+                <ListRow title="Consultation" trailing={<span className="text-sm font-semibold tabular-nums">{fmtLe(rev?.consultationRevenue || 0)}</span>} />
+                <ListRow title="Laboratory" trailing={<span className="text-sm font-semibold tabular-nums">{fmtLe(rev?.labRevenue || 0)}</span>} />
+                <ListRow title="Pharmacy" trailing={<span className="text-sm font-semibold tabular-nums">{fmtLe(rev?.pharmacyRevenue || 0)}</span>} />
+                {(rev?.otherRevenue || 0) > 0 && (
+                  <ListRow title="Other" trailing={<span className="text-sm font-semibold tabular-nums">{fmtLe(rev?.otherRevenue || 0)}</span>} />
+                )}
+              </Panel>
+            </div>
+          </TabsContent>
+
+          {/* ───────── TAB 2: DEPARTMENT OPERATIONS ───────── */}
+          <TabsContent value="operations" className="mt-0 space-y-4">
+            <StatGrid className="xl:grid-cols-4">
+              <StatTile label="Lab tests ordered" value={dept?.labOrdersToday || 0} icon={FlaskConical} />
+              <StatTile label="Pharmacy orders" value={dept?.pharmacyOrdersToday || 0} icon={Pill} />
+              <StatTile label="Prescriptions" value={dept?.prescriptionsToday || 0} icon={FileText} />
+              <StatTile label="Active admissions" value={s?.visitsAdmitted || 0} icon={BedDouble} />
+            </StatGrid>
+
+            <Panel title="Open a workbench">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+                <RoleLink icon={Users} label="Reception" onClick={() => navigate('/reception')} />
+                <RoleLink icon={Activity} label="Nursing" onClick={() => navigate('/nurse')} />
+                <RoleLink icon={Stethoscope} label="Doctor mode" onClick={handleEnterDoctorMode} />
+                <RoleLink icon={FlaskConical} label="LIS orders" onClick={() => navigate('/admin/orders')} />
+                <RoleLink icon={Pill} label="CAF pharmacy" onClick={() => navigate('/pharmacy')} />
+                <RoleLink icon={Package} label="CAF stock" onClick={() => navigate('/pharmacy/inventory')} />
+                <RoleLink icon={BarChart3} label="Revenue" onClick={() => navigate('/admin/reports')} />
+                <RoleLink icon={DollarSign} label="Cash desk" onClick={() => navigate('/admin/reconciliation')} />
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full text-xs mt-4"
-                onClick={() => navigate('/admin/users')}
+            </Panel>
+
+            {cafLowStockItems.length > 0 && (
+              <Panel
+                title="Low-stock medications"
+                description="Restock in the CAF tenant"
+                count={cafLowStockItems.length}
+                flush
+                actions={
+                  <Button variant="ghost" size="sm" className="gap-1" onClick={() => navigate('/pharmacy/inventory')}>
+                    Open CAF catalog <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                }
               >
-                Manage Staff & Roles <ArrowRight className="w-3.5 h-3.5 ml-1" />
-              </Button>
-            </div>
-          </div>
-        </TabsContent>
-
-        {/* ───────── TAB 2: DEPARTMENT OPERATIONS ───────── */}
-        <TabsContent value="operations" className="space-y-5 mt-0">
-          {/* Department Activity Strip */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <MetricCard
-              title="Lab Tests Ordered"
-              value={dept?.labOrdersToday || 0}
-              icon={FlaskConical}
-            />
-            <MetricCard
-              title="Pharmacy Orders"
-              value={dept?.pharmacyOrdersToday || 0}
-              icon={Pill}
-            />
-            <MetricCard
-              title="Total Prescriptions"
-              value={dept?.prescriptionsToday || 0}
-              icon={FileText}
-            />
-            <MetricCard
-              title="Active Admissions"
-              value={s?.visitsAdmitted || 0}
-              icon={BedDouble}
-              variant={(s?.visitsAdmitted || 0) > 0 ? 'primary' : 'default'}
-            />
-          </div>
-
-          {/* Quick Launchers to Role Dashboards */}
-          <div className="bg-card border rounded-xl shadow-xs">
-            <div className="px-5 py-3.5 border-b">
-              <h3 className="font-semibold text-sm">Quick Jump to Clinical Workbenches</h3>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 p-4">
-              <RoleLink icon={Users} label="Reception" to="/reception" navigate={navigate} />
-              <RoleLink icon={Activity} label="Nursing" to="/nurse" navigate={navigate} />
-              <button
-                type="button"
-                onClick={handleEnterDoctorMode}
-                className="group flex flex-col items-center justify-center gap-2 p-3.5 rounded-xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary hover:border-primary transition-all"
-              >
-                <div className="w-9 h-9 rounded-lg bg-primary/10 group-hover:bg-white/20 flex items-center justify-center transition-colors">
-                  <Stethoscope className="w-5 h-5 text-primary group-hover:text-white transition-colors" />
-                </div>
-                <span className="text-xs font-semibold text-primary group-hover:text-white transition-colors">Doctor Mode</span>
-              </button>
-              <RoleLink icon={FlaskConical} label="LIS Orders" to="/admin/orders" navigate={navigate} />
-              <RoleLink icon={Pill} label="CAF Pharmacy" to="/pharmacy" navigate={navigate} />
-              <RoleLink icon={Package} label="CAF Stock" to="/pharmacy/inventory" navigate={navigate} />
-              <RoleLink icon={BarChart3} label="Revenue" to="/admin/reports" navigate={navigate} />
-              <RoleLink icon={DollarSign} label="Cash Desk" to="/admin/reconciliation" navigate={navigate} />
-            </div>
-          </div>
-
-          {/* CAF Low Stock Preview Table */}
-          {cafLowStockItems.length > 0 && (
-            <div className="bg-card border rounded-xl shadow-xs overflow-hidden">
-              <div className="px-5 py-3.5 border-b flex items-center justify-between">
-                <h3 className="font-semibold text-sm flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-amber-500" />
-                  CAF Tenant Low-Stock Medications
-                </h3>
-                <Button variant="ghost" size="sm" className="text-xs gap-1" onClick={() => navigate('/pharmacy/inventory')}>
-                  Open CAF Catalog <ArrowRight className="w-3.5 h-3.5" />
-                </Button>
-              </div>
-              <div className="divide-y">
                 {cafLowStockItems.slice(0, 5).map((m: any) => (
-                  <div key={m._id || m.name} className="px-5 py-3 flex items-center justify-between text-xs">
-                    <div>
-                      <p className="font-semibold text-sm text-foreground">{m.name}</p>
-                      <p className="text-muted-foreground mt-0.5">
-                        SKU: {m.medicationCode || 'CAF'} • Restock in CAF tenant
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="font-bold text-amber-700 text-sm">
-                        {Number(m.stockQuantity ?? m.quantityAvailable ?? 0)} {m.unit || 'units'}
-                      </p>
-                      <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] mt-0.5">LOW IN CAF</Badge>
-                    </div>
-                  </div>
+                  <ListRow
+                    key={m._id || m.name}
+                    title={m.name}
+                    meta={`SKU ${m.medicationCode || 'CAF'}`}
+                    trailing={
+                      <>
+                        <span className="text-sm font-semibold tabular-nums text-warning">
+                          {Number(m.stockQuantity ?? m.quantityAvailable ?? 0)} {m.unit || 'units'}
+                        </span>
+                        <Badge variant="warning">Low</Badge>
+                      </>
+                    }
+                  />
                 ))}
-              </div>
-            </div>
-          )}
-        </TabsContent>
+              </Panel>
+            )}
+          </TabsContent>
 
-        {/* ───────── TAB 3: FINANCIALS & TRENDS ───────── */}
-        <TabsContent value="financials" className="space-y-5 mt-0">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {/* Weekly Revenue Trend Chart */}
-            <div className="bg-card border rounded-xl shadow-xs">
-              <div className="px-5 py-3.5 border-b flex items-center justify-between">
-                <h3 className="font-semibold text-sm flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-primary" />
-                  7-Day Revenue Trajectory
-                </h3>
-                <Button variant="ghost" size="sm" className="text-xs gap-1" onClick={() => navigate('/admin/reports')}>
-                  Full Report <ArrowRight className="w-3.5 h-3.5" />
-                </Button>
-              </div>
-              <div className="p-5">
+          {/* ───────── TAB 3: FINANCIALS & TRENDS ───────── */}
+          <TabsContent value="financials" className="mt-0 space-y-4">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <Panel
+                title="Revenue, last 7 days"
+                actions={
+                  <Button variant="ghost" size="sm" className="gap-1" onClick={() => navigate('/admin/reports')}>
+                    Full report <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                }
+              >
                 {Array.isArray(weeklyRevenue) && weeklyRevenue.length > 0 ? (
-                  <div className="space-y-2.5">
+                  <div className="space-y-3">
                     {weeklyRevenue.slice(-7).map((day: any, i: number) => {
                       const maxRev = Math.max(
                         ...weeklyRevenue.map(
@@ -579,16 +488,16 @@ export default function AdminDashboard() {
                       const pct = maxRev > 0 ? (dayRev / maxRev) * 100 : 0;
                       return (
                         <div key={i} className="flex items-center gap-3">
-                          <span className="text-xs text-muted-foreground w-16 shrink-0">
+                          <span className="w-12 shrink-0 text-xs text-muted-foreground">
                             {day.date ? new Date(day.date).toLocaleDateString([], { weekday: 'short' }) : 'Today'}
                           </span>
-                          <div className="flex-1 h-6 bg-muted rounded-full overflow-hidden">
+                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
                             <div
-                              className="h-full bg-primary rounded-full transition-all"
+                              className="h-full rounded-full bg-primary/70 transition-all"
                               style={{ width: `${Math.max(pct, 2)}%` }}
                             />
                           </div>
-                          <span className="text-xs font-semibold w-24 text-right shrink-0">
+                          <span className="w-24 shrink-0 text-right text-sm font-medium tabular-nums">
                             Le {dayRev.toLocaleString()}
                           </span>
                         </div>
@@ -596,135 +505,106 @@ export default function AdminDashboard() {
                     })}
                   </div>
                 ) : (
-                  <p className="text-sm text-muted-foreground text-center py-8">No revenue data for the past 7 days</p>
+                  <EmptyState icon={TrendingUp} title="No revenue yet" description="Nothing recorded in the past 7 days." className="py-6" />
                 )}
-              </div>
-            </div>
+              </Panel>
 
-            {/* Financial Quick Navigation Cards */}
-            <div className="bg-card border rounded-xl shadow-xs p-5 flex flex-col justify-between space-y-4">
-              <div>
-                <h3 className="font-semibold text-sm flex items-center gap-2 mb-2">
-                  <Wallet className="w-4 h-4 text-primary" />
-                  Accounting & Cash Control
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Cash desk reconciliation, insurance claims batching, and receivable management.
-                </p>
-              </div>
-
-              <div className="space-y-2.5">
-                <div
+              <Panel
+                title="Accounting"
+                icon={Wallet}
+                flush
+                actions={
+                  <Button size="sm" onClick={() => navigate('/admin/reports')}>
+                    Financial statement
+                  </Button>
+                }
+              >
+                <ListRow
+                  title="Daily cash reconciliation"
+                  meta="End-of-shift drawer counts and variance"
+                  trailing={<ArrowRight className="h-4 w-4 text-muted-foreground" />}
                   onClick={() => navigate('/admin/reconciliation')}
-                  className="cursor-pointer border rounded-xl p-3 hover:bg-muted/30 transition-colors flex items-center justify-between"
-                >
-                  <div>
-                    <p className="font-semibold text-xs text-foreground">Daily Cash Reconciliation</p>
-                    <p className="text-[11px] text-muted-foreground">End of shift drawer counts & variance</p>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-muted-foreground" />
-                </div>
-
-                <div
+                />
+                <ListRow
+                  title="Insurance claims"
+                  meta="Corporate and private insurance claims"
+                  trailing={<ArrowRight className="h-4 w-4 text-muted-foreground" />}
                   onClick={() => navigate('/admin/insurance-claims')}
-                  className="cursor-pointer border rounded-xl p-3 hover:bg-muted/30 transition-colors flex items-center justify-between"
-                >
-                  <div>
-                    <p className="font-semibold text-xs text-foreground">Insurance Claims Management</p>
-                    <p className="text-[11px] text-muted-foreground">Review corporate and private insurance claims</p>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-muted-foreground" />
-                </div>
-
-                <div
+                />
+                <ListRow
+                  title="Accounts receivable"
+                  meta="Outstanding patient and corporate debts"
+                  trailing={<ArrowRight className="h-4 w-4 text-muted-foreground" />}
                   onClick={() => navigate('/reception/accounts-receivable')}
-                  className="cursor-pointer border rounded-xl p-3 hover:bg-muted/30 transition-colors flex items-center justify-between"
-                >
-                  <div>
-                    <p className="font-semibold text-xs text-foreground">Accounts Receivable (Debtors)</p>
-                    <p className="text-[11px] text-muted-foreground">Track outstanding patient & corporate debts</p>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-muted-foreground" />
-                </div>
+                />
+              </Panel>
+            </div>
+          </TabsContent>
+
+          {/* ───────── TAB 4: SYSTEM ADMIN & MAINTENANCE ───────── */}
+          <TabsContent value="admin_system" className="mt-0 space-y-4">
+            <Panel title="Administration and setup">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                <AdminTool icon={Shield} label="Staff & roles" to="/admin/users" navigate={navigate} />
+                <AdminTool icon={Building2} label="Branches & APIs" to="/admin/branches" navigate={navigate} />
+                <AdminTool icon={FileCheck} label="Insurance" to="/admin/insurance" navigate={navigate} />
+                <AdminTool icon={FileCheck} label="Insurance claims" to="/admin/insurance-claims" navigate={navigate} />
+                <AdminTool icon={ShieldOff} label="Block list" to="/admin/insurance-blocks" navigate={navigate} />
+                <AdminTool icon={Tags} label="Service pricing" to="/admin/service-pricing" navigate={navigate} />
+                <AdminTool icon={UserCog} label="Doctors" to="/admin/doctors" navigate={navigate} />
+                <AdminTool icon={BedDouble} label="Rooms & beds" to="/admin/rooms" navigate={navigate} />
+                <AdminTool icon={FileText} label="Report templates" to="/admin/report-template" navigate={navigate} />
+                <AdminTool icon={Printer} label="Printers" to="/admin/printers" navigate={navigate} />
+                <AdminTool icon={ClipboardList} label="Audit logs" to="/admin/audit-logs" navigate={navigate} />
+                <AdminTool icon={Settings} label="Settings" to="/admin/settings" navigate={navigate} />
               </div>
+            </Panel>
 
-              <Button size="sm" className="w-full text-xs" onClick={() => navigate('/admin/reports')}>
-                Generate Comprehensive Financial Statement
-              </Button>
-            </div>
-          </div>
-        </TabsContent>
-
-        {/* ───────── TAB 4: SYSTEM ADMIN & MAINTENANCE ───────── */}
-        <TabsContent value="admin_system" className="space-y-5 mt-0">
-          {/* System Admin Grid */}
-          <div className="bg-card border rounded-xl shadow-xs p-5">
-            <h3 className="text-sm font-semibold text-foreground mb-3">System Administration & Setup</h3>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-              <AdminTool icon={Shield} label="Staff & Roles" to="/admin/users" navigate={navigate} highlight />
-              <AdminTool icon={Building2} label="Branches & APIs" to="/admin/branches" navigate={navigate} highlight />
-              <AdminTool icon={FileCheck} label="Insurance" to="/admin/insurance" navigate={navigate} highlight />
-              <AdminTool icon={FileCheck} label="Insurance Claims" to="/admin/insurance-claims" navigate={navigate} highlight />
-              <AdminTool icon={ShieldOff} label="Block List" to="/admin/insurance-blocks" navigate={navigate} highlight />
-              <AdminTool icon={Tags} label="Service Pricing" to="/admin/service-pricing" navigate={navigate} highlight />
-              <AdminTool icon={UserCog} label="Doctors" to="/admin/doctors" navigate={navigate} />
-              <AdminTool icon={BedDouble} label="Rooms & Beds" to="/admin/rooms" navigate={navigate} />
-              <AdminTool icon={FileText} label="Report Templates" to="/admin/report-template" navigate={navigate} />
-              <AdminTool icon={Printer} label="Printers" to="/admin/printers" navigate={navigate} />
-              <AdminTool icon={ClipboardList} label="Audit Logs" to="/admin/audit-logs" navigate={navigate} />
-              <AdminTool icon={Settings} label="Settings" to="/admin/settings" navigate={navigate} />
-            </div>
-          </div>
-
-          {/* Audit Activity Preview */}
-          <div className="bg-card border rounded-xl shadow-xs overflow-hidden">
-            <div className="px-5 py-3.5 border-b flex items-center justify-between">
-              <h3 className="font-semibold text-sm flex items-center gap-2">
-                <FileSearch className="w-4 h-4 text-primary" />
-                Recent System Audit Trail
-              </h3>
-              <Button variant="ghost" size="sm" className="text-xs gap-1" onClick={() => navigate('/admin/audit-logs')}>
-                View Full Audit Logs <ArrowRight className="w-3.5 h-3.5" />
-              </Button>
-            </div>
-            <div className="divide-y max-h-56 overflow-y-auto">
+            <Panel
+              title="Recent audit activity"
+              icon={FileSearch}
+              flush
+              actions={
+                <Button variant="ghost" size="sm" className="gap-1" onClick={() => navigate('/admin/audit-logs')}>
+                  All audit logs <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
+              }
+              bodyClassName="max-h-64 overflow-y-auto"
+            >
               {recentAuditLogs.length > 0 ? (
                 recentAuditLogs.map((log: any) => (
-                  <div key={log._id || log.id} className="px-5 py-2.5 flex items-start gap-3 text-xs">
-                    <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0 mt-0.5" />
-                    <div className="min-w-0 flex-1">
-                      <p className="font-medium text-foreground truncate">{log.action || log.event}</p>
-                      <p className="text-muted-foreground">
-                        {log.user?.fullName || log.userName || 'System'} •{' '}
+                  <ListRow
+                    key={log._id || log.id}
+                    leading={<Clock className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />}
+                    title={log.action || log.event}
+                    meta={
+                      <>
+                        {log.user?.fullName || log.userName || 'System'} ·{' '}
                         {new Date(log.createdAt).toLocaleString([], {
                           month: 'short',
                           day: 'numeric',
                           hour: '2-digit',
                           minute: '2-digit',
                         })}
-                      </p>
-                      {log.details && <p className="text-muted-foreground/70 mt-0.5 truncate">{log.details}</p>}
-                    </div>
-                    <Badge variant="outline" className="text-[10px] shrink-0 font-mono">
-                      {log.resource || log.module}
-                    </Badge>
-                  </div>
+                        {log.details ? ` · ${log.details}` : ''}
+                      </>
+                    }
+                    trailing={
+                      (log.resource || log.module) ? <Badge variant="neutral" className="font-mono">{log.resource || log.module}</Badge> : undefined
+                    }
+                  />
                 ))
               ) : (
-                <div className="px-5 py-6 text-center text-muted-foreground text-xs">
-                  No recent audit activity logged
-                </div>
+                <EmptyState icon={FileSearch} title="No recent activity" description="Audit events will appear here." className="py-6" />
               )}
-            </div>
-          </div>
+            </Panel>
 
-          {/* Preserved Backups Card */}
-          <BackupsCard />
+            <BackupsCard />
 
-          {/* Preserved Danger Zone */}
-          <DangerZone />
-        </TabsContent>
-      </Tabs>
+            <DangerZone />
+          </TabsContent>
+        </Tabs>
+      </div>
     </RoleLayout>
   );
 }
@@ -768,17 +648,20 @@ function BackupsCard() {
   const visible = showAll ? backups : backups.slice(0, 5);
 
   return (
-    <div className="bg-card border rounded-xl shadow-xs overflow-hidden">
-      <div className="px-5 py-3.5 border-b bg-muted/20 flex items-center justify-between">
-        <h3 className="font-semibold text-sm flex items-center gap-2">
-          <HardDriveDownload className="w-4 h-4 text-primary" />
-          Scheduled Database Backups (Daily 02:00 UTC)
-        </h3>
+    <section className="overflow-hidden rounded-lg border bg-card">
+      <div className="flex flex-col gap-2 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+            <HardDriveDownload className="h-4 w-4 text-muted-foreground" aria-hidden />
+            Database backups
+          </h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">Runs daily at 02:00 UTC</p>
+        </div>
         <div className="flex items-center gap-2">
           <Button
             variant="ghost"
             size="sm"
-            className="text-xs h-8 gap-1"
+            className="h-8 gap-1"
             onClick={() => {
               refetchStatus();
               refetchList();
@@ -789,7 +672,7 @@ function BackupsCard() {
           </Button>
           <Button
             size="sm"
-            className="text-xs h-8 gap-1 font-medium"
+            className="h-8 gap-1"
             disabled={trigger.isPending || status?.isRunning}
             onClick={() => trigger.mutate()}
           >
@@ -803,63 +686,66 @@ function BackupsCard() {
         </div>
       </div>
 
-      <div className="p-4 grid grid-cols-2 md:grid-cols-4 gap-4 border-b text-xs">
+      <div className="grid grid-cols-2 gap-4 border-b p-4 text-sm md:grid-cols-4">
         <div>
-          <p className="font-semibold uppercase tracking-wider text-muted-foreground text-[10px]">Last backup</p>
-          <p className="font-medium mt-1 text-foreground">
+          <p className="text-xs font-medium text-muted-foreground">Last backup</p>
+          <p className="mt-1 font-medium text-foreground tabular-nums">
             {status?.lastBackupAt
               ? new Date(status.lastBackupAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
               : 'Never'}
           </p>
         </div>
         <div>
-          <p className="font-semibold uppercase tracking-wider text-muted-foreground text-[10px]">Next scheduled</p>
-          <p className="font-medium mt-1 text-foreground">
+          <p className="text-xs font-medium text-muted-foreground">Next scheduled</p>
+          <p className="mt-1 font-medium text-foreground tabular-nums">
             {status?.nextScheduledAt
               ? new Date(status.nextScheduledAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
               : '02:00 UTC'}
           </p>
         </div>
         <div>
-          <p className="font-semibold uppercase tracking-wider text-muted-foreground text-[10px]">Total archives</p>
-          <p className="font-medium mt-1 text-foreground">{status?.totalBackups ?? 0}</p>
+          <p className="text-xs font-medium text-muted-foreground">Total archives</p>
+          <p className="mt-1 font-medium text-foreground tabular-nums">{status?.totalBackups ?? 0}</p>
         </div>
         <div>
-          <p className="font-semibold uppercase tracking-wider text-muted-foreground text-[10px]">Total storage size</p>
-          <p className="font-medium mt-1 text-foreground">{fmtBytes(status?.totalSizeBytes || 0)}</p>
+          <p className="text-xs font-medium text-muted-foreground">Total size</p>
+          <p className="mt-1 font-medium text-foreground tabular-nums">{fmtBytes(status?.totalSizeBytes || 0)}</p>
         </div>
       </div>
 
-      <div className="divide-y max-h-60 overflow-y-auto">
+      <div className="max-h-64 divide-y overflow-y-auto">
         {visible.length === 0 ? (
-          <p className="px-5 py-6 text-xs text-muted-foreground text-center">
-            No archives available. Click <strong>Run backup now</strong> to generate an immediate snapshot.
-          </p>
+          <EmptyState
+            icon={Database}
+            title="No backups yet"
+            description="Select Run backup now to take a snapshot."
+            className="py-6"
+          />
         ) : (
           visible.map((b) => (
-            <div key={b.id} className="px-5 py-2.5 flex items-center gap-3 text-xs">
-              <Database className="w-4 h-4 text-muted-foreground shrink-0" />
-              <div className="flex-1 min-w-0">
-                <p className="font-medium text-foreground truncate">{b.filename}</p>
-                <p className="text-muted-foreground text-[11px]">
+            <div key={b.id} className="flex items-center gap-3 px-4 py-2.5">
+              <Database className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-foreground">{b.filename}</p>
+                <p className="truncate text-xs text-muted-foreground tabular-nums">
                   {new Date(b.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
-                  {' • '}
+                  {' · '}
                   {fmtBytes(b.size)}
-                  {b.documents > 0 ? ` • ${b.documents} docs` : ''}
+                  {b.documents > 0 ? ` · ${b.documents} docs` : ''}
                 </p>
               </div>
               <a
                 href={adminAPI.getBackupDownloadUrl(b.id)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-xs text-primary font-medium hover:underline px-2 py-1 rounded hover:bg-primary/5"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-primary hover:bg-muted hover:underline"
               >
-                <Download className="w-3.5 h-3.5" /> Download
+                <Download className="h-3.5 w-3.5" /> Download
               </a>
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-xs text-red-600 hover:text-red-700 h-7 px-2 gap-1"
+                className="h-8 gap-1 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
                 onClick={() => {
                   if (window.confirm(`Delete backup ${b.id}? This cannot be undone.`)) {
                     del.mutate(b.id);
@@ -874,13 +760,13 @@ function BackupsCard() {
       </div>
 
       {backups.length > 5 && (
-        <div className="px-5 py-2 border-t text-center bg-muted/10">
-          <Button variant="ghost" size="sm" className="text-xs h-7" onClick={() => setShowAll((v) => !v)}>
+        <div className="border-t px-4 py-2 text-center">
+          <Button variant="ghost" size="sm" className="h-8" onClick={() => setShowAll((v) => !v)}>
             {showAll ? 'Show fewer' : `Show all ${backups.length} backups`}
           </Button>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -919,27 +805,25 @@ function DangerZone() {
   };
 
   return (
-    <div className="bg-card border-2 border-destructive/30 rounded-xl shadow-xs overflow-hidden">
-      <div className="px-5 py-3 border-b border-destructive/20 bg-destructive/5 flex items-center justify-between">
-        <div>
-          <h3 className="font-semibold text-sm flex items-center gap-2 text-destructive">
-            <Skull className="w-4 h-4" />
-            Danger Zone
-          </h3>
-          <p className="text-xs text-muted-foreground mt-0.5">Destructive operations safeguard policy</p>
+    <section className="overflow-hidden rounded-lg border border-destructive/30 bg-card">
+      <div className="flex items-center justify-between gap-3 border-b border-destructive/20 px-4 py-3">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-destructive">
+            <Skull className="h-4 w-4" aria-hidden />
+            Danger zone
+          </h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">Destructive operations safeguard policy</p>
         </div>
-        <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 text-amber-800 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-          Claude review required
-        </span>
+        <Badge variant="warning">Claude review required</Badge>
       </div>
-      <div className="p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3 text-xs">
+      <div className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between">
         <div className="flex-1">
-          <p className="font-semibold text-sm flex items-center gap-2 text-foreground">
-            <Database className="w-4 h-4 text-muted-foreground" />
+          <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+            <Database className="h-4 w-4 text-muted-foreground" aria-hidden />
             Clear transactional test data
           </p>
-          <p className="text-muted-foreground mt-0.5">
-            Bulk collection deletion is strictly disabled per AGENTS.md policy. Use this preview to audit transactional records.
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Bulk deletion is disabled per AGENTS.md policy. Use this preview to audit transactional records.
           </p>
         </div>
         <Button variant="destructive" size="sm" onClick={() => setOpen(true)}>
@@ -960,8 +844,8 @@ function DangerZone() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 p-3 text-xs text-foreground">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
             <div>
               <p className="font-semibold">Cleanup policy:</p>
               <ol className="list-decimal pl-4 mt-1 space-y-0.5">
@@ -981,7 +865,7 @@ function DangerZone() {
                 </p>
               </div>
               <div className="rounded-lg border p-3 max-h-72 overflow-y-auto">
-                <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">Deleted counts</p>
+                <p className="mb-2 text-xs font-medium text-muted-foreground">Deleted counts</p>
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
                   {Object.entries(result.deleted).map(([k, v]) => (
                     <div key={k} className="flex justify-between border-b border-dashed py-1">
@@ -992,7 +876,7 @@ function DangerZone() {
                 </div>
               </div>
               <div className="rounded-lg border p-3">
-                <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">Preserved reference data</p>
+                <p className="mb-2 text-xs font-medium text-muted-foreground">Preserved reference data</p>
                 <ul className="text-xs text-muted-foreground grid grid-cols-2 gap-1">
                   {result.preserved.map((p) => (<li key={p}>• {p}</li>))}
                 </ul>
@@ -1001,7 +885,7 @@ function DangerZone() {
           ) : (
             <div className="space-y-4">
               <div className="rounded-lg border p-3 max-h-72 overflow-y-auto">
-                <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">
+                <p className="mb-2 text-xs font-medium text-muted-foreground">
                   {previewLoading ? 'Counting records...' : `${totalToDelete.toLocaleString()} transactional records found`}
                 </p>
                 {preview && (
@@ -1061,116 +945,99 @@ function DangerZone() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </section>
   );
 }
 
 // ───────── Small inline components ─────────
 
+/** One step of the patient-flow strip. Neutral unless its count needs attention. */
 function PipelineStep({
-  label, value, color, onClick,
-}: { label: string; value: number; color: string; onClick: () => void }) {
-  const colorMap: Record<string, { bg: string; text: string }> = {
-    slate: { bg: 'bg-slate-100 dark:bg-slate-900', text: 'text-slate-700 dark:text-slate-300' },
-    blue: { bg: 'bg-blue-50 dark:bg-blue-950/40', text: 'text-blue-700 dark:text-blue-300' },
-    indigo: { bg: 'bg-indigo-50 dark:bg-indigo-950/40', text: 'text-indigo-700 dark:text-indigo-300' },
-    amber: { bg: 'bg-amber-50 dark:bg-amber-950/40', text: 'text-amber-700 dark:text-amber-300' },
-    orange: { bg: 'bg-orange-50 dark:bg-orange-950/40', text: 'text-orange-700 dark:text-orange-300' },
-    purple: { bg: 'bg-purple-50 dark:bg-purple-950/40', text: 'text-purple-700 dark:text-purple-300' },
-    fuchsia: { bg: 'bg-fuchsia-50 dark:bg-fuchsia-950/40', text: 'text-fuchsia-700 dark:text-fuchsia-300' },
-    cyan: { bg: 'bg-cyan-50 dark:bg-cyan-950/40', text: 'text-cyan-700 dark:text-cyan-300' },
-    emerald: { bg: 'bg-emerald-50 dark:bg-emerald-950/40', text: 'text-emerald-700 dark:text-emerald-300' },
+  label, value, attention, onClick,
+}: { label: string; value: number; attention?: Tone; onClick: () => void }) {
+  const tone: Tone = attention && value > 0 ? attention : 'default';
+  const toneText: Record<Tone, string> = {
+    default: 'text-foreground',
+    success: 'text-success',
+    warning: 'text-warning',
+    critical: 'text-critical',
+    info: 'text-info',
   };
-  const { bg, text } = colorMap[color] || colorMap.slate;
   return (
     <button
       type="button"
       onClick={onClick}
       className={cn(
-        'rounded-lg border px-2.5 py-2 text-left transition-all hover:shadow-xs hover:-translate-y-0.5',
-        bg,
+        'flex min-h-[4.25rem] flex-col justify-between rounded-md border bg-card px-3 py-2 text-left transition-colors',
+        'hover:border-foreground/20 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        tone === 'warning' && 'border-warning/30',
+        tone === 'critical' && 'border-critical/30',
+        tone === 'info' && 'border-info/30',
       )}
     >
-      <p className={cn('text-[10px] font-semibold uppercase tracking-wider truncate', text)}>{label}</p>
-      <p className={cn('text-lg font-bold mt-0.5', text)}>{value}</p>
+      <span className="text-xs leading-snug text-muted-foreground">{label}</span>
+      <span className={cn('mt-1 text-lg font-semibold leading-tight tabular-nums', toneText[tone])}>{value}</span>
     </button>
   );
 }
 
 function AlertRow({
-  label, count, severity, cta, onClick,
-}: { label: string; count: number; severity: 'ok' | 'info' | 'warning' | 'critical'; cta: string; onClick: () => void }) {
-  const sevStyles: Record<string, string> = {
-    ok: 'text-muted-foreground',
-    info: 'text-blue-600',
-    warning: 'text-amber-600',
-    critical: 'text-red-600',
-  };
+  label, meta, count, severity, cta, onClick,
+}: {
+  label: string;
+  meta?: string;
+  count: number;
+  severity: 'ok' | 'info' | 'warning' | 'critical';
+  cta: string;
+  onClick: () => void;
+}) {
+  // A zero count is never coloured.
+  const effective = count > 0 ? severity : 'ok';
+  const badgeVariant = effective === 'ok' ? 'neutral' : effective;
+  const rowTone: Tone = effective === 'critical' || effective === 'warning' ? effective : 'default';
   return (
-    <div className="px-5 py-3 flex items-center justify-between text-xs">
-      <div>
-        <p className="text-sm font-medium text-foreground">{label}</p>
-        <p className={cn('text-lg font-bold', sevStyles[severity])}>{count}</p>
-      </div>
-      <Button variant="ghost" size="sm" className="text-xs gap-1 h-7" onClick={onClick}>
-        {cta} <ArrowRight className="w-3 h-3" />
-      </Button>
-    </div>
+    <ListRow
+      title={label}
+      meta={meta}
+      tone={rowTone}
+      trailing={
+        <>
+          <Badge variant={badgeVariant} className="tabular-nums">{count}</Badge>
+          <Button variant="ghost" size="sm" className="h-8 gap-1" onClick={onClick}>
+            {cta} <ArrowRight className="h-3.5 w-3.5" />
+          </Button>
+        </>
+      }
+    />
   );
 }
 
 function RoleLink({
-  icon: Icon, label, to, navigate,
-}: { icon: any; label: string; to: string; navigate: (to: string) => void }) {
+  icon: Icon, label, onClick,
+}: { icon: LucideIcon; label: string; onClick: () => void }) {
   return (
     <button
       type="button"
-      onClick={() => navigate(to)}
-      className="group flex flex-col items-center justify-center gap-2 p-3.5 rounded-xl border bg-card hover:bg-secondary hover:shadow-xs transition-all"
+      onClick={onClick}
+      className="flex flex-col items-center justify-center gap-2 rounded-md border bg-card px-2 py-3 text-center transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <div className="w-9 h-9 rounded-lg bg-muted group-hover:bg-primary/10 flex items-center justify-center transition-colors">
-        <Icon className="w-5 h-5 text-muted-foreground group-hover:text-primary transition-colors" />
-      </div>
-      <span className="text-xs font-semibold text-foreground">{label}</span>
+      <Icon className="h-5 w-5 text-muted-foreground" aria-hidden />
+      <span className="text-sm font-medium leading-tight text-foreground">{label}</span>
     </button>
   );
 }
 
 function AdminTool({
-  icon: Icon, label, to, navigate, highlight,
-}: { icon: any; label: string; to: string; navigate: (to: string) => void; highlight?: boolean }) {
+  icon: Icon, label, to, navigate,
+}: { icon: LucideIcon; label: string; to: string; navigate: (to: string) => void }) {
   return (
     <button
       type="button"
       onClick={() => navigate(to)}
-      className={cn(
-        'group flex flex-col items-center justify-center gap-2 p-3.5 rounded-xl transition-all',
-        highlight
-          ? 'border-2 border-dashed border-primary/30 bg-primary/5 hover:bg-primary hover:border-primary'
-          : 'border bg-card hover:bg-secondary hover:shadow-xs',
-      )}
+      className="flex flex-col items-center justify-center gap-2 rounded-md border bg-card px-2 py-3 text-center transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <div
-        className={cn(
-          'w-9 h-9 rounded-lg flex items-center justify-center transition-colors',
-          highlight ? 'bg-primary/10 group-hover:bg-white/20' : 'bg-muted group-hover:bg-primary/10',
-        )}
-      >
-        <Icon
-          className={cn(
-            'w-4 h-4 transition-colors',
-            highlight ? 'text-primary group-hover:text-white' : 'text-muted-foreground group-hover:text-primary',
-          )}
-        />
-      </div>
-      <span
-        className={cn(
-          'text-xs font-semibold text-center leading-tight',
-          highlight ? 'text-primary group-hover:text-white' : 'text-foreground',
-        )}
-      >
-        {label}
-      </span>
+      <Icon className="h-4 w-4 text-muted-foreground" aria-hidden />
+      <span className="text-sm font-medium leading-tight text-foreground">{label}</span>
     </button>
   );
 }

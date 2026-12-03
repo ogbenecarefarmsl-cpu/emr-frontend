@@ -67,6 +67,11 @@ export default {
           pending: "hsl(var(--status-pending))",
           "pending-foreground": "hsl(var(--status-pending-foreground))",
         },
+        // Semantic aliases: use these for meaning, never for decoration.
+        success: { DEFAULT: "hsl(var(--status-normal))", foreground: "hsl(var(--status-normal-foreground))" },
+        warning: { DEFAULT: "hsl(var(--status-warning))", foreground: "hsl(var(--status-warning-foreground))" },
+        critical: { DEFAULT: "hsl(var(--status-critical))", foreground: "hsl(var(--status-critical-foreground))" },
+        info: { DEFAULT: "hsl(var(--status-pending))", foreground: "hsl(var(--status-pending-foreground))" },
         machine: {
           online: "hsl(var(--machine-online))",
           offline: "hsl(var(--machine-offline))",

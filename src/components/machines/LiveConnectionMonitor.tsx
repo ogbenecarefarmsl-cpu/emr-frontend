@@ -105,14 +105,14 @@ export function LiveConnectionMonitor({ machineId, compact = false }: LiveConnec
                 {/* Details */}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
-                    <Badge variant="outline" className="text-[10px] font-mono">
+                    <Badge variant="outline" className="text-xs font-mono">
                       {log.protocol}
                     </Badge>
                     <span className="font-medium truncate">
                       {log.message_type || 'Unknown'}
                     </span>
                     {log.results_count && log.results_count > 0 && (
-                      <Badge variant="secondary" className="text-[10px]">
+                      <Badge variant="secondary" className="text-xs">
                         {log.results_count} results
                       </Badge>
                     )}
@@ -126,7 +126,7 @@ export function LiveConnectionMonitor({ machineId, compact = false }: LiveConnec
                 <div className="text-right text-muted-foreground flex-shrink-0">
                   <p>{formatDistanceToNow(new Date(log.created_at), { addSuffix: true })}</p>
                   {log.processing_time_ms && (
-                    <p className="text-[10px]">{log.processing_time_ms}ms</p>
+                    <p className="text-xs">{log.processing_time_ms}ms</p>
                   )}
                 </div>
               </div>

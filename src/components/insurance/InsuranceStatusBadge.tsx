@@ -40,7 +40,7 @@ export function InsuranceStatusBadge({
   // Co-pay / partial balance takes priority for billing surfaces
   if (patientBalance > 0) {
     return (
-      <Badge variant="outline" className={cn('gap-1 border-amber-300 bg-amber-50 text-amber-800', className)}>
+      <Badge variant="warning" className={cn('gap-1', className)}>
         <AlertTriangle className="h-3 w-3" />
         {compact
           ? `Le ${patientBalance.toLocaleString()} due`
@@ -51,7 +51,7 @@ export function InsuranceStatusBadge({
 
   if (eligibility?.status === 'blocked') {
     return (
-      <Badge variant="outline" className={cn('gap-1 border-red-300 bg-red-50 text-red-700', className)}>
+      <Badge variant="critical" className={cn('gap-1', className)}>
         <ShieldOff className="h-3 w-3" />
         {compact ? (program ? `Blocked · ${program}` : 'Blocked') : `Coverage blocked${program ? ` · ${program}` : ''}`}
       </Badge>
@@ -61,7 +61,7 @@ export function InsuranceStatusBadge({
   if (eligibility?.status === 'waiting_period') {
     const date = eligibility.nextEligibleAt ? new Date(eligibility.nextEligibleAt).toLocaleDateString() : '';
     return (
-      <Badge variant="outline" className={cn('gap-1 border-amber-300 bg-amber-50 text-amber-800', className)}>
+      <Badge variant="warning" className={cn('gap-1', className)}>
         <CalendarClock className="h-3 w-3" />
         {compact
           ? (date ? `Next ${date}` : 'Waiting period')
@@ -73,7 +73,7 @@ export function InsuranceStatusBadge({
   // Visit already covered by insurer this encounter
   if (coverageType === 'insurance') {
     return (
-      <Badge variant="outline" className={cn('gap-1 border-emerald-300 bg-emerald-50 text-emerald-700', className)}>
+      <Badge variant="success" className={cn('gap-1', className)}>
         <ShieldCheck className="h-3 w-3" />
         {compact
           ? (program || 'Covered')
@@ -95,7 +95,7 @@ export function InsuranceStatusBadge({
   if (coverageType === 'paid' || coverageType === 'pending') {
     if (hasMember) {
       return (
-        <Badge variant="outline" className={cn('gap-1 border-slate-300 bg-slate-50 text-slate-700', className)}>
+        <Badge variant="neutral" className={cn('gap-1', className)}>
           <CircleDollarSign className="h-3 w-3" />
           {compact
             ? `Self-pay · ${program}`
@@ -105,7 +105,7 @@ export function InsuranceStatusBadge({
     }
     if (coverageType === 'paid') {
       return (
-        <Badge variant="outline" className={cn('gap-1 border-slate-300 bg-slate-50 text-slate-700', className)}>
+        <Badge variant="neutral" className={cn('gap-1', className)}>
           <CircleDollarSign className="h-3 w-3" /> Self-pay visit
         </Badge>
       );
@@ -115,7 +115,7 @@ export function InsuranceStatusBadge({
   // Pre-visit eligibility (registration)
   if (eligibility?.status === 'eligible') {
     return (
-      <Badge variant="outline" className={cn('gap-1 border-emerald-300 bg-emerald-50 text-emerald-700', className)}>
+      <Badge variant="success" className={cn('gap-1', className)}>
         <ShieldCheck className="h-3 w-3" />
         {compact
           ? (program || 'Eligible')
@@ -128,7 +128,7 @@ export function InsuranceStatusBadge({
 
   // Membership only (no coverage/eligibility context)
   return (
-    <Badge variant="outline" className={cn('gap-1 border-blue-200 bg-blue-50 text-blue-700', className)}>
+    <Badge variant="info" className={cn('gap-1', className)}>
       <ShieldCheck className="h-3 w-3" />
       {compact ? program : `Insurance member · ${program}`}
     </Badge>

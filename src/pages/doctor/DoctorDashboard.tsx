@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { EmptyState } from '@/components/dashboard/DashboardKit';
 import { useAuth } from '@/context/AuthContext';
 import { visitsAPI, ordersAPI, doctorsAPI, admissionsAPI } from '@/services/api';
 import { prescriptionService } from '@/services/prescriptionService';
@@ -66,7 +67,7 @@ import {
 // Icons
 import {
   Loader2, CheckCircle, AlertTriangle, RefreshCw,
-  Save
+  Save, FlaskConical
 } from 'lucide-react';
 import { type CreateTreatmentPlanItemInput } from '@/types/treatment-plan';
 import { treatmentPlanService } from '@/services/treatmentPlanService';
@@ -177,9 +178,9 @@ const formatClinicalDateTime = (value?: string) => {
 };
 
 const getResultRiskTone = (flag?: string) => {
-  if (flag === 'critical_high' || flag === 'critical_low') return 'border-red-200 bg-red-50 text-red-700';
-  if (flag === 'high' || flag === 'low') return 'border-amber-200 bg-amber-50 text-amber-700';
-  return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+  if (flag === 'critical_high' || flag === 'critical_low') return 'border-critical/20 bg-critical/10 text-critical';
+  if (flag === 'high' || flag === 'low') return 'border-warning/20 bg-warning/10 text-warning';
+  return 'border-success/20 bg-success/10 text-success';
 };
 
 const chartOrderResults = (chart: any): LabResult[] => {
@@ -1148,17 +1149,17 @@ export default function DoctorDashboard() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-100 p-4 md:p-6" aria-busy="true" aria-label="Loading doctor workbench">
+      <div className="min-h-screen bg-background p-4 md:p-6" aria-busy="true" aria-label="Loading doctor workbench">
         <div className="mx-auto max-w-7xl space-y-5">
-          <Skeleton className="h-14 w-full rounded-xl bg-slate-200" />
+          <Skeleton className="h-14 w-full rounded-lg" />
           <div className="grid gap-4 md:grid-cols-4">
             {[0, 1, 2, 3].map((idx) => (
-              <Skeleton key={idx} className="h-28 rounded-xl bg-slate-200" />
+              <Skeleton key={idx} className="h-24 rounded-lg" />
             ))}
           </div>
           <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
-            <Skeleton className="h-[540px] rounded-xl bg-slate-200" />
-            <Skeleton className="h-[540px] rounded-xl bg-slate-200" />
+            <Skeleton className="h-[540px] rounded-lg" />
+            <Skeleton className="h-[540px] rounded-lg" />
           </div>
         </div>
       </div>
@@ -1167,9 +1168,9 @@ export default function DoctorDashboard() {
 
   if (dashboardError) {
     return (
-      <div className="min-h-screen bg-slate-100 p-4 md:p-6">
-        <div className="mx-auto flex min-h-[60vh] max-w-xl flex-col items-center justify-center rounded-xl border bg-white p-8 text-center shadow-xs">
-          <AlertTriangle className="mb-4 h-10 w-10 text-amber-600" />
+      <div className="min-h-screen bg-background p-4 md:p-6">
+        <div className="mx-auto flex min-h-[60vh] max-w-xl flex-col items-center justify-center rounded-lg border bg-card p-8 text-center">
+          <AlertTriangle className="mb-4 h-8 w-8 text-warning" />
           <h1 className="text-lg font-semibold">Doctor workbench could not load</h1>
           <p className="mt-2 text-sm text-muted-foreground">Check your connection, then retry.</p>
           <Button className="mt-5" onClick={() => refetchDashboard()}>
@@ -1214,7 +1215,7 @@ export default function DoctorDashboard() {
       />
 
       {/* Main Workspace below TopBar */}
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden pt-[116px] md:pt-[132px]">
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden pt-[104px]">
         {!isPatientActive ? (
           /* Mode 1: Clinic Queue Hub */
           <DoctorQueueHub
@@ -1258,29 +1259,29 @@ export default function DoctorDashboard() {
             {/* Patient-story workspace: narrative note + clinical companion */}
             <div className="flex-1 min-h-0 flex overflow-hidden">
               {/* Left Pane: Charting Canvas (SOAP, Results, Timeline) */}
-              <main className="flex-1 min-h-0 flex flex-col overflow-hidden bg-white">
+              <main className="flex-1 min-h-0 flex flex-col overflow-hidden bg-card">
                 <Tabs
                   value={activeTab}
                   onValueChange={(val) => guardNavigation(() => setActiveTab(val), 'tab', val)}
                   className="flex-1 min-h-0 flex flex-col"
                 >
-                  <div className="shrink-0 border-b border-slate-200 px-5 md:px-7 bg-white flex items-center justify-between">
+                  <div className="shrink-0 border-b px-5 md:px-7 bg-card flex items-center justify-between">
                     <TabsList className="h-11 bg-transparent p-0 gap-7">
                       <TabsTrigger
                         value="soap"
-                        className="h-11 rounded-none border-b-2 border-transparent px-1 font-medium text-xs data-[state=active]:border-teal-700 data-[state=active]:text-teal-900 data-[state=active]:bg-transparent shadow-none"
+                        className="h-11 rounded-none border-b-2 border-transparent px-1 font-medium text-sm text-muted-foreground data-[state=active]:border-primary data-[state=active]:text-foreground data-[state=active]:bg-transparent shadow-none"
                       >
                         Today&apos;s Visit
                       </TabsTrigger>
                       <TabsTrigger
                         value="lab-results"
-                        className="h-11 rounded-none border-b-2 border-transparent px-1 font-medium text-xs data-[state=active]:border-teal-700 data-[state=active]:text-teal-900 data-[state=active]:bg-transparent shadow-none gap-1.5"
+                        className="h-11 rounded-none border-b-2 border-transparent px-1 font-medium text-sm text-muted-foreground data-[state=active]:border-primary data-[state=active]:text-foreground data-[state=active]:bg-transparent shadow-none gap-1.5"
                       >
                         Lab Results
                         {displayedLabResults.length > 0 && (
                           <span className={cn(
-                            "rounded-full px-1.5 py-0.2 text-[10px] font-semibold",
-                            abnormalLabResults.length > 0 ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-700"
+                            "rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums",
+                            abnormalLabResults.length > 0 ? "bg-critical/10 text-critical" : "bg-muted text-muted-foreground"
                           )}>
                             {displayedLabResults.length}
                           </span>
@@ -1288,7 +1289,7 @@ export default function DoctorDashboard() {
                       </TabsTrigger>
                       <TabsTrigger
                         value="timeline"
-                        className="h-11 rounded-none border-b-2 border-transparent px-1 font-medium text-xs data-[state=active]:border-teal-700 data-[state=active]:text-teal-900 data-[state=active]:bg-transparent shadow-none"
+                        className="h-11 rounded-none border-b-2 border-transparent px-1 font-medium text-sm text-muted-foreground data-[state=active]:border-primary data-[state=active]:text-foreground data-[state=active]:bg-transparent shadow-none"
                       >
                         Patient Story
                       </TabsTrigger>
@@ -1296,7 +1297,7 @@ export default function DoctorDashboard() {
                   </div>
 
                   {/* Tab 1: Clinical SOAP Documentation */}
-                  <TabsContent value="soap" className="m-0 flex-1 overflow-y-auto bg-white p-0">
+                  <TabsContent value="soap" className="m-0 flex-1 overflow-y-auto bg-card p-0">
                     <div className="mx-auto max-w-6xl">
                       <ClinicalNoteEditor
                         chiefComplaint={chiefComplaintForm}
@@ -1349,13 +1350,13 @@ export default function DoctorDashboard() {
                   </TabsContent>
 
                   {/* Tab 2: Lab Results */}
-                  <TabsContent value="lab-results" className="m-0 flex-1 overflow-y-auto p-4 md:p-6 bg-slate-50/40">
+                  <TabsContent value="lab-results" className="m-0 flex-1 overflow-y-auto p-4 md:p-6 bg-background">
                     <div className="mx-auto max-w-4xl space-y-4">
-                      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+                      <div className="rounded-lg border bg-card p-4 flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <h2 className="text-sm font-semibold text-slate-900">LIS Laboratory &amp; Bedside Investigations</h2>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            {displayedLabResults.length} verified result{displayedLabResults.length !== 1 ? 's' : ''} imported from external LIS &amp; bedside RDTs.
+                          <h2 className="text-sm font-semibold text-foreground">Lab and bedside results</h2>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {displayedLabResults.length} verified result{displayedLabResults.length !== 1 ? 's' : ''} from the lab and bedside rapid tests.
                           </p>
                         </div>
                         <Button
@@ -1366,26 +1367,26 @@ export default function DoctorDashboard() {
                           className="h-8 text-xs gap-1.5"
                         >
                           <RefreshCw className={cn('h-3.5 w-3.5', isPullingAllLis && 'animate-spin')} />
-                          {isPullingAllLis ? 'Pulling from LIS…' : 'Pull Latest from LIS'}
+                          {isPullingAllLis ? 'Fetching results…' : 'Fetch latest results'}
                         </Button>
                       </div>
 
                       {displayedLabResults.length === 0 ? (
-                        <div className="py-12 text-center text-slate-400 text-sm bg-white rounded-xl border border-slate-200 p-8">
-                          No lab test results on file for this encounter.
+                        <div className="rounded-lg border bg-card">
+                          <EmptyState icon={FlaskConical} title="No lab results yet" description="Results for this encounter appear here once the lab releases them." />
                         </div>
                       ) : (
-                        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
+                        <div className="rounded-lg border bg-card overflow-hidden">
                           <table className="w-full text-left text-xs border-collapse">
                             <thead>
-                              <tr className="border-b border-slate-200 bg-slate-50/75 text-slate-500 font-semibold">
+                              <tr className="border-b bg-muted/40 text-xs font-medium text-muted-foreground">
                                 <th className="py-2.5 px-4 cursor-pointer" onClick={() => setLabSortField('testName')}>
                                   Test Name
                                 </th>
                                 <th className="py-2.5 px-4 cursor-pointer" onClick={() => setLabSortField('value')}>
                                   Result
                                 </th>
-                                <th className="py-2.5 px-4">Reference Range</th>
+                                <th className="py-2.5 px-4">Reference range</th>
                                 <th className="py-2.5 px-4 cursor-pointer" onClick={() => setLabSortField('flag')}>
                                   Flag
                                 </th>
@@ -1393,24 +1394,24 @@ export default function DoctorDashboard() {
                                 <th className="py-2.5 px-4 text-right">Action</th>
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100">
+                            <tbody className="divide-y">
                               {sortedLabResults.map((result) => {
                                 const reviewed = reviewedResultIds.has(result._id);
                                 return (
-                                  <tr key={result._id} className="hover:bg-slate-50/50">
-                                    <td className="py-3 px-4 font-medium text-slate-900">{result.testName}</td>
-                                    <td className="py-3 px-4 font-semibold text-slate-950">
+                                  <tr key={result._id} className="hover:bg-muted/40">
+                                    <td className="py-3 px-4 font-medium text-foreground">{result.testName}</td>
+                                    <td className="py-3 px-4 font-semibold tabular-nums text-foreground">
                                       {result.value} {result.unit || ''}
                                     </td>
-                                    <td className="py-3 px-4 text-slate-500 font-mono text-[11px]">
+                                    <td className="py-3 px-4 text-muted-foreground font-mono text-xs">
                                       {result.referenceRange || result.reference_range || '—'}
                                     </td>
                                     <td className="py-3 px-4">
-                                      <Badge variant="outline" className={cn("text-[10px] h-4.5 px-1.5 capitalize font-medium", getResultRiskTone(result.flag))}>
+                                      <Badge variant="outline" className={cn("text-xs px-1.5 py-0 capitalize font-medium", getResultRiskTone(result.flag))}>
                                         {getFlagLabel(result.flag)}
                                       </Badge>
                                     </td>
-                                    <td className="py-3 px-4 text-slate-400 text-[11px]">
+                                    <td className="py-3 px-4 text-muted-foreground text-xs tabular-nums">
                                       {formatClinicalDateTime(result.resulted_at || result.createdAt)}
                                     </td>
                                     <td className="py-3 px-4 text-right">
@@ -1426,7 +1427,7 @@ export default function DoctorDashboard() {
                                             return next;
                                           })
                                         }
-                                        className={cn("h-6.5 text-[10px] px-2", !reviewed && "bg-teal-700 hover:bg-teal-800 text-white")}
+                                        className="h-7 text-xs px-2.5"
                                       >
                                         {reviewed ? 'Reviewed' : 'Review'}
                                       </Button>
@@ -1454,7 +1455,7 @@ export default function DoctorDashboard() {
                         onNavigate={setActiveTab}
                       />
                     ) : (
-                      <div className="py-12 text-center text-sm text-slate-400">Select a patient to view clinical timeline</div>
+                      <EmptyState title="No patient selected" description="Select a patient to view their clinical timeline." />
                     )}
                   </TabsContent>
                 </Tabs>
@@ -1664,7 +1665,7 @@ export default function DoctorDashboard() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           {closureBlockers.length > 0 && (
-            <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-800">
+            <div className="rounded-md border border-warning/30 bg-warning/10 p-2 text-xs text-warning">
               {closureBlockers.length === 1 ? closureBlockers[0] : `${closureBlockers.length} blocker(s) remain`}
             </div>
           )}
@@ -1690,7 +1691,7 @@ export default function DoctorDashboard() {
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-amber-500" />
+              <AlertTriangle className="w-5 h-5 text-warning" />
               Unsaved Changes
             </DialogTitle>
           </DialogHeader>
@@ -1701,7 +1702,7 @@ export default function DoctorDashboard() {
             <Button variant="outline" onClick={() => { setDiscardConfirmOpen(false); setPendingNavigation(null); }}>
               Stay
             </Button>
-            <Button variant="outline" className="text-red-600 hover:text-red-700" onClick={confirmDiscardAndProceed}>
+            <Button variant="outline" className="text-critical hover:text-critical" onClick={confirmDiscardAndProceed}>
               Discard & Switch
             </Button>
             <Button onClick={saveAndProceed} disabled={updateVisit.isPending}>
@@ -1722,28 +1723,28 @@ export default function DoctorDashboard() {
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-red-700">
+            <DialogTitle className="flex items-center gap-2 text-critical">
               <AlertTriangle className="w-5 h-5" />
               Allergy Alert
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
-            <div className="rounded-lg border border-red-300 bg-red-50 p-4">
-              <p className="text-sm text-red-800">
-                Patient is allergic to <span className="font-bold">{allergyOverrideInfo?.allergy}</span>.
+            <div className="rounded-lg border border-critical/30 bg-critical/10 p-4">
+              <p className="text-sm text-foreground">
+                Patient is allergic to <span className="font-semibold text-critical">{allergyOverrideInfo?.allergy}</span>.
               </p>
-              <p className="text-sm text-red-700 mt-1">
+              <p className="text-sm text-foreground mt-1">
                 <span className="font-semibold">{allergyOverrideInfo?.med?.name}</span> may contain or relate to this allergen.
               </p>
             </div>
             <p className="text-xs text-muted-foreground">
-              Type <span className="font-mono font-bold">PROCEED</span> to override this alert and prescribe anyway.
+              Type <span className="font-mono font-semibold">PROCEED</span> to override this alert and prescribe anyway.
             </p>
             <Input
               value={allergyOverrideText}
               onChange={(e) => setAllergyOverrideText(e.target.value)}
               placeholder="Type PROCEED to override"
-              className={cn("font-mono", allergyOverrideText === 'PROCEED' ? "border-green-500" : allergyOverrideText.length > 0 && "border-red-400")}
+              className={cn("font-mono", allergyOverrideText === 'PROCEED' ? "border-success" : allergyOverrideText.length > 0 && "border-critical")}
               autoFocus
             />
           </div>

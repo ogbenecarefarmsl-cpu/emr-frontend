@@ -7,6 +7,7 @@ import { prescriptionService } from '@/services/prescriptionService';
 import { medicationService } from '@/services/medicationService';
 import { PrescriptionStatusEnum } from '@/types/prescription';
 import { cn } from '@/lib/utils';
+import { StatGrid, StatTile, Panel, ListRow, EmptyState } from '@/components/dashboard/DashboardKit';
 
 // UI
 import { Button } from '@/components/ui/button';
@@ -191,358 +192,309 @@ export default function PharmacyDashboard() {
     return [...new Set(interactions)];
   };
 
+  const stockAlertCount = lowStockItems.length + outOfStockItems.length;
+  const cafSkuCount = cafStatus?.cafProductCount ?? cafCatalog.length;
+  const cafHealthy = Boolean(
+    cafStatus && cafStatus.cafConfigured && cafStatus.cafConnected !== false && !cafStatus.userBranchMismatch && cafSkuCount > 0,
+  );
+
   return (
     <RoleLayout
-      title="Pharmacy Dispensary (CAF Connected)"
-      subtitle="Prescription fulfillment, CAF tenant stock deduction, pack/substitute dispensing, and patient counseling"
+      title="Dispensary"
+      subtitle="Prescriptions to dispense and stock at a glance"
       role="pharmacist"
       userName={profile?.fullName}
     >
-      {/* ───────── TOP 4 CALM CLINICAL KPI CARDS (STITCH DESIGN) ───────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-        <div className="rounded-xl border border-slate-200 border-t-2 border-t-primary bg-white p-4 flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Ready to Dispense</p>
-            <p className="text-2xl font-bold text-slate-900 mt-1 leading-none">{paidWaiting.length}</p>
-          </div>
-          <div className="h-10 w-10 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center">
-            <ClipboardList className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Awaiting Payment</p>
-            <p className="text-2xl font-bold text-amber-600 mt-1 leading-none">{unpaid.length}</p>
-          </div>
-          <div className="h-10 w-10 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
-            <CreditCard className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Dispensed Today</p>
-            <p className="text-2xl font-bold text-emerald-600 mt-1 leading-none">{dispensedToday.length}</p>
-          </div>
-          <div className="h-10 w-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <CheckCircle className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div
-          onClick={() => navigate('/pharmacy/inventory')}
-          className="cursor-pointer rounded-xl border border-slate-200 bg-white p-4 flex items-center justify-between hover:border-amber-300 transition-colors"
-        >
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">CAF Stock Alerts</p>
-            <p className={cn('text-2xl font-bold mt-1 leading-none', (lowStockItems.length + outOfStockItems.length) > 0 ? 'text-red-600' : 'text-slate-900')}>
-              {lowStockItems.length + outOfStockItems.length}
-            </p>
-            <p className="text-[11px] text-slate-500 mt-1">
-              {lowStockItems.length} low · {outOfStockItems.length} out
-            </p>
-          </div>
-          <div className="h-10 w-10 rounded-lg bg-red-50 text-red-600 flex items-center justify-center">
-            <AlertTriangle className="w-5 h-5" />
-          </div>
-        </div>
-      </div>
-
-      {/* ───────── SEARCH & CAF TENANT TOOLBAR ───────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4 bg-card border rounded-xl p-3 shadow-xs">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1">
-          <div className="relative flex-1 min-w-[220px] max-w-md">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search patient name or prescription #..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-8 h-9 text-sm"
-            />
-          </div>
-
-          {cafStatus && (
-            <Badge
-              variant="outline"
-              title={cafStatus.hint}
-              className={cn(
-                'h-7 gap-1.5 px-2.5 text-[11px] font-medium',
-                cafStatus.cafConfigured && cafStatus.cafConnected !== false && !cafStatus.userBranchMismatch && (cafStatus.cafProductCount ?? cafCatalog.length) > 0
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border-amber-300 bg-amber-50 text-amber-800',
-              )}
-            >
-              <PlugZap className="w-3.5 h-3.5" />
-              {!cafStatus.cafConfigured
-                ? 'CAF Not Configured'
-                : cafStatus.cafConnected === false
-                  ? 'CAF Connection Error'
-                  : cafStatus.userBranchMismatch
-                    ? 'CAF Branch Mismatch'
-                    : (cafStatus.cafProductCount ?? cafCatalog.length) === 0
-                      ? 'CAF Connected (0 SKUs in branch)'
-                      : `CAF Live (${cafStatus.cafProductCount ?? cafCatalog.length} SKUs)`}
-            </Badge>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-9 text-xs gap-1"
-            onClick={() => {
-              refetchPrescriptions();
-              refetchCatalog();
-            }}
-          >
-            <RefreshCw className={cn('w-3.5 h-3.5', (isFetching || catalogFetching) && 'animate-spin')} />
-            Sync CAF
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-9 text-xs gap-1.5"
+      <div className="space-y-4">
+        {/* Status strip */}
+        <StatGrid>
+          <StatTile label="Ready to dispense" value={paidWaiting.length} icon={ClipboardList} />
+          <StatTile
+            label="Awaiting payment"
+            value={unpaid.length}
+            icon={CreditCard}
+            tone={unpaid.length > 0 ? 'warning' : 'default'}
+          />
+          <StatTile label="Dispensed today" value={dispensedToday.length} icon={CheckCircle} />
+          <StatTile
+            label="Stock alerts"
+            value={stockAlertCount}
+            icon={AlertTriangle}
+            tone={stockAlertCount > 0 ? 'critical' : 'default'}
+            hint={`${lowStockItems.length} low · ${outOfStockItems.length} out`}
             onClick={() => navigate('/pharmacy/inventory')}
-          >
-            <Package className="w-3.5 h-3.5" />
-            CAF Catalog &amp; Stock
-          </Button>
+          />
+        </StatGrid>
 
-          <Button
-            size="sm"
-            className="h-9 text-xs gap-1.5"
-            onClick={() => navigate('/reception/walk-in-receipt')}
-          >
-            <ShoppingBag className="w-3.5 h-3.5" />
-            Walk-in OTC
-          </Button>
-        </div>
-      </div>
+        {/* Toolbar */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-1 flex-wrap items-center gap-2">
+            <div className="relative min-w-[220px] max-w-md flex-1">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Filter by patient or prescription #"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="h-9 pl-8 text-sm"
+              />
+            </div>
 
-      {/* ───────── MAIN TWO-PANE DISPENSING CONSOLE ───────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* LEFT: Prescription queues (5 cols) */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="bg-card border rounded-xl shadow-xs overflow-hidden">
-            <Tabs defaultValue="paid">
-              <div className="border-b px-3 pt-2 bg-muted/20">
-                <TabsList className="bg-transparent h-auto p-0 gap-1">
-                  <TabsTrigger
-                    value="paid"
-                    className="data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent rounded-none pb-2 text-xs"
-                  >
-                    Ready to Dispense
-                    {paidWaiting.length > 0 && (
-                      <Badge className="ml-1.5 h-4.5 min-w-4.5 text-[10px] bg-emerald-600">
-                        {paidWaiting.length}
-                      </Badge>
-                    )}
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="unpaid"
-                    className="data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent rounded-none pb-2 text-xs"
-                  >
-                    Unpaid
-                    {unpaid.length > 0 && (
-                      <Badge variant="secondary" className="ml-1.5 h-4.5 min-w-4.5 text-[10px]">
-                        {unpaid.length}
-                      </Badge>
-                    )}
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="done"
-                    className="data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent rounded-none pb-2 text-xs"
-                  >
-                    Dispensed Today
-                    {dispensedToday.length > 0 && (
-                      <span className="text-[10px] text-muted-foreground ml-1">({dispensedToday.length})</span>
-                    )}
-                  </TabsTrigger>
-                </TabsList>
-              </div>
-
-              {/* Paid waiting list */}
-              <TabsContent value="paid" className="mt-0">
-                <ScrollArea className="max-h-[calc(100vh-320px)] min-h-[380px]">
-                  {isLoading ? (
-                    <div className="py-12 flex flex-col items-center justify-center gap-2">
-                      <Loader2 className="h-6 w-6 animate-spin text-primary" />
-                      <p className="text-xs text-muted-foreground">Loading queue...</p>
-                    </div>
-                  ) : filteredPaid.length === 0 ? (
-                    <div className="py-12 text-center text-muted-foreground text-sm space-y-2">
-                      <ClipboardList className="w-8 h-8 mx-auto text-muted-foreground/40" />
-                      <p className="font-medium">No prescriptions waiting for dispensing</p>
-                      <p className="text-xs text-muted-foreground">
-                        {searchTerm ? 'No matches found' : 'Orders paid at reception will appear here immediately'}
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="divide-y">
-                      {filteredPaid.map((rx: any) => (
-                        <PrescriptionRow
-                          key={getId(rx)}
-                          rx={rx}
-                          selected={selected && getId(selected) === getId(rx)}
-                          onClick={() => setSelected(rx)}
-                          badge={<Badge className="bg-emerald-600 text-[10px] font-semibold">Paid • Ready</Badge>}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </ScrollArea>
-              </TabsContent>
-
-              {/* Unpaid list */}
-              <TabsContent value="unpaid" className="mt-0">
-                <ScrollArea className="max-h-[calc(100vh-320px)] min-h-[380px]">
-                  {filteredUnpaid.length === 0 ? (
-                    <div className="py-12 text-center text-muted-foreground text-sm space-y-2">
-                      <CreditCard className="w-8 h-8 mx-auto text-muted-foreground/40" />
-                      <p className="font-medium">No unpaid prescriptions</p>
-                      <p className="text-xs text-muted-foreground">All doctor orders have been paid or completed</p>
-                    </div>
-                  ) : (
-                    <div className="divide-y">
-                      {filteredUnpaid.map((rx: any) => (
-                        <PrescriptionRow
-                          key={getId(rx)}
-                          rx={rx}
-                          selected={selected && getId(selected) === getId(rx)}
-                          onClick={() => setSelected(rx)}
-                          badge={
-                            <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 text-[10px]">
-                              <Clock className="w-3 h-3 mr-0.5" />
-                              Awaiting Payment
-                            </Badge>
-                          }
-                        />
-                      ))}
-                    </div>
-                  )}
-                </ScrollArea>
-              </TabsContent>
-
-              {/* Done today */}
-              <TabsContent value="done" className="mt-0">
-                <ScrollArea className="max-h-[calc(100vh-320px)] min-h-[380px]">
-                  {filteredDispensed.length === 0 ? (
-                    <div className="py-12 text-center text-muted-foreground text-sm space-y-2">
-                      <CheckCircle className="w-8 h-8 mx-auto text-muted-foreground/40" />
-                      <p className="font-medium">Nothing dispensed yet today</p>
-                      <p className="text-xs text-muted-foreground">Fulfilled prescriptions will be logged here</p>
-                    </div>
-                  ) : (
-                    <div className="divide-y">
-                      {filteredDispensed.map((rx: any) => (
-                        <PrescriptionRow
-                          key={getId(rx)}
-                          rx={rx}
-                          selected={selected && getId(selected) === getId(rx)}
-                          onClick={() => setSelected(rx)}
-                          badge={
-                            <Badge variant="outline" className="bg-slate-100 text-slate-700 text-[10px]">
-                              <CheckCircle className="w-3 h-3 mr-0.5 text-emerald-600" />
-                              {rx.cafReceiptNumber ? `CAF #${rx.cafReceiptNumber}` : 'Dispensed'}
-                            </Badge>
-                          }
-                        />
-                      ))}
-                    </div>
-                  )}
-                </ScrollArea>
-              </TabsContent>
-            </Tabs>
+            {cafStatus && (
+              <Badge variant={cafHealthy ? 'neutral' : 'warning'} title={cafStatus.hint} className="gap-1.5">
+                <PlugZap className="h-3.5 w-3.5" />
+                {!cafStatus.cafConfigured
+                  ? 'CAF not configured'
+                  : cafStatus.cafConnected === false
+                    ? 'CAF connection error'
+                    : cafStatus.userBranchMismatch
+                      ? 'CAF branch mismatch'
+                      : cafSkuCount === 0
+                        ? 'No stock items in branch'
+                        : `Stock live · ${cafSkuCount} items`}
+              </Badge>
+            )}
           </div>
 
-          {/* CAF Low Stock Warning Card */}
-          {lowStockItems.length > 0 && (
-            <div className="bg-card border rounded-xl shadow-xs border-l-4 border-l-amber-500 overflow-hidden">
-              <div className="px-4 py-2.5 border-b bg-muted/20 flex items-center justify-between">
-                <h3 className="font-semibold text-xs flex items-center gap-1.5 text-amber-800 dark:text-amber-400">
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  CAF Tenant Low Stock ({lowStockItems.length})
-                </h3>
-                <Button variant="ghost" size="sm" className="text-xs h-6 px-1.5" onClick={() => navigate('/pharmacy/inventory')}>
-                  View catalog <ArrowRight className="w-3 h-3 ml-0.5" />
-                </Button>
-              </div>
-              <div className="divide-y">
-                {lowStockItems.slice(0, 4).map((m: any) => (
-                  <div key={m._id} className="px-4 py-2 flex items-center justify-between text-xs">
-                    <p className="font-medium truncate max-w-[200px]">{m.name}</p>
-                    <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] h-4.5">
-                      {m.stockQuantity} {m.unit || 'left'}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-9 gap-1.5"
+              onClick={() => {
+                refetchPrescriptions();
+                refetchCatalog();
+              }}
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', (isFetching || catalogFetching) && 'animate-spin')} />
+              Refresh
+            </Button>
+
+            <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => navigate('/pharmacy/inventory')}>
+              <Package className="h-3.5 w-3.5" />
+              Stock
+            </Button>
+
+            <Button size="sm" className="h-9 gap-1.5" onClick={() => navigate('/reception/walk-in-receipt')}>
+              <ShoppingBag className="h-3.5 w-3.5" />
+              Walk-in sale
+            </Button>
+          </div>
         </div>
 
-        {/* RIGHT: Prescription detail & dispensing console (7 cols) */}
-        <div className="lg:col-span-7">
-          {selected ? (
-            <PrescriptionDetail
-              rx={selected}
-              catalogLookup={catalogLookup}
-              onDispense={() => setConfirmOpen(true)}
-              onAdvancedDispense={() => navigate(`/reception/dispense/${getId(selected)}`)}
-              isPending={dispense.isPending}
-              interactions={checkInteractions(selected.items || [])}
-            />
-          ) : (
-            <div className="bg-card border rounded-xl shadow-xs flex flex-col items-center justify-center min-h-[460px] text-muted-foreground p-8 text-center">
-              <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-4">
-                <Pill className="w-8 h-8" />
-              </div>
-              <p className="text-lg font-semibold text-foreground">Select Prescription to Dispense</p>
-              <p className="text-xs text-muted-foreground mt-1 max-w-sm">
-                Choose a patient order from the queue to check live CAF tenant stock, pack sizes, drug interactions, and deduct stock via CAF checkout.
-              </p>
-              {paidWaiting.length > 0 && (
-                <div className="mt-4 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-800 text-xs font-medium border border-emerald-200">
-                  {paidWaiting.length} prescription(s) paid and ready for immediate CAF dispensing
+        {/* Two-pane console */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* Left: queues */}
+          <div className="space-y-4 lg:col-span-5">
+            <section className="overflow-hidden rounded-lg border bg-card">
+              <Tabs defaultValue="paid">
+                <div className="border-b px-3 pt-2">
+                  <TabsList className="h-auto gap-1 bg-transparent p-0">
+                    <TabsTrigger
+                      value="paid"
+                      className="rounded-none pb-2 text-sm data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+                    >
+                      Ready
+                      {paidWaiting.length > 0 && (
+                        <Badge variant="neutral" className="ml-1.5 px-1.5 tabular-nums">
+                          {paidWaiting.length}
+                        </Badge>
+                      )}
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="unpaid"
+                      className="rounded-none pb-2 text-sm data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+                    >
+                      Unpaid
+                      {unpaid.length > 0 && (
+                        <Badge variant="neutral" className="ml-1.5 px-1.5 tabular-nums">
+                          {unpaid.length}
+                        </Badge>
+                      )}
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="done"
+                      className="rounded-none pb-2 text-sm data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+                    >
+                      Dispensed today
+                      {dispensedToday.length > 0 && (
+                        <Badge variant="neutral" className="ml-1.5 px-1.5 tabular-nums">
+                          {dispensedToday.length}
+                        </Badge>
+                      )}
+                    </TabsTrigger>
+                  </TabsList>
                 </div>
-              )}
-            </div>
-          )}
+
+                {/* Paid waiting list */}
+                <TabsContent value="paid" className="mt-0">
+                  <ScrollArea className="max-h-[calc(100vh-320px)] min-h-[380px]">
+                    {isLoading ? (
+                      <div className="flex flex-col items-center justify-center gap-2 py-12">
+                        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                        <p className="text-xs text-muted-foreground">Loading queue…</p>
+                      </div>
+                    ) : filteredPaid.length === 0 ? (
+                      <EmptyState
+                        icon={ClipboardList}
+                        title="Nothing to dispense"
+                        description={searchTerm ? 'No matches found' : 'Prescriptions paid at reception appear here.'}
+                      />
+                    ) : (
+                      <div className="divide-y">
+                        {filteredPaid.map((rx: any) => (
+                          <PrescriptionRow
+                            key={getId(rx)}
+                            rx={rx}
+                            selected={selected && getId(selected) === getId(rx)}
+                            onClick={() => setSelected(rx)}
+                            badge={<Badge variant="success">Paid</Badge>}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </ScrollArea>
+                </TabsContent>
+
+                {/* Unpaid list */}
+                <TabsContent value="unpaid" className="mt-0">
+                  <ScrollArea className="max-h-[calc(100vh-320px)] min-h-[380px]">
+                    {filteredUnpaid.length === 0 ? (
+                      <EmptyState
+                        icon={CreditCard}
+                        title="No unpaid prescriptions"
+                        description="All prescriptions have been paid or completed."
+                      />
+                    ) : (
+                      <div className="divide-y">
+                        {filteredUnpaid.map((rx: any) => (
+                          <PrescriptionRow
+                            key={getId(rx)}
+                            rx={rx}
+                            selected={selected && getId(selected) === getId(rx)}
+                            onClick={() => setSelected(rx)}
+                            badge={
+                              <Badge variant="warning" className="gap-1">
+                                <Clock className="h-3 w-3" />
+                                Awaiting payment
+                              </Badge>
+                            }
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </ScrollArea>
+                </TabsContent>
+
+                {/* Done today */}
+                <TabsContent value="done" className="mt-0">
+                  <ScrollArea className="max-h-[calc(100vh-320px)] min-h-[380px]">
+                    {filteredDispensed.length === 0 ? (
+                      <EmptyState
+                        icon={CheckCircle}
+                        title="Nothing dispensed yet today"
+                        description="Dispensed prescriptions are listed here."
+                      />
+                    ) : (
+                      <div className="divide-y">
+                        {filteredDispensed.map((rx: any) => (
+                          <PrescriptionRow
+                            key={getId(rx)}
+                            rx={rx}
+                            selected={selected && getId(selected) === getId(rx)}
+                            onClick={() => setSelected(rx)}
+                            badge={
+                              <Badge variant="neutral" className="font-mono">
+                                {rx.cafReceiptNumber ? `#${rx.cafReceiptNumber}` : 'Dispensed'}
+                              </Badge>
+                            }
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </ScrollArea>
+                </TabsContent>
+              </Tabs>
+            </section>
+
+            {/* Low stock */}
+            {lowStockItems.length > 0 && (
+              <Panel
+                title="Low stock"
+                count={lowStockItems.length}
+                flush
+                actions={
+                  <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => navigate('/pharmacy/inventory')}>
+                    View stock <ArrowRight className="ml-1 h-3 w-3" />
+                  </Button>
+                }
+              >
+                {lowStockItems.slice(0, 4).map((m: any) => (
+                  <ListRow
+                    key={m._id}
+                    title={m.name}
+                    trailing={
+                      <Badge variant="warning" className="tabular-nums">
+                        {m.stockQuantity} {m.unit || 'left'}
+                      </Badge>
+                    }
+                  />
+                ))}
+              </Panel>
+            )}
+          </div>
+
+          {/* Right: detail & dispensing */}
+          <div className="lg:col-span-7">
+            {selected ? (
+              <PrescriptionDetail
+                rx={selected}
+                catalogLookup={catalogLookup}
+                onDispense={() => setConfirmOpen(true)}
+                onAdvancedDispense={() => navigate(`/reception/dispense/${getId(selected)}`)}
+                isPending={dispense.isPending}
+                interactions={checkInteractions(selected.items || [])}
+              />
+            ) : (
+              <div className="flex min-h-[460px] items-center justify-center rounded-lg border bg-card">
+                <EmptyState
+                  icon={Pill}
+                  title="Select a prescription"
+                  description={
+                    paidWaiting.length > 0
+                      ? `${paidWaiting.length} paid and ready to dispense. Pick one from the queue to check stock, interactions and allergies.`
+                      : 'Pick one from the queue to check stock, interactions and allergies.'
+                  }
+                />
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* ───────── DISPENSE CONFIRMATION MODAL ───────── */}
+      {/* Dispense confirmation */}
       <Dialog open={confirmOpen} onOpenChange={(open) => { setConfirmOpen(open); if (!open) setDispensingNotes(''); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Pill className="w-5 h-5 text-primary" />
-              Confirm CAF Dispense &amp; Checkout
-            </DialogTitle>
+            <DialogTitle>Confirm dispense</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            <p className="text-xs text-muted-foreground">
-              Confirming fulfills this prescription in EMR and runs an idempotent checkout against your branch&apos;s CAF tenant inventory.
+            <p className="text-sm text-muted-foreground">
+              This marks the prescription as dispensed and deducts the quantities from branch stock (CAF).
             </p>
 
-            <div className="border rounded-lg divide-y max-h-56 overflow-y-auto">
+            <div className="max-h-56 divide-y overflow-y-auto rounded-lg border">
               {selected?.items?.map((item: any, i: number) => (
-                <div key={i} className="p-3 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-foreground">{item.medicationName}</span>
-                    <Badge variant="outline" className="font-mono">Qty {item.quantity}</Badge>
+                <div key={i} className="p-3 text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-foreground">{item.medicationName}</span>
+                    <Badge variant="neutral" className="tabular-nums">Qty {item.quantity}</Badge>
                   </div>
                   {item.instructions && (
-                    <p className="text-xs text-muted-foreground mt-0.5 italic">
-                      Label: {item.instructions}
-                    </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">Label: {item.instructions}</p>
                   )}
                   {item.dosage && (
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      {item.dosage} • {item.frequency} • {item.duration}
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {item.dosage} · {item.frequency} · {item.duration}
                     </p>
                   )}
                 </div>
@@ -550,11 +502,11 @@ export default function PharmacyDashboard() {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-foreground block mb-1">
-                Pharmacist Dispensing Notes &amp; Counseling Log (Optional)
+              <label className="mb-1 block text-sm font-medium text-foreground">
+                Dispensing and counselling notes (optional)
               </label>
               <textarea
-                className="w-full border rounded-lg p-2.5 text-xs resize-none focus:outline-none focus:ring-2 focus:ring-primary"
+                className="w-full resize-none rounded-md border bg-background p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                 rows={2}
                 placeholder="e.g. Counselled on taking with food. Patient informed of potential drowsiness."
                 value={dispensingNotes}
@@ -569,16 +521,12 @@ export default function PharmacyDashboard() {
             </Button>
             <Button
               size="sm"
-              className="gap-1.5 font-medium"
+              className="gap-1.5"
               onClick={() => dispense.mutate(getId(selected))}
               disabled={dispense.isPending}
             >
-              {dispense.isPending ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Send className="w-4 h-4" />
-              )}
-              Confirm &amp; Deduct in CAF
+              {dispense.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              Dispense and deduct stock
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -598,25 +546,25 @@ function PrescriptionRow({
       type="button"
       onClick={onClick}
       className={cn(
-        'w-full text-left p-3.5 hover:bg-muted/50 transition-colors flex items-start justify-between gap-3',
-        selected && 'bg-primary/5 border-l-4 border-l-primary',
+        'flex w-full items-start justify-between gap-3 border-l-2 border-l-transparent px-4 py-3 text-left transition-colors hover:bg-muted/50',
+        selected && 'border-l-primary bg-primary/5',
       )}
     >
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <p className="font-semibold text-sm truncate text-foreground">{patientName(p)}</p>
+          <p className="truncate text-sm font-medium text-foreground">{patientName(p)}</p>
           {p?.gender && (
-            <span className="text-[10px] text-muted-foreground uppercase">({p.gender.charAt(0)})</span>
+            <span className="text-xs text-muted-foreground">({p.gender.charAt(0).toUpperCase()})</span>
           )}
         </div>
-        <p className="text-xs font-mono text-muted-foreground truncate mt-0.5">{rx.prescriptionNumber}</p>
-        <p className="text-xs text-muted-foreground mt-1">
-          {rx.items?.length || 0} prescribed medication{rx.items?.length === 1 ? '' : 's'}
+        <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{rx.prescriptionNumber}</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {rx.items?.length || 0} medication{rx.items?.length === 1 ? '' : 's'}
         </p>
       </div>
-      <div className="shrink-0 flex flex-col items-end gap-1.5">
+      <div className="flex shrink-0 flex-col items-end gap-1.5">
         {badge}
-        <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
+        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
       </div>
     </button>
   );
@@ -643,48 +591,40 @@ function PrescriptionDetail({
   const patient = rx.patientId;
   const total = rx.actualTotalAmount || rx.totalAmount || rx.items?.reduce((s: number, i: any) => s + (i.quantity * (i.unitPrice || 0)), 0) || 0;
   const patientAllergies = patient?.allergies || patient?.allergyDetails || [];
-  const hasAlerts = interactions.length > 0 || patientAllergies.length > 0;
 
   return (
-    <div className="bg-card border rounded-xl shadow-xs overflow-hidden">
-      {/* Header Banner */}
-      <div
-        className={cn(
-          'p-5 border-b',
-          hasAlerts
-            ? 'bg-gradient-to-r from-red-50/70 to-amber-50/70 dark:from-red-950/30 dark:to-amber-950/30 border-red-200'
-            : 'bg-gradient-to-r from-primary/5 to-transparent',
-        )}
-      >
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <User className="w-5 h-5 text-primary" />
-              <h2 className="text-lg font-bold text-foreground">{patientName(patient)}</h2>
-              <Badge variant="outline" className="font-mono text-xs">
+    <section className="overflow-hidden rounded-lg border bg-card">
+      {/* Header */}
+      <div className="border-b p-4">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <User className="h-4 w-4 text-muted-foreground" />
+              <h2 className="text-base font-semibold text-foreground">{patientName(patient)}</h2>
+              <Badge variant="neutral" className="font-mono">
                 {rx.prescriptionNumber}
               </Badge>
               {rx.cafReceiptNumber && (
-                <Badge variant="outline" className="border-purple-200 bg-purple-50 text-purple-800 font-mono text-[11px]">
-                  CAF #{rx.cafReceiptNumber}
+                <Badge variant="neutral" className="font-mono">
+                  Receipt #{rx.cafReceiptNumber}
                 </Badge>
               )}
             </div>
-            <div className="flex items-center gap-2.5 mt-1.5 text-xs text-muted-foreground flex-wrap">
+            <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground">
               {patient?.patientId && <span className="font-mono">{patient.patientId}</span>}
-              {patient?.gender && <span>• {patient.gender}</span>}
-              {patient?.age && <span>• {patient.age} yrs</span>}
+              {patient?.gender && <span>· {patient.gender}</span>}
+              {patient?.age && <span>· {patient.age} yrs</span>}
               {rx.createdAt && (
                 <span>
-                  • Prescribed {new Date(rx.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  · Prescribed {new Date(rx.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 </span>
               )}
             </div>
 
             {(rx.prescribedBy || rx.doctorId) && (
-              <div className="flex items-center gap-1.5 mt-2 text-xs">
-                <Stethoscope className="w-3.5 h-3.5 text-primary" />
-                <span className="font-semibold text-foreground">
+              <div className="mt-2 flex items-center gap-1.5 text-xs">
+                <Stethoscope className="h-3.5 w-3.5 text-muted-foreground" />
+                <span className="font-medium text-foreground">
                   Prescriber: {rx.prescribedBy?.fullName || rx.doctorId?.fullName}
                 </span>
                 {rx.prescribedBy?.department && (
@@ -692,71 +632,53 @@ function PrescriptionDetail({
                 )}
               </div>
             )}
-
-            {patientAllergies.length > 0 && (
-              <Alert variant="destructive" className="mt-3 py-2 px-3">
-                <ShieldAlert className="w-4 h-4" />
-                <AlertTitle className="text-xs font-bold uppercase tracking-wider">Patient Allergies</AlertTitle>
-                <AlertDescription className="text-xs mt-0.5">
-                  {Array.isArray(patientAllergies) ? patientAllergies.join(', ') : patientAllergies}
-                </AlertDescription>
-              </Alert>
-            )}
-
-            {interactions.length > 0 && (
-              <Alert className="mt-3 py-2 px-3 border-amber-300 bg-amber-50 dark:bg-amber-950/30">
-                <AlertTriangle className="w-4 h-4 text-amber-600" />
-                <AlertTitle className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-                  Drug Interaction Conflict Warning
-                </AlertTitle>
-                <AlertDescription className="text-xs mt-0.5 text-amber-700 dark:text-amber-400">
-                  <ul className="list-disc list-inside space-y-0.5">
-                    {interactions.map((warning, i) => (
-                      <li key={i}>{warning}</li>
-                    ))}
-                  </ul>
-                </AlertDescription>
-              </Alert>
-            )}
           </div>
 
           <div className="shrink-0 self-start">
             {isDispensed && (
-              <Badge className="bg-emerald-600 gap-1 text-xs py-1">
-                <CheckCircle className="w-3.5 h-3.5" />
-                Fulfilled in CAF
+              <Badge variant="success" className="gap-1">
+                <CheckCircle className="h-3.5 w-3.5" />
+                Dispensed
               </Badge>
             )}
-            {canDispense && (
-              <Badge className="bg-primary text-xs py-1 font-semibold">
-                Ready to Dispense
-              </Badge>
-            )}
-            {isUnpaid && (
-              <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 text-xs py-1">
-                Awaiting Payment
-              </Badge>
-            )}
+            {canDispense && <Badge variant="success">Ready to dispense</Badge>}
+            {isUnpaid && <Badge variant="warning">Awaiting payment</Badge>}
           </div>
         </div>
+
+        {patientAllergies.length > 0 && (
+          <Alert className="mt-3 border-critical/30 bg-critical/10 px-3 py-2 [&>svg]:text-critical">
+            <ShieldAlert className="h-4 w-4" />
+            <AlertTitle className="text-sm font-semibold text-critical">Allergies</AlertTitle>
+            <AlertDescription className="mt-0.5 text-sm text-foreground">
+              {Array.isArray(patientAllergies) ? patientAllergies.join(', ') : patientAllergies}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {interactions.length > 0 && (
+          <Alert className="mt-3 border-warning/30 bg-warning/10 px-3 py-2 [&>svg]:text-warning">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertTitle className="text-sm font-semibold text-warning">Drug interaction</AlertTitle>
+            <AlertDescription className="mt-0.5 text-sm text-foreground">
+              <ul className="list-inside list-disc space-y-0.5">
+                {interactions.map((warning, i) => (
+                  <li key={i}>{warning}</li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
       </div>
 
-      {/* Medications List */}
-      <div className="p-5 space-y-4">
+      {/* Items */}
+      <div className="space-y-4 p-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Prescribed Items &amp; Live CAF Tenant Stock
-          </h3>
+          <h3 className="text-sm font-semibold text-foreground">Items and stock</h3>
           {canDispense && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 text-xs gap-1 text-primary"
-              onClick={onAdvancedDispense}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              Packs / Substitute
+            <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 text-xs" onClick={onAdvancedDispense}>
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              Packs / substitute
             </Button>
           )}
         </div>
@@ -764,7 +686,7 @@ function PrescriptionDetail({
         {rx.items?.length === 0 ? (
           <p className="text-sm text-muted-foreground">No prescription items found.</p>
         ) : (
-          <div className="border rounded-xl overflow-hidden divide-y">
+          <div className="divide-y overflow-hidden rounded-lg border">
             {rx.items?.map((item: any, i: number) => {
               const populatedMed = typeof item.medicationId === 'object' ? item.medicationId : null;
               const rawMedId = populatedMed ? String(populatedMed._id || populatedMed.id) : String(item.medicationId || '');
@@ -783,65 +705,49 @@ function PrescriptionDetail({
                 : null;
 
               return (
-                <div key={i} className="p-4 hover:bg-muted/20 transition-colors">
+                <div key={i} className="p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="font-bold text-sm text-foreground">{item.medicationName}</p>
-                        {isCaf && (
-                          <Badge variant="outline" className="border-purple-200 bg-purple-50 text-purple-700 text-[10px] h-5">
-                            CAF
-                          </Badge>
-                        )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-medium text-foreground">{item.medicationName}</p>
+                        {isCaf && <Badge variant="neutral">CAF</Badge>}
                         {hasStockInfo && (
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              'text-[10px] h-5',
-                              enoughStock
-                                ? 'border-emerald-300 text-emerald-700 bg-emerald-50'
-                                : 'border-red-300 text-red-700 bg-red-50',
-                            )}
-                          >
+                          <Badge variant={enoughStock ? 'neutral' : 'critical'} className="tabular-nums">
                             {enoughStock
-                              ? `CAF Stock: ${stock} ${unitLabel}`.trim()
-                              : `Insufficient in CAF (${stock} ${unitLabel} left)`.trim()}
+                              ? `In stock: ${stock} ${unitLabel}`.trim()
+                              : `Insufficient stock (${stock} ${unitLabel} left)`.trim()}
                           </Badge>
                         )}
                       </div>
 
-                      <p className="text-xs text-muted-foreground mt-1">
-                        Regimen: <span className="text-foreground font-medium">{item.dosage}</span> •{' '}
-                        <span className="text-foreground font-medium">{item.frequency}</span> •{' '}
-                        <span className="text-foreground font-medium">{item.duration}</span>
-                        {item.route && item.route !== 'oral' && ` • Route: ${item.route}`}
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        <span className="font-medium text-foreground">{item.dosage}</span> ·{' '}
+                        <span className="font-medium text-foreground">{item.frequency}</span> ·{' '}
+                        <span className="font-medium text-foreground">{item.duration}</span>
+                        {item.route && item.route !== 'oral' && ` · Route: ${item.route}`}
                       </p>
 
-                      {packHint && (
-                        <p className="text-[11px] text-muted-foreground mt-0.5">
-                          CAF packs: {packHint}
-                        </p>
-                      )}
+                      {packHint && <p className="mt-0.5 text-xs text-muted-foreground">Packs: {packHint}</p>}
 
                       {item.instructions && (
-                        <p className="text-xs italic text-muted-foreground mt-1.5 bg-muted/50 rounded-md px-2.5 py-1">
-                          Label Instructions: {item.instructions}
+                        <p className="mt-1.5 rounded-md bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground">
+                          Label: {item.instructions}
                         </p>
                       )}
 
                       {item.pharmacistNote && (
-                        <p className="text-xs text-amber-800 dark:text-amber-300 mt-1 bg-amber-50 dark:bg-amber-950/20 rounded-md px-2.5 py-1">
-                          Pharmacist Note: {item.pharmacistNote}
+                        <p className="mt-1 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1 text-xs text-foreground">
+                          Pharmacist note: {item.pharmacistNote}
                         </p>
                       )}
                     </div>
 
-                    <div className="text-right shrink-0">
-                      <Badge variant={enoughStock ? 'outline' : 'destructive'} className="text-xs font-mono font-bold">
+                    <div className="shrink-0 text-right">
+                      <Badge variant={enoughStock ? 'neutral' : 'critical'} className="tabular-nums">
                         Qty {item.quantity}
                       </Badge>
                       {(item.unitPrice || catalogMed?.unitPrice) > 0 && (
-                        <p className="text-xs text-muted-foreground mt-1">
+                        <p className="mt-1 text-xs tabular-nums text-muted-foreground">
                           @ Le {Number(item.unitPrice || catalogMed?.unitPrice || 0).toLocaleString()}
                         </p>
                       )}
@@ -854,19 +760,15 @@ function PrescriptionDetail({
         )}
 
         {rx.notes && (
-          <div className="rounded-lg bg-muted/40 p-3 text-xs">
-            <p className="font-semibold text-muted-foreground uppercase text-[10px] tracking-wider mb-1">
-              Doctor&apos;s Clinical Notes
-            </p>
+          <div className="rounded-lg bg-muted/40 p-3 text-sm">
+            <p className="mb-1 text-xs font-medium text-muted-foreground">Doctor&apos;s notes</p>
             <p className="text-foreground">{rx.notes}</p>
           </div>
         )}
 
         {rx.dispensingNotes && (
-          <div className="rounded-lg bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/50 p-3 text-xs">
-            <p className="font-semibold text-emerald-800 dark:text-emerald-300 uppercase text-[10px] tracking-wider mb-1">
-              Pharmacist Dispensing Log
-            </p>
+          <div className="rounded-lg border p-3 text-sm">
+            <p className="mb-1 text-xs font-medium text-muted-foreground">Dispensing notes</p>
             <p className="text-foreground">{rx.dispensingNotes}</p>
           </div>
         )}
@@ -874,59 +776,50 @@ function PrescriptionDetail({
         <Separator />
 
         {/* Footer actions */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+        <div className="flex flex-col justify-between gap-3 pt-1 sm:flex-row sm:items-center">
           <div>
-            <p className="text-xs text-muted-foreground">Prescription Total</p>
-            <p className="text-2xl font-extrabold text-foreground">Le {Number(total || 0).toLocaleString()}</p>
+            <p className="text-xs text-muted-foreground">Total</p>
+            <p className="text-xl font-semibold tabular-nums text-foreground">Le {Number(total || 0).toLocaleString()}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
-              className="text-xs gap-1"
+              className="gap-1"
               onClick={() => {
                 toast.success(`Printing label for prescription ${rx.prescriptionNumber}`);
               }}
             >
-              <Printer className="w-3.5 h-3.5" />
-              Print Label
+              <Printer className="h-3.5 w-3.5" />
+              Print label
             </Button>
 
             {canDispense && (
               <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="text-xs gap-1"
-                  onClick={onAdvancedDispense}
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  Adjust Packs / Substitute
+                <Button variant="outline" size="sm" className="gap-1" onClick={onAdvancedDispense}>
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Adjust packs / substitute
                 </Button>
-                <Button size="default" className="font-bold gap-1.5 shadow-xs" onClick={onDispense} disabled={isPending}>
-                  {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Pill className="w-4 h-4" />}
-                  Quick Dispense (CAF)
+                <Button size="sm" className="gap-1.5" onClick={onDispense} disabled={isPending}>
+                  {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Pill className="h-4 w-4" />}
+                  Dispense
                 </Button>
               </>
             )}
 
-            {isUnpaid && (
-              <div className="px-3 py-1.5 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 text-amber-800 dark:text-amber-300 rounded-lg text-xs font-medium">
-                Pending cashier payment at Reception
-              </div>
-            )}
+            {isUnpaid && <Badge variant="warning">Pay at reception first</Badge>}
 
             {isDispensed && (
-              <div className="px-3 py-1.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 text-emerald-800 dark:text-emerald-300 rounded-lg text-xs font-medium flex items-center gap-1.5">
-                <CheckCircle className="w-3.5 h-3.5" />
+              <Badge variant="success" className="gap-1.5">
+                <CheckCircle className="h-3.5 w-3.5" />
                 Dispensed {new Date(rx.dispensedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
-                {rx.cafReceiptNumber ? ` • CAF #${rx.cafReceiptNumber}` : ''}
-              </div>
+                {rx.cafReceiptNumber ? ` · #${rx.cafReceiptNumber}` : ''}
+              </Badge>
             )}
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

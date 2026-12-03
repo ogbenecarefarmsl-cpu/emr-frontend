@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
-import { useRecentPatients, useSearchPatients } from '@/hooks/usePatients';
+import { useRecentPatients } from '@/hooks/usePatients';
 import { useRealtimePatients } from '@/hooks/useRealtimePatients';
 import { useReceptionDashboard, useMarkConsultationPaid } from '@/hooks/useVisits';
 import { useDailyIncome } from '@/hooks/useOrders';
@@ -12,9 +12,9 @@ import { useActiveAdmissions } from '@/hooks/useAdmissions';
 import { treatmentPlanService, TreatmentPlan } from '@/services/treatmentPlanService';
 import { prescriptionService } from '@/services/prescriptionService';
 import { PendingOrders } from '@/components/reception/PendingOrders';
+import { StatTile, StatGrid, Panel, ListRow, EmptyState } from '@/components/dashboard/DashboardKit';
 import api, { ordersAPI } from '@/services/api';
 import { getPatientFullName } from '@/utils/orderHelpers';
-import { cn } from '@/lib/utils';
 
 // UI Components
 import { Button } from '@/components/ui/button';
@@ -27,39 +27,42 @@ import { toast } from 'sonner';
 
 // Icons
 import {
-  Users,
   CreditCard,
   ArrowRight,
   UserPlus,
   Loader2,
   CheckCircle2,
   ClipboardCheck,
-  AlertTriangle,
-  Phone,
-  Search,
-  Banknote,
-  Smartphone,
-  Wallet,
-  Calendar,
-  Clock,
-  Stethoscope,
   ShoppingBag,
   Receipt,
-  Printer,
   RefreshCw,
   Check,
-  Building2,
-  ChevronRight,
-  Activity,
   BedDouble,
   Pill,
   ClipboardList,
-  ReceiptText,
-  BadgeDollarSign,
   FileText,
   Eye,
-  HeartPulse,
+  Calendar,
+  LucideIcon,
 } from 'lucide-react';
+
+/** Neutral action card for the top row (local to this page). */
+function ActionCard({ title, hint, icon: Icon, onClick }: { title: string; hint: string; icon: LucideIcon; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="group flex w-full items-center justify-between gap-3 rounded-lg border bg-card p-4 text-left transition-colors hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium text-foreground">{title}</p>
+        <p className="mt-0.5 truncate text-xs text-muted-foreground">{hint}</p>
+      </div>
+      <Icon className="h-5 w-5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" aria-hidden />
+    </button>
+  );
+}
+
 
 export default function ReceptionDashboard() {
   const { profile } = useAuth();
@@ -71,7 +74,6 @@ export default function ReceptionDashboard() {
   // State
   const [activeTab, setActiveTab] = useState('care_flow');
   const [checkoutSubTab, setCheckoutSubTab] = useState('treatment_plans');
-  const [patientSearchTerm, setPatientSearchTerm] = useState('');
   const [collectVisit, setCollectVisit] = useState<any>(null);
   const [paymentMethod, setPaymentMethod] = useState('cash');
 
@@ -82,7 +84,6 @@ export default function ReceptionDashboard() {
 
   // Queries
   const { data: patients = [], isLoading: patientsLoading, refetch: refetchPatients } = useRecentPatients(8);
-  const { data: searchResults = [], isLoading: searchLoading } = useSearchPatients(patientSearchTerm);
   const { data: receptionSnapshot, refetch: refetchReception } = useReceptionDashboard();
   const { data: dailyIncomeData = [], refetch: refetchIncome } = useDailyIncome();
   const { data: doctors = [] } = useDoctors();
@@ -265,584 +266,363 @@ export default function ReceptionDashboard() {
     toast.success('Front-desk queues refreshed');
   };
 
+  const outstandingPatientCount = patientOutstandingData?.patients?.length || 0;
+
   return (
     <RoleLayout
-      title="Reception Front Desk"
-      subtitle="Patient check-in, entrance fee collection, clinic flow & clinical checkout"
+      title="Reception"
+      subtitle="Check-in, fees and checkout"
       role="receptionist"
       userName={profile?.fullName}
     >
-      {/* ───────── 1. 4 TACTILE PRIMARY ACTIONS + LIVE TILL STRIP (STITCH DESIGN) ───────── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-        <button
-          type="button"
-          onClick={() => navigate('/reception/register')}
-          className="group rounded-xl border border-slate-200 bg-white p-4 text-left hover:border-teal-500/60 hover:shadow-xs transition-all flex items-center justify-between gap-3"
-        >
-          <div>
-            <p className="font-semibold text-sm text-slate-900">Register Patient</p>
-            <p className="text-xs text-slate-500 mt-0.5">New PID &amp; demographics</p>
-          </div>
-          <div className="h-10 w-10 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0 group-hover:bg-teal-600 group-hover:text-white transition-colors">
-            <UserPlus className="w-5 h-5" />
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigate('/reception/visit-registration')}
-          className="group rounded-xl border border-slate-200 bg-white p-4 text-left hover:border-sky-500/60 hover:shadow-xs transition-all flex items-center justify-between gap-3"
-        >
-          <div>
-            <p className="font-semibold text-sm text-slate-900">Start Visit</p>
-            <p className="text-xs text-slate-500 mt-0.5">Check-in &amp; triage routing</p>
-          </div>
-          <div className="h-10 w-10 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center shrink-0 group-hover:bg-sky-600 group-hover:text-white transition-colors">
-            <ClipboardCheck className="w-5 h-5" />
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('billing');
-            setCheckoutSubTab('treatment_plans');
-          }}
-          className="group rounded-xl border border-slate-200 bg-white p-4 text-left hover:border-amber-500/60 hover:shadow-xs transition-all flex items-center justify-between gap-3"
-        >
-          <div>
-            <p className="font-semibold text-sm text-slate-900">Collect Payment</p>
-            <p className="text-xs text-slate-500 mt-0.5">Cash, Orange &amp; Afrimoney</p>
-          </div>
-          <div className="h-10 w-10 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0 group-hover:bg-amber-600 group-hover:text-white transition-colors">
-            <CreditCard className="w-5 h-5" />
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigate('/reception/walk-in-receipt')}
-          className="group rounded-xl border border-slate-200 bg-white p-4 text-left hover:border-slate-400 hover:shadow-xs transition-all flex items-center justify-between gap-3"
-        >
-          <div>
-            <p className="font-semibold text-sm text-slate-900">Walk-in Sale</p>
-            <p className="text-xs text-slate-500 mt-0.5">Direct pharmacy &amp; OTC</p>
-          </div>
-          <div className="h-10 w-10 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0 group-hover:bg-slate-800 group-hover:text-white transition-colors">
-            <ShoppingBag className="w-5 h-5" />
-          </div>
-        </button>
-      </div>
-
-      {/* ───────── 2. HORIZONTAL CLINIC FLOW STRIP + LIVE TILL PILL ───────── */}
-      <div className="rounded-xl border border-slate-200 bg-white p-3 mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveTab('care_flow')}
-            className={cn(
-              'inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium border transition-colors',
-              pendingConsultationVisits.length > 0
-                ? 'bg-amber-50 border-amber-200 text-amber-900'
-                : 'bg-slate-50 border-slate-200 text-slate-700',
-            )}
-          >
-            <span className={cn('h-1.5 w-1.5 rounded-full', pendingConsultationVisits.length > 0 ? 'bg-amber-500' : 'bg-slate-400')} />
-            Waiting Payment
-            <span className="font-mono font-bold">{pendingConsultationVisits.length}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('care_flow')}
-            className="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium bg-sky-50/70 border border-sky-200/70 text-sky-900 hover:bg-sky-50 transition-colors"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
-            At Triage
-            <span className="font-mono font-bold">{awaitingTriageCount}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('care_flow')}
-            className="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium bg-teal-50/70 border border-teal-200/70 text-teal-900 hover:bg-teal-50 transition-colors"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-teal-600" />
-            Doctor Queue
-            <span className="font-mono font-bold">{doctorQueue.length}</span>
-          </button>
-
-          <button
-            type="button"
+      <div className="space-y-4">
+        {/* Primary actions */}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <ActionCard
+            title="Register patient"
+            hint="New patient record"
+            icon={UserPlus}
+            onClick={() => navigate('/reception/register')}
+          />
+          <ActionCard
+            title="Start visit"
+            hint="Check in an existing patient"
+            icon={ClipboardCheck}
+            onClick={() => navigate('/reception/visit-registration')}
+          />
+          <ActionCard
+            title="Collect payment"
+            hint="Cash, Orange Money, Afrimoney"
+            icon={CreditCard}
             onClick={() => {
               setActiveTab('billing');
               setCheckoutSubTab('treatment_plans');
             }}
-            className="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100 transition-colors"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
-            Checkout Due
-            <span className="font-mono font-bold">{totalCheckoutCount}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('/reception/patients')}
-            className="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium bg-emerald-50/70 border border-emerald-200/70 text-emerald-900 hover:bg-emerald-50 transition-colors"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-            Visits Today
-            <span className="font-mono font-bold">{visitStats?.totalVisits ?? 0}</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => navigate('/reception/reconciliation')}
-            title={`Cash: Le ${todayIncome.cashPayments.toLocaleString()} · MoMo: Le ${(todayIncome.orangeMoneyPayments + todayIncome.afrimoneyPayments).toLocaleString()}`}
-            className="inline-flex items-center gap-2 rounded-lg border border-teal-200 bg-teal-50/60 px-3 py-1.5 text-xs font-semibold text-teal-900 hover:bg-teal-50 transition-colors"
-          >
-            <Banknote className="w-3.5 h-3.5 text-teal-700" />
-            <span>Today&apos;s Till:</span>
-            <span className="font-mono font-bold">Le {todayIncome.totalIncome.toLocaleString()}</span>
-          </button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 text-slate-500"
-            onClick={handleRefreshAll}
-            title="Refresh front-desk queues"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </Button>
-        </div>
-      </div>
-
-      {/* ───────── 3. COMPACT PATIENT QUICK LOOKUP ───────── */}
-      <div className="mb-4 bg-white border border-slate-200 rounded-xl p-3 space-y-2.5">
-        <div className="relative max-w-xl">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <Input
-            placeholder="Quick patient lookup by name, phone, or PID..."
-            value={patientSearchTerm}
-            onChange={(e) => setPatientSearchTerm(e.target.value)}
-            className="pl-9 h-9 text-sm bg-slate-50/70 border-slate-200 focus:bg-white"
           />
-          {patientSearchTerm && (
+          <ActionCard
+            title="Walk-in sale"
+            hint="Pharmacy and OTC"
+            icon={ShoppingBag}
+            onClick={() => navigate('/reception/walk-in-receipt')}
+          />
+        </div>
+
+        {/* Today at a glance */}
+        <StatGrid>
+          <StatTile
+            label="Waiting payment"
+            value={pendingConsultationVisits.length}
+            tone={pendingConsultationVisits.length > 0 ? 'warning' : 'default'}
+            onClick={() => setActiveTab('care_flow')}
+          />
+          <StatTile
+            label="At triage"
+            value={awaitingTriageCount}
+            onClick={() => setActiveTab('care_flow')}
+          />
+          <StatTile
+            label="Doctor queue"
+            value={doctorQueue.length}
+            onClick={() => setActiveTab('care_flow')}
+          />
+          <StatTile
+            label="Checkout due"
+            value={totalCheckoutCount}
+            tone={totalCheckoutCount > 0 ? 'warning' : 'default'}
+            onClick={() => {
+              setActiveTab('billing');
+              setCheckoutSubTab('treatment_plans');
+            }}
+          />
+          <StatTile
+            label="Visits today"
+            value={visitStats?.totalVisits ?? 0}
+            onClick={() => navigate('/reception/patients')}
+          />
+          <StatTile
+            label="Today's till"
+            value={`Le ${todayIncome.totalIncome.toLocaleString()}`}
+            hint={`Cash Le ${todayIncome.cashPayments.toLocaleString()} · MoMo Le ${(todayIncome.orangeMoneyPayments + todayIncome.afrimoneyPayments).toLocaleString()}`}
+            onClick={() => navigate('/reception/reconciliation')}
+          />
+        </StatGrid>
+
+        {/* Main tabs */}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+          <div className="flex items-center justify-between gap-2 border-b">
+            <TabsList className="h-auto gap-4 bg-transparent p-0">
+              <TabsTrigger
+                value="care_flow"
+                className="gap-1.5 rounded-none border-b-2 border-transparent px-1 pb-2.5 text-sm font-medium data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+              >
+                Clinic flow
+                {pendingConsultationVisits.length > 0 && (
+                  <Badge variant="warning" className="ml-1 px-1.5 py-0 tabular-nums">
+                    {pendingConsultationVisits.length} unpaid
+                  </Badge>
+                )}
+              </TabsTrigger>
+              <TabsTrigger
+                value="billing"
+                className="gap-1.5 rounded-none border-b-2 border-transparent px-1 pb-2.5 text-sm font-medium data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+              >
+                Checkout
+                {totalCheckoutCount > 0 && (
+                  <Badge variant="neutral" className="ml-1 px-1.5 py-0 tabular-nums">
+                    {totalCheckoutCount} due
+                  </Badge>
+                )}
+              </TabsTrigger>
+              <TabsTrigger
+                value="debtors_appointments"
+                className="gap-1.5 rounded-none border-b-2 border-transparent px-1 pb-2.5 text-sm font-medium data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+              >
+                Appointments, beds and debtors
+                {outstandingPatientCount > 0 && (
+                  <Badge variant="neutral" className="ml-1 px-1.5 py-0 tabular-nums">
+                    {outstandingPatientCount}
+                  </Badge>
+                )}
+              </TabsTrigger>
+            </TabsList>
             <Button
               variant="ghost"
-              size="sm"
-              className="absolute right-1 top-1 h-7 px-2 text-xs"
-              onClick={() => setPatientSearchTerm('')}
+              size="icon"
+              className="mb-1 h-8 w-8 shrink-0 text-muted-foreground"
+              onClick={handleRefreshAll}
+              title="Refresh"
+              aria-label="Refresh"
             >
-              Clear
+              <RefreshCw className="h-4 w-4" />
             </Button>
-          )}
-        </div>
-
-        {/* Live Search Results Dropdown */}
-        {patientSearchTerm.trim().length >= 2 && (
-          <div className="border rounded-xl bg-muted/20 p-3 space-y-2">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Search Results ({searchResults.length})
-            </p>
-            {searchLoading ? (
-              <div className="py-4 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-                <Loader2 className="w-4 h-4 animate-spin text-primary" /> Searching patient registry...
-              </div>
-            ) : searchResults.length === 0 ? (
-              <p className="text-xs text-muted-foreground py-2">
-                No patient matching "{patientSearchTerm}". You can click "Register Patient" above to enroll them.
-              </p>
-            ) : (
-              <div className="divide-y max-h-56 overflow-y-auto">
-                {searchResults.slice(0, 5).map((p: any) => {
-                  const pid = p._id || p.id;
-                  const code = p.patientId || p.patient_id || 'N/A';
-                  return (
-                    <div key={pid} className="py-2.5 flex items-center justify-between text-xs hover:bg-muted/40 px-2 rounded-lg transition-colors">
-                      <div>
-                        <span className="font-bold text-sm text-foreground">{getPatientFullName(p)}</span>
-                        <span className="ml-2 font-mono text-[11px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-                          {code}
-                        </span>
-                        <div className="mt-0.5 text-muted-foreground flex items-center gap-2">
-                          {p.gender && <span>{p.gender}</span>}
-                          {p.age && <span>• {p.age} yrs</span>}
-                          {p.phone && <span>• {p.phone}</span>}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-xs"
-                          onClick={() => navigate(`/reception/patients/${pid}`)}
-                        >
-                          View Record
-                        </Button>
-                        <Button
-                          size="sm"
-                          className="h-7 text-xs gap-1 font-semibold"
-                          onClick={() => navigate(`/reception/visit-registration?patient=${pid}`)}
-                        >
-                          <ClipboardCheck className="w-3 h-3" />
-                          Start Visit
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* ───────── 3. MAIN FRONT-DESK OPERATIONAL TABS ───────── */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <div className="border-b bg-card rounded-t-xl px-4 pt-2 shadow-xs">
-          <TabsList className="bg-transparent h-auto p-0 gap-2">
-            <TabsTrigger
-              value="care_flow"
-              className="data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent rounded-none pb-3 text-xs gap-1.5 font-medium"
-            >
-              <Users className="w-3.5 h-3.5" />
-              Clinic Care Flow & Waiting Lounge
-              {pendingConsultationVisits.length > 0 && (
-                <Badge className="ml-1 text-[10px] h-4.5 bg-amber-600">
-                  {pendingConsultationVisits.length} Unpaid
-                </Badge>
-              )}
-            </TabsTrigger>
-            <TabsTrigger
-              value="billing"
-              className="data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent rounded-none pb-3 text-xs gap-1.5 font-medium"
-            >
-              <ReceiptText className="w-3.5 h-3.5" />
-              Clinic Cashier & Patient Checkout
-              {totalCheckoutCount > 0 && (
-                <Badge variant="secondary" className="ml-1 text-[10px] h-4.5 bg-emerald-100 text-emerald-800 border-emerald-300">
-                  {totalCheckoutCount} Due
-                </Badge>
-              )}
-            </TabsTrigger>
-            <TabsTrigger
-              value="debtors_appointments"
-              className="data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent rounded-none pb-3 text-xs gap-1.5 font-medium"
-            >
-              <Calendar className="w-3.5 h-3.5" />
-              Appointments, Ward Beds & Debtors
-              {(patientOutstandingData?.patients?.length || 0) > 0 && (
-                <span className="text-[10px] text-muted-foreground ml-1">
-                  ({patientOutstandingData?.patients?.length})
-                </span>
-              )}
-            </TabsTrigger>
-          </TabsList>
-        </div>
-
-        {/* ───────── TAB 1: CLINIC CARE FLOW & WAITING LOUNGE ───────── */}
-        <TabsContent value="care_flow" className="space-y-5 mt-0">
-          {/* Urgent Entrance Action Card: Consultation Payment Collection */}
-          {pendingConsultationVisits.length > 0 && (
-            <div className="rounded-xl border-2 border-amber-400/40 bg-amber-50/40 dark:bg-amber-950/20 p-4 shadow-xs">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="w-5 h-5 text-amber-600" />
-                  <h3 className="font-bold text-sm text-amber-950 dark:text-amber-200">
-                    Awaiting Consultation Fee at Entrance ({pendingConsultationVisits.length})
-                  </h3>
-                </div>
-                <p className="text-xs text-amber-800 dark:text-amber-300">
-                  Collect fee to clear patient into nurse triage
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {pendingConsultationVisits.map((v: any) => {
-                  const p = v.patientId;
-                  const visitId = v._id || v.id;
-                  const fee = v.consultationFee || 150;
-
-                  return (
-                    <div
-                      key={visitId}
-                      className="bg-card border rounded-xl p-3.5 shadow-xs flex flex-col justify-between space-y-3"
-                    >
-                      <div>
-                        <div className="flex items-center justify-between">
-                          <p className="font-bold text-sm text-foreground">{getPatientFullName(p)}</p>
-                          <Badge variant="outline" className="font-mono text-[10px]">
-                            #{v.visitNumber}
-                          </Badge>
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          {p?.gender} • {p?.age} yrs • {p?.phone || 'No phone'}
-                        </p>
-                        {v.chiefComplaint && (
-                          <p className="text-xs text-foreground mt-1 truncate italic">
-                            "{v.chiefComplaint}"
-                          </p>
-                        )}
-                        <div className="mt-2 flex items-center justify-between text-xs pt-2 border-t">
-                          <span className="text-muted-foreground">Fee Due:</span>
-                          <span className="font-bold text-sm text-amber-700">Le {fee.toLocaleString()}</span>
-                        </div>
-                      </div>
-
-                      <Button
-                        size="sm"
-                        className="w-full h-8 text-xs font-semibold gap-1 bg-amber-600 hover:bg-amber-700 text-white shadow-xs"
-                        onClick={() => setCollectVisit(v)}
-                      >
-                        <Banknote className="w-3.5 h-3.5" />
-                        Collect Fee (Le {fee})
-                      </Button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Doctor Consultation Rooms Load Board */}
-          <div className="bg-card border rounded-xl shadow-xs p-4">
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <h3 className="font-semibold text-sm flex items-center gap-2 text-foreground">
-                  <Stethoscope className="w-4 h-4 text-primary" />
-                  Consultation Rooms & On-Duty Doctors
-                </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Real-time patient wait queues per consultation room to help route arriving patients evenly
-                </p>
-              </div>
-              <Badge variant="outline" className="text-xs font-mono">
-                {doctorQueue.length} Active in Queue
-              </Badge>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-              {doctorLoad.map(({ doctor, waiting }) => (
-                <div
-                  key={doctor._id || doctor.id}
-                  className={cn(
-                    'rounded-xl border p-3 flex flex-col justify-between transition-all',
-                    waiting > 3
-                      ? 'border-amber-300 bg-amber-50/50 dark:bg-amber-950/20'
-                      : 'border bg-muted/20',
-                  )}
-                >
-                  <div>
-                    <p className="font-bold text-xs text-foreground truncate">{doctor.fullName}</p>
-                    <p className="text-[10px] text-muted-foreground truncate">{doctor.specialty || doctor.department || 'General Practice'}</p>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between pt-1 border-t">
-                    <span className="text-[10px] text-muted-foreground">Waiting:</span>
-                    <Badge
-                      variant={waiting === 0 ? 'secondary' : waiting > 3 ? 'destructive' : 'default'}
-                      className="text-[10px] h-4.5 px-1.5"
-                    >
-                      {waiting === 0 ? 'Available' : `${waiting} waiting`}
-                    </Badge>
-                  </div>
-                </div>
-              ))}
-              {doctorLoad.length === 0 && (
-                <p className="text-xs text-muted-foreground col-span-full py-4 text-center">
-                  No doctor consultation rooms currently active
-                </p>
-              )}
-            </div>
           </div>
 
-          {/* Dual Column: Patients Ready for Nurse Triage + Recent Registrations */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {/* Ready for Nurse Triage */}
-            <div className="bg-card border rounded-xl shadow-xs overflow-hidden">
-              <div className="px-5 py-3.5 border-b bg-muted/20 flex items-center justify-between">
-                <h3 className="font-semibold text-sm flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-blue-600" />
-                  Ready for Nurse Triage (Vitals)
-                </h3>
-                <Badge variant="secondary" className="text-xs font-mono">
-                  {awaitingTriageVisits.length}
-                </Badge>
-              </div>
+          {/* ───────── Tab 1: Clinic flow ───────── */}
+          <TabsContent value="care_flow" className="mt-0 space-y-4">
+            {pendingConsultationVisits.length > 0 && (
+              <Panel
+                title="Awaiting consultation fee"
+                description="Collect the fee to send the patient to triage"
+                count={pendingConsultationVisits.length}
+              >
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                  {pendingConsultationVisits.map((v: any) => {
+                    const p = v.patientId;
+                    const visitId = v._id || v.id;
+                    const fee = v.consultationFee || 150;
 
-              <div className="divide-y max-h-72 overflow-y-auto">
-                {awaitingTriageVisits.map((v: any) => {
-                  const p = v.patientId;
-                  const visitId = v._id || v.id;
-                  return (
-                    <div key={visitId} className="p-3.5 flex items-center justify-between hover:bg-muted/20 transition-colors text-xs">
-                      <div>
-                        <p className="font-semibold text-sm text-foreground">{getPatientFullName(p)}</p>
-                        <p className="text-muted-foreground mt-0.5">
-                          #{v.visitNumber} • {p?.phone || 'No phone'} • Checked in {new Date(v.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </p>
-                      </div>
-                      <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200 text-[10px]">
-                        Waiting for Vitals
-                      </Badge>
-                    </div>
-                  );
-                })}
-                {awaitingTriageVisits.length === 0 && (
-                  <div className="py-12 text-center text-muted-foreground text-xs">
-                    <CheckCircle2 className="w-8 h-8 text-emerald-500/60 mx-auto mb-1" />
-                    All checked-in patients have completed triage vitals
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Recent Registrations */}
-            <div className="bg-card border rounded-xl shadow-xs overflow-hidden">
-              <div className="px-5 py-3.5 border-b bg-muted/20 flex items-center justify-between">
-                <h3 className="font-semibold text-sm flex items-center gap-2">
-                  <UserPlus className="w-4 h-4 text-primary" />
-                  Recent Patient Registrations
-                </h3>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-xs h-7 gap-1"
-                  onClick={() => navigate('/reception/patients')}
-                >
-                  All Patients <ArrowRight className="w-3 h-3" />
-                </Button>
-              </div>
-
-              <div className="divide-y max-h-72 overflow-y-auto">
-                {patientsLoading ? (
-                  <div className="py-12 flex items-center justify-center">
-                    <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-                  </div>
-                ) : (
-                  patients.slice(0, 5).map((patient: any) => {
-                    const patientId = patient._id || patient.id;
-                    const patientCode = patient.patientId || patient.patient_id || 'N/A';
-                    const phone = patient.phone || patient.phoneNumber;
                     return (
-                      <div key={patientId} className="p-3.5 flex items-center justify-between hover:bg-muted/20 transition-colors text-xs">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-sm text-foreground">{getPatientFullName(patient)}</span>
-                            <Badge variant="outline" className="font-mono text-[10px]">{patientCode}</Badge>
+                      <div key={visitId} className="flex flex-col justify-between gap-3 rounded-lg border p-3.5">
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate text-sm font-medium text-foreground">{getPatientFullName(p)}</p>
+                            <span className="shrink-0 font-mono text-xs text-muted-foreground">#{v.visitNumber}</span>
                           </div>
-                          <p className="text-muted-foreground mt-0.5">
-                            {phone && <span>{phone} • </span>}
-                            <span>Registered {new Date(patient.createdAt || Date.now()).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {p?.gender} · {p?.age} yrs · {p?.phone || 'No phone'}
                           </p>
+                          {v.chiefComplaint && (
+                            <p className="mt-1 truncate text-xs text-foreground">{v.chiefComplaint}</p>
+                          )}
+                          <div className="mt-2 flex items-center justify-between border-t pt-2 text-xs">
+                            <span className="text-muted-foreground">Fee due</span>
+                            <span className="text-sm font-semibold tabular-nums text-foreground">Le {fee.toLocaleString()}</span>
+                          </div>
                         </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-xs shrink-0 gap-1"
-                          onClick={() => navigate(`/reception/visit-registration?patient=${patientId}`)}
-                        >
-                          <ClipboardCheck className="w-3 h-3" />
-                          Start Visit
+
+                        <Button size="sm" className="w-full" onClick={() => setCollectVisit(v)}>
+                          Collect fee
                         </Button>
                       </div>
                     );
-                  })
-                )}
-              </div>
-            </div>
-          </div>
-        </TabsContent>
+                  })}
+                </div>
+              </Panel>
+            )}
 
-        {/* ───────── TAB 2: CLINIC CASHIER & PATIENT CHECKOUT (UNIFIED BILLING) ───────── */}
-        <TabsContent value="billing" className="space-y-4 mt-0">
-          <div className="bg-card border rounded-xl p-3 shadow-xs">
-            {/* Cashier Sub-view Toggle */}
-            <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b mb-4">
-              <div className="flex items-center gap-2">
+            {/* Doctors on duty */}
+            <Panel
+              title="Doctors on duty"
+              description="Patients waiting per doctor"
+              actions={
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {doctorQueue.length} in queue
+                </span>
+              }
+            >
+              {doctorLoad.length === 0 ? (
+                <EmptyState title="No doctors on duty" className="py-6" />
+              ) : (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+                  {doctorLoad.map(({ doctor, waiting }) => (
+                    <div
+                      key={doctor._id || doctor.id}
+                      className="flex flex-col justify-between rounded-lg border p-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-foreground">{doctor.fullName}</p>
+                        <p className="truncate text-xs text-muted-foreground">{doctor.specialty || doctor.department || 'General Practice'}</p>
+                      </div>
+                      <div className="mt-2 border-t pt-2">
+                        <Badge variant={waiting === 0 ? 'neutral' : waiting > 3 ? 'warning' : 'info'} className="tabular-nums">
+                          {waiting === 0 ? 'Available' : `${waiting} waiting`}
+                        </Badge>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Panel>
+
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {/* Ready for triage */}
+              <Panel title="Ready for triage" count={awaitingTriageVisits.length} flush>
+                <div className="max-h-72 overflow-y-auto">
+                  {awaitingTriageVisits.length === 0 ? (
+                    <EmptyState
+                      icon={CheckCircle2}
+                      title="No one waiting"
+                      description="All checked-in patients have had vitals taken."
+                    />
+                  ) : (
+                    awaitingTriageVisits.map((v: any) => {
+                      const p = v.patientId;
+                      const visitId = v._id || v.id;
+                      return (
+                        <ListRow
+                          key={visitId}
+                          title={getPatientFullName(p)}
+                          meta={`#${v.visitNumber} · ${p?.phone || 'No phone'} · Checked in ${new Date(v.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+                          trailing={<Badge variant="info">Waiting for vitals</Badge>}
+                        />
+                      );
+                    })
+                  )}
+                </div>
+              </Panel>
+
+              {/* Recent registrations */}
+              <Panel
+                title="Recent registrations"
+                flush
+                actions={
+                  <Button variant="ghost" size="sm" className="h-7 gap-1 text-xs" onClick={() => navigate('/reception/patients')}>
+                    All patients <ArrowRight className="h-3 w-3" />
+                  </Button>
+                }
+              >
+                <div className="max-h-72 overflow-y-auto">
+                  {patientsLoading ? (
+                    <div className="flex items-center justify-center py-12">
+                      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                    </div>
+                  ) : (
+                    patients.slice(0, 5).map((patient: any) => {
+                      const patientId = patient._id || patient.id;
+                      const patientCode = patient.patientId || patient.patient_id || 'N/A';
+                      const phone = patient.phone || patient.phoneNumber;
+                      return (
+                        <ListRow
+                          key={patientId}
+                          title={
+                            <span className="flex items-center gap-2">
+                              <span className="truncate">{getPatientFullName(patient)}</span>
+                              <span className="font-mono text-xs font-normal text-muted-foreground">{patientCode}</span>
+                            </span>
+                          }
+                          meta={
+                            <>
+                              {phone && <span>{phone} · </span>}
+                              <span>Registered {new Date(patient.createdAt || Date.now()).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+                            </>
+                          }
+                          trailing={
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8"
+                              onClick={() => navigate(`/reception/visit-registration?patient=${patientId}`)}
+                            >
+                              Start visit
+                            </Button>
+                          }
+                        />
+                      );
+                    })
+                  )}
+                </div>
+              </Panel>
+            </div>
+          </TabsContent>
+
+          {/* ───────── Tab 2: Checkout ───────── */}
+          <TabsContent value="billing" className="mt-0 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
                   variant={checkoutSubTab === 'treatment_plans' ? 'default' : 'outline'}
-                  className="h-8 text-xs gap-1.5 font-medium"
+                  className="h-8 gap-1.5"
                   onClick={() => setCheckoutSubTab('treatment_plans')}
                 >
-                  <ClipboardList className="w-3.5 h-3.5" />
-                  Doctor Treatment Plans
+                  <ClipboardList className="h-4 w-4" />
+                  Treatment plans
                   {pendingReceptionPlans.length > 0 && (
-                    <Badge variant="secondary" className="ml-1 text-[10px] h-4.5 px-1 bg-white/20 text-foreground">
-                      {pendingReceptionPlans.length}
-                    </Badge>
+                    <span className="tabular-nums opacity-80">({pendingReceptionPlans.length})</span>
                   )}
                 </Button>
-
                 <Button
                   size="sm"
                   variant={checkoutSubTab === 'prescriptions' ? 'default' : 'outline'}
-                  className="h-8 text-xs gap-1.5 font-medium"
+                  className="h-8 gap-1.5"
                   onClick={() => setCheckoutSubTab('prescriptions')}
                 >
-                  <Pill className="w-3.5 h-3.5" />
-                  Pharmacy Prescriptions
+                  <Pill className="h-4 w-4" />
+                  Prescriptions
                   {prescriptionPatientGroups.length > 0 && (
-                    <Badge variant="secondary" className="ml-1 text-[10px] h-4.5 px-1 bg-white/20 text-foreground">
-                      {prescriptionPatientGroups.length}
-                    </Badge>
+                    <span className="tabular-nums opacity-80">({prescriptionPatientGroups.length})</span>
                   )}
                 </Button>
-
                 <Button
                   size="sm"
                   variant={checkoutSubTab === 'diagnostic_orders' ? 'default' : 'outline'}
-                  className="h-8 text-xs gap-1.5 font-medium"
+                  className="h-8 gap-1.5"
                   onClick={() => setCheckoutSubTab('diagnostic_orders')}
                 >
-                  <FileText className="w-3.5 h-3.5" />
-                  Diagnostic Investigations
+                  <FileText className="h-4 w-4" />
+                  Lab and pharmacy orders
                 </Button>
               </div>
 
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 text-xs gap-1"
-                  onClick={() => navigate('/reception/treatment-plans')}
-                >
-                  All Treatment Plans <ArrowRight className="w-3 h-3" />
+              <div className="flex items-center gap-1">
+                <Button variant="ghost" size="sm" className="h-8 gap-1 text-xs" onClick={() => navigate('/reception/treatment-plans')}>
+                  All treatment plans <ArrowRight className="h-3 w-3" />
                 </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 text-xs gap-1"
-                  onClick={() => navigate('/reception/accounts-receivable')}
-                >
-                  Debtor Accounts <ArrowRight className="w-3 h-3" />
+                <Button variant="ghost" size="sm" className="h-8 gap-1 text-xs" onClick={() => navigate('/reception/accounts-receivable')}>
+                  Debtor accounts <ArrowRight className="h-3 w-3" />
                 </Button>
               </div>
             </div>
 
-            {/* Sub-view 1: Doctor Treatment Plans */}
+            {/* Treatment plans */}
             {checkoutSubTab === 'treatment_plans' && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
-                  <span>Treatment plans sent from consultation rooms awaiting payment & procedure clearance</span>
-                  <span>{pendingReceptionPlans.length} plans pending</span>
-                </div>
-
+              <Panel
+                title="Treatment plans to pay"
+                description="Sent from consultation rooms"
+                count={pendingReceptionPlans.length}
+              >
                 {plansLoading ? (
-                  <div className="py-12 flex items-center justify-center">
-                    <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+                  <div className="flex items-center justify-center py-12">
+                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                   </div>
                 ) : pendingReceptionPlans.length === 0 ? (
-                  <div className="py-12 text-center text-muted-foreground text-xs bg-muted/10 rounded-xl border border-dashed">
-                    <CheckCircle2 className="w-8 h-8 text-emerald-500/60 mx-auto mb-2" />
-                    <p className="font-semibold text-foreground text-sm">All Treatment Plans Cleared</p>
-                    <p className="mt-1">No doctor treatment plans awaiting payment at reception right now.</p>
-                  </div>
+                  <EmptyState
+                    icon={CheckCircle2}
+                    title="No treatment plans waiting"
+                    description="Plans sent by doctors for payment appear here."
+                  />
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
                     {pendingReceptionPlans.map((plan) => {
                       const patient = typeof plan.patientId === 'object' ? plan.patientId : null;
                       const doctor = typeof plan.doctorId === 'object' ? plan.doctorId : null;
@@ -851,63 +631,55 @@ export default function ReceptionDashboard() {
                       return (
                         <div
                           key={plan._id}
-                          className="bg-card border rounded-xl p-4 shadow-xs flex flex-col justify-between space-y-3 hover:border-primary/40 transition-colors"
+                          className="flex flex-col justify-between gap-3 rounded-lg border p-4 transition-colors hover:border-foreground/20"
                         >
                           <div>
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-sm text-foreground">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-sm font-medium text-foreground">
                                 {patient ? `${patient.firstName} ${patient.lastName}` : 'Patient'}
                               </span>
-                              <Badge variant="outline" className="font-mono text-[10px]">
-                                {plan.planNumber}
-                              </Badge>
+                              <span className="shrink-0 font-mono text-xs text-muted-foreground">{plan.planNumber}</span>
                             </div>
 
-                            <p className="text-xs text-muted-foreground mt-0.5">
-                              {patient?.patientId && <span className="font-mono">{patient.patientId} • </span>}
-                              <span>By Dr. {doctor?.fullName || 'Physician'}</span>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              {patient?.patientId && <span className="font-mono">{patient.patientId} · </span>}
+                              <span>Dr. {doctor?.fullName || 'Physician'}</span>
                             </p>
 
-                            {/* Plan items chip breakdown */}
                             <div className="mt-2.5 flex flex-wrap gap-1">
                               {plan.items.slice(0, 3).map((item, idx) => (
-                                <Badge key={idx} variant="secondary" className="text-[10px] font-normal truncate max-w-[200px]">
+                                <Badge key={idx} variant="neutral" className="max-w-[200px] truncate font-normal">
                                   {item.description || item.type}
                                 </Badge>
                               ))}
                               {plan.items.length > 3 && (
-                                <Badge variant="secondary" className="text-[10px] text-muted-foreground">
+                                <Badge variant="neutral" className="font-normal">
                                   +{plan.items.length - 3} more
                                 </Badge>
                               )}
                             </div>
 
-                            {/* Financial totals */}
-                            <div className="mt-3 pt-2.5 border-t flex items-baseline justify-between text-xs">
-                              <span className="text-muted-foreground">Amount Due:</span>
-                              <span className="font-extrabold text-base text-primary">
+                            <div className="mt-3 flex items-baseline justify-between border-t pt-2.5 text-xs">
+                              <span className="text-muted-foreground">Amount due</span>
+                              <span className="text-base font-semibold tabular-nums text-foreground">
                                 Le {balance.toLocaleString()}
                               </span>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2 pt-1">
+                          <div className="flex items-center gap-2">
                             <Button
                               size="sm"
                               variant="outline"
-                              className="h-8 text-xs flex-1 gap-1"
+                              className="h-8 flex-1 gap-1"
                               onClick={() => navigate('/reception/treatment-plans')}
                             >
-                              <Eye className="w-3.5 h-3.5" />
-                              View Items
+                              <Eye className="h-4 w-4" />
+                              View items
                             </Button>
-                            <Button
-                              size="sm"
-                              className="h-8 text-xs font-semibold flex-1 gap-1 bg-primary hover:bg-primary/90"
-                              onClick={() => setPayPlan(plan)}
-                            >
-                              <CreditCard className="w-3.5 h-3.5" />
-                              Collect Bill
+                            <Button size="sm" className="h-8 flex-1 gap-1" onClick={() => setPayPlan(plan)}>
+                              <CreditCard className="h-4 w-4" />
+                              Collect bill
                             </Button>
                           </div>
                         </div>
@@ -915,309 +687,242 @@ export default function ReceptionDashboard() {
                     })}
                   </div>
                 )}
-              </div>
+              </Panel>
             )}
 
-            {/* Sub-view 2: Pharmacy Prescriptions Awaiting Checkout */}
+            {/* Prescriptions */}
             {checkoutSubTab === 'prescriptions' && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
-                  <span>Prescribed medications waiting for payment and front-desk dispensing</span>
-                  <span>{prescriptionPatientGroups.length} patient bills pending</span>
-                </div>
-
+              <Panel
+                title="Medicine bills"
+                description="Prescriptions waiting for payment and dispensing"
+                count={prescriptionPatientGroups.length}
+                flush
+              >
                 {prescriptionsLoading ? (
-                  <div className="py-12 flex items-center justify-center">
-                    <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+                  <div className="flex items-center justify-center py-12">
+                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                   </div>
                 ) : prescriptionPatientGroups.length === 0 ? (
-                  <div className="py-12 text-center text-muted-foreground text-xs bg-muted/10 rounded-xl border border-dashed">
-                    <CheckCircle2 className="w-8 h-8 text-emerald-500/60 mx-auto mb-2" />
-                    <p className="font-semibold text-foreground text-sm">No Pending Medicine Bills</p>
-                    <p className="mt-1">All outpatient prescriptions have been paid and dispensed.</p>
-                  </div>
+                  <EmptyState
+                    icon={CheckCircle2}
+                    title="No medicine bills waiting"
+                    description="All outpatient prescriptions are paid."
+                  />
                 ) : (
-                  <div className="divide-y border rounded-xl bg-card overflow-hidden">
-                    {prescriptionPatientGroups.map((group) => {
-                      const primaryRx = group.prescriptions[0];
-                      const rxIds = group.prescriptions.map((rx: any) => rx._id).join(',');
-                      return (
-                        <div
-                          key={group.patientId}
-                          className="p-4 flex items-center justify-between hover:bg-muted/20 transition-colors text-xs gap-4"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-sm text-foreground">
-                                {group.patient?.firstName} {group.patient?.lastName}
-                              </span>
-                              <Badge variant="outline" className="font-mono text-[10px]">
-                                {group.patient?.patientId || group.patientId}
-                              </Badge>
-                              <Badge variant="secondary" className="bg-purple-50 text-purple-700 border-purple-200 text-[10px]">
-                                <Pill className="w-3 h-3 mr-1 inline" />
-                                {group.prescriptions.length} Prescription(s)
-                              </Badge>
-                            </div>
-                            <p className="text-muted-foreground mt-1">
-                              <span className="font-medium text-foreground">Medicines:</span>{' '}
-                              {group.drugNames.slice(0, 4).join(', ')}
-                              {group.drugNames.length > 4 && <span className="text-muted-foreground"> +{group.drugNames.length - 4} more</span>}
-                            </p>
-                          </div>
-
-                          <div className="text-right flex items-center gap-3 shrink-0">
-                            <div>
-                              <p className="font-extrabold text-base text-foreground">
-                                {group.totalAmount > 0 ? `Le ${group.totalAmount.toLocaleString()}` : 'Price at Dispense'}
-                              </p>
-                              <span className="text-[10px] text-muted-foreground">Medication Course</span>
-                            </div>
+                  prescriptionPatientGroups.map((group) => {
+                    const primaryRx = group.prescriptions[0];
+                    const rxIds = group.prescriptions.map((rx: any) => rx._id).join(',');
+                    return (
+                      <ListRow
+                        key={group.patientId}
+                        title={
+                          <span className="flex items-center gap-2">
+                            <span className="truncate">
+                              {group.patient?.firstName} {group.patient?.lastName}
+                            </span>
+                            <span className="font-mono text-xs font-normal text-muted-foreground">
+                              {group.patient?.patientId || group.patientId}
+                            </span>
+                            <Badge variant="neutral" className="gap-1">
+                              <Pill className="h-3 w-3" />
+                              {group.prescriptions.length} Rx
+                            </Badge>
+                          </span>
+                        }
+                        meta={
+                          <>
+                            {group.drugNames.slice(0, 4).join(', ')}
+                            {group.drugNames.length > 4 && ` +${group.drugNames.length - 4} more`}
+                          </>
+                        }
+                        trailing={
+                          <>
+                            <span className="text-sm font-semibold tabular-nums text-foreground">
+                              {group.totalAmount > 0 ? `Le ${group.totalAmount.toLocaleString()}` : 'Price at dispense'}
+                            </span>
                             <Button
                               size="sm"
-                              className="h-8 text-xs font-semibold gap-1 bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+                              className="h-8 gap-1"
                               onClick={() => navigate(`/reception/dispense/${primaryRx._id}?rxIds=${encodeURIComponent(rxIds)}`)}
                             >
-                              <Receipt className="w-3.5 h-3.5" />
-                              Open Medicine Bill
+                              <Receipt className="h-4 w-4" />
+                              Open bill
                             </Button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                          </>
+                        }
+                      />
+                    );
+                  })
                 )}
-              </div>
+              </Panel>
             )}
 
-            {/* Sub-view 3: Diagnostic Investigations & Lab Orders */}
+            {/* Lab and pharmacy orders */}
             {checkoutSubTab === 'diagnostic_orders' && (
               <div id="pending-clinical-payments">
                 <PendingOrders />
               </div>
             )}
-          </div>
-        </TabsContent>
+          </TabsContent>
 
-        {/* ───────── TAB 3: APPOINTMENTS, WARD BEDS & DEBTORS ───────── */}
-        <TabsContent value="debtors_appointments" className="space-y-5 mt-0">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            {/* Scheduled Appointments Today */}
-            <div className="bg-card border rounded-xl shadow-xs overflow-hidden flex flex-col justify-between">
-              <div>
-                <div className="px-5 py-3.5 border-b bg-muted/20 flex items-center justify-between">
-                  <div>
-                    <h3 className="font-semibold text-sm flex items-center gap-2">
-                      <Calendar className="w-4 h-4 text-primary" />
-                      Appointments Today
-                    </h3>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Pre-booked clinic consultations
-                    </p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-xs h-7 gap-1"
-                    onClick={() => navigate('/reception/appointments')}
-                  >
-                    Hub <ArrowRight className="w-3 h-3" />
+          {/* ───────── Tab 3: Appointments, beds and debtors ───────── */}
+          <TabsContent value="debtors_appointments" className="mt-0">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              {/* Appointments */}
+              <Panel
+                title="Appointments today"
+                count={Array.isArray(appointments) ? appointments.length : 0}
+                flush
+                actions={
+                  <Button variant="ghost" size="sm" className="h-7 gap-1 text-xs" onClick={() => navigate('/reception/appointments')}>
+                    View all <ArrowRight className="h-3 w-3" />
                   </Button>
-                </div>
-
-                <div className="divide-y max-h-80 overflow-y-auto">
+                }
+              >
+                <div className="max-h-80 overflow-y-auto">
                   {Array.isArray(appointments) && appointments.length > 0 ? (
                     appointments.map((apt: any) => (
-                      <div key={apt._id || apt.id} className="p-3.5 flex items-center justify-between hover:bg-muted/20 transition-colors text-xs">
-                        <div>
-                          <p className="font-semibold text-sm text-foreground">{apt.patientName || apt.patient?.fullName || 'Patient'}</p>
-                          <p className="text-muted-foreground mt-0.5">
-                            {apt.doctorName || apt.doctor?.fullName ? `Dr. ${apt.doctorName || apt.doctor?.fullName}` : 'Any Doctor'} • {apt.time || 'Scheduled'}
-                          </p>
-                          {apt.reason && <p className="italic text-muted-foreground/80 mt-0.5">"{apt.reason}"</p>}
-                        </div>
-                        <Button
-                          size="sm"
-                          className="h-7 text-xs gap-1 font-semibold"
-                          onClick={() => navigate(`/reception/visit-registration?patient=${apt.patientId || apt.patient?._id}`)}
-                        >
-                          <Check className="w-3 h-3" />
-                          Check-In
-                        </Button>
-                      </div>
+                      <ListRow
+                        key={apt._id || apt.id}
+                        title={apt.patientName || apt.patient?.fullName || 'Patient'}
+                        meta={
+                          <>
+                            {apt.doctorName || apt.doctor?.fullName ? `Dr. ${apt.doctorName || apt.doctor?.fullName}` : 'Any doctor'} · {apt.time || 'Scheduled'}
+                            {apt.reason && ` · ${apt.reason}`}
+                          </>
+                        }
+                        trailing={
+                          <Button
+                            size="sm"
+                            className="h-8 gap-1"
+                            onClick={() => navigate(`/reception/visit-registration?patient=${apt.patientId || apt.patient?._id}`)}
+                          >
+                            <Check className="h-4 w-4" />
+                            Check in
+                          </Button>
+                        }
+                      />
                     ))
                   ) : (
-                    <div className="py-12 text-center text-muted-foreground text-xs">
-                      <Calendar className="w-8 h-8 text-muted-foreground/40 mx-auto mb-1" />
-                      No pre-booked appointments scheduled for today
-                    </div>
+                    <EmptyState icon={Calendar} title="No appointments today" />
                   )}
                 </div>
-              </div>
-            </div>
+              </Panel>
 
-            {/* Inpatient Ward Admissions Glance */}
-            <div className="bg-card border rounded-xl shadow-xs overflow-hidden flex flex-col justify-between">
-              <div>
-                <div className="px-5 py-3.5 border-b bg-muted/20 flex items-center justify-between">
-                  <div>
-                    <h3 className="font-semibold text-sm flex items-center gap-2">
-                      <BedDouble className="w-4 h-4 text-indigo-600" />
-                      Inpatient Ward Beds
-                    </h3>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Active hospital ward admissions ({activeAdmissions.length})
-                    </p>
-                  </div>
-                  <Badge variant="outline" className="text-xs font-mono">
-                    {activeAdmissions.length} Occupied
-                  </Badge>
-                </div>
-
-                <div className="divide-y max-h-80 overflow-y-auto">
+              {/* Ward beds */}
+              <Panel title="Ward beds" description="Active admissions" count={activeAdmissions.length} flush>
+                <div className="max-h-80 overflow-y-auto">
                   {Array.isArray(activeAdmissions) && activeAdmissions.length > 0 ? (
                     activeAdmissions.map((adm: any) => {
                       const patient = adm.patientId;
                       return (
-                        <div key={adm._id || adm.id} className="p-3.5 flex items-center justify-between hover:bg-muted/20 transition-colors text-xs">
-                          <div>
-                            <p className="font-semibold text-sm text-foreground">
-                              {patient?.firstName ? `${patient.firstName} ${patient.lastName}` : 'Admitted Inpatient'}
-                            </p>
-                            <p className="text-muted-foreground mt-0.5">
-                              Room: <span className="font-medium text-foreground">{adm.room || 'General Ward'}</span> • Bed: <span className="font-medium text-foreground">{adm.bedNumber || 'N/A'}</span>
-                            </p>
-                            {adm.diagnosis && (
-                              <p className="text-[11px] text-muted-foreground truncate max-w-[180px] italic">
-                                "{adm.diagnosis}"
-                              </p>
-                            )}
-                          </div>
-                          <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 text-[10px]">
-                            Admitted
-                          </Badge>
-                        </div>
+                        <ListRow
+                          key={adm._id || adm.id}
+                          title={patient?.firstName ? `${patient.firstName} ${patient.lastName}` : 'Admitted inpatient'}
+                          meta={
+                            <>
+                              Room {adm.room || 'General Ward'} · Bed {adm.bedNumber || 'N/A'}
+                              {adm.diagnosis && ` · ${adm.diagnosis}`}
+                            </>
+                          }
+                          trailing={<Badge variant="neutral">Admitted</Badge>}
+                        />
                       );
                     })
                   ) : (
-                    <div className="py-12 text-center text-muted-foreground text-xs">
-                      <BedDouble className="w-8 h-8 text-muted-foreground/40 mx-auto mb-1" />
-                      No active inpatient bed admissions currently
-                    </div>
+                    <EmptyState icon={BedDouble} title="No active admissions" />
                   )}
                 </div>
-              </div>
-            </div>
+              </Panel>
 
-            {/* Outstanding Patient Balances */}
-            <div className="bg-card border rounded-xl shadow-xs overflow-hidden flex flex-col justify-between">
-              <div>
-                <div className="px-5 py-3.5 border-b bg-muted/20 flex items-center justify-between">
-                  <div>
-                    <h3 className="font-semibold text-sm flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 text-amber-500" />
-                      Outstanding Debtors
-                    </h3>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Unsettled credit accounts
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="text-xs h-7 gap-1"
-                    onClick={() => navigate('/reception/accounts-receivable')}
-                  >
-                    AR Ledger <ArrowRight className="w-3 h-3" />
+              {/* Debtors */}
+              <Panel
+                title="Outstanding balances"
+                count={outstandingPatientCount}
+                flush
+                actions={
+                  <Button variant="ghost" size="sm" className="h-7 gap-1 text-xs" onClick={() => navigate('/reception/accounts-receivable')}>
+                    Ledger <ArrowRight className="h-3 w-3" />
                   </Button>
-                </div>
-
-                <div className="divide-y max-h-80 overflow-y-auto">
+                }
+              >
+                <div className="max-h-80 overflow-y-auto">
                   {patientOutstandingData?.patients && patientOutstandingData.patients.length > 0 ? (
                     patientOutstandingData.patients.map((item: any) => (
-                      <div key={item.patientId} className="p-3.5 flex items-center justify-between hover:bg-muted/20 transition-colors text-xs">
-                        <div>
-                          <p className="font-semibold text-sm text-foreground">
-                            {item.firstName} {item.lastName}
-                          </p>
-                          <p className="text-muted-foreground mt-0.5 font-mono">
-                            {item.patientCode} • {item.billCount} bill(s)
-                          </p>
-                        </div>
-                        <div className="text-right flex items-center gap-2">
-                          <div>
-                            <p className="font-extrabold text-sm text-red-600">Le {item.totalOwed.toLocaleString()}</p>
-                          </div>
-                          <Button
-                            size="sm"
-                            className="h-7 text-xs"
-                            onClick={() => navigate(`/reception/payments?search=${item.patientCode}`)}
-                          >
-                            Collect
-                          </Button>
-                        </div>
-                      </div>
+                      <ListRow
+                        key={item.patientId}
+                        title={`${item.firstName} ${item.lastName}`}
+                        meta={<span className="font-mono">{item.patientCode} · {item.billCount} bill(s)</span>}
+                        trailing={
+                          <>
+                            <span className="text-sm font-semibold tabular-nums text-critical">
+                              Le {item.totalOwed.toLocaleString()}
+                            </span>
+                            <Button
+                              size="sm"
+                              className="h-8"
+                              onClick={() => navigate(`/reception/payments?search=${item.patientCode}`)}
+                            >
+                              Collect
+                            </Button>
+                          </>
+                        }
+                      />
                     ))
                   ) : (
-                    <div className="py-12 text-center text-muted-foreground text-xs">
-                      <CheckCircle2 className="w-8 h-8 text-emerald-500/60 mx-auto mb-1" />
-                      No outstanding debtor balances recorded
-                    </div>
+                    <EmptyState icon={CheckCircle2} title="No outstanding balances" />
                   )}
                 </div>
-              </div>
+              </Panel>
             </div>
-          </div>
-        </TabsContent>
-      </Tabs>
+          </TabsContent>
+        </Tabs>
+      </div>
 
-      {/* ───────── INLINE 1-CLICK CONSULTATION FEE PAYMENT MODAL ───────── */}
+      {/* Consultation fee dialog */}
       <Dialog open={!!collectVisit} onOpenChange={(open) => { if (!open) setCollectVisit(null); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <CreditCard className="w-5 h-5 text-primary" />
-              Collect Consultation Fee
-            </DialogTitle>
+            <DialogTitle>Collect consultation fee</DialogTitle>
             <DialogDescription>
-              Record patient consultation payment to immediately clear them for nursing triage.
+              Recording the payment sends the patient to triage.
             </DialogDescription>
           </DialogHeader>
 
           {collectVisit && (
-            <div className="space-y-4 py-2 text-xs">
-              <div className="rounded-xl border bg-muted/30 p-3 space-y-1.5">
+            <div className="space-y-4 py-2 text-sm">
+              <div className="space-y-1.5 rounded-lg border bg-muted/30 p-3">
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Patient:</span>
-                  <span className="font-bold text-sm text-foreground">{getPatientFullName(collectVisit.patientId)}</span>
+                  <span className="text-muted-foreground">Patient</span>
+                  <span className="font-medium text-foreground">{getPatientFullName(collectVisit.patientId)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Visit #:</span>
+                  <span className="text-muted-foreground">Visit</span>
                   <span className="font-mono text-foreground">#{collectVisit.visitNumber}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Service:</span>
-                  <span className="text-foreground capitalize">{collectVisit.serviceType?.replace('_', ' ') || 'Normal Consultation'}</span>
+                  <span className="text-muted-foreground">Service</span>
+                  <span className="capitalize text-foreground">{collectVisit.serviceType?.replace('_', ' ') || 'Normal Consultation'}</span>
                 </div>
-                <div className="pt-2 border-t flex justify-between items-baseline">
-                  <span className="font-semibold text-muted-foreground">Amount Due:</span>
-                  <span className="font-extrabold text-lg text-primary">
+                <div className="flex items-baseline justify-between border-t pt-2">
+                  <span className="font-medium text-muted-foreground">Amount due</span>
+                  <span className="text-lg font-semibold tabular-nums text-foreground">
                     Le {Number(collectVisit.consultationFee || 150).toLocaleString()}
                   </span>
                 </div>
               </div>
 
               <div>
-                <label className="font-semibold text-foreground block mb-1.5">Payment Method</label>
+                <label className="mb-1.5 block font-medium text-foreground">Payment method</label>
                 <Select value={paymentMethod} onValueChange={setPaymentMethod}>
-                  <SelectTrigger className="h-9 text-xs">
+                  <SelectTrigger className="h-9">
                     <SelectValue placeholder="Select method" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="cash">💵 Cash Payment (Till Drawer)</SelectItem>
-                    <SelectItem value="orange_money">🍊 Orange Money</SelectItem>
-                    <SelectItem value="afrimoney">🔴 Afrimoney</SelectItem>
-                    <SelectItem value="wallet">👛 Patient E-Wallet</SelectItem>
+                    <SelectItem value="cash">Cash</SelectItem>
+                    <SelectItem value="orange_money">Orange Money</SelectItem>
+                    <SelectItem value="afrimoney">Afrimoney</SelectItem>
+                    <SelectItem value="wallet">Patient wallet</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -1230,81 +935,78 @@ export default function ReceptionDashboard() {
             </Button>
             <Button
               size="sm"
-              className="gap-1.5 font-bold"
+              className="gap-1.5"
               disabled={markConsultationPaid.isPending}
               onClick={handleConfirmConsultationPayment}
             >
               {markConsultationPaid.isPending ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Check className="w-3.5 h-3.5" />
+                <Check className="h-4 w-4" />
               )}
-              Confirm & Send to Nurse
+              Confirm and send to nurse
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* ───────── INLINE 1-CLICK DOCTOR TREATMENT PLAN FAST PAYMENT MODAL ───────── */}
+      {/* Treatment plan payment dialog */}
       <Dialog open={!!payPlan} onOpenChange={(open) => { if (!open) setPayPlan(null); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <ClipboardList className="w-5 h-5 text-primary" />
-              Checkout Doctor Treatment Plan
-            </DialogTitle>
+            <DialogTitle>Collect treatment plan payment</DialogTitle>
             <DialogDescription>
-              Collect payment for prescribed clinic services and medications.
+              Pay for the services and medicines in this plan.
             </DialogDescription>
           </DialogHeader>
 
           {payPlan && (
-            <div className="space-y-4 py-2 text-xs">
-              <div className="rounded-xl border bg-muted/30 p-3 space-y-1.5">
+            <div className="space-y-4 py-2 text-sm">
+              <div className="space-y-1.5 rounded-lg border bg-muted/30 p-3">
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Patient:</span>
-                  <span className="font-bold text-sm text-foreground">
+                  <span className="text-muted-foreground">Patient</span>
+                  <span className="font-medium text-foreground">
                     {typeof payPlan.patientId === 'object' ? `${payPlan.patientId?.firstName} ${payPlan.patientId?.lastName}` : 'Patient'}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Plan #:</span>
+                  <span className="text-muted-foreground">Plan</span>
                   <span className="font-mono text-foreground">{payPlan.planNumber}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Items Included:</span>
-                  <span className="font-medium text-foreground">{payPlan.items.length} service(s)</span>
+                  <span className="text-muted-foreground">Items</span>
+                  <span className="text-foreground">{payPlan.items.length} service(s)</span>
                 </div>
-                <div className="pt-2 border-t flex justify-between items-baseline">
-                  <span className="font-semibold text-muted-foreground">Balance Due:</span>
-                  <span className="font-extrabold text-lg text-primary">
+                <div className="flex items-baseline justify-between border-t pt-2">
+                  <span className="font-medium text-muted-foreground">Balance due</span>
+                  <span className="text-lg font-semibold tabular-nums text-foreground">
                     Le {(payPlan.totalAmount - (payPlan.amountPaid || 0)).toLocaleString()}
                   </span>
                 </div>
               </div>
 
               <div>
-                <label className="font-semibold text-foreground block mb-1.5">Payment Method</label>
+                <label className="mb-1.5 block font-medium text-foreground">Payment method</label>
                 <Select value={planPayMethod} onValueChange={setPlanPayMethod}>
-                  <SelectTrigger className="h-9 text-xs">
+                  <SelectTrigger className="h-9">
                     <SelectValue placeholder="Select method" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="cash">💵 Cash Payment (Till Drawer)</SelectItem>
-                    <SelectItem value="orange_money">🍊 Orange Money</SelectItem>
-                    <SelectItem value="afrimoney">🔴 Afrimoney</SelectItem>
-                    <SelectItem value="wallet">👛 Patient E-Wallet</SelectItem>
+                    <SelectItem value="cash">Cash</SelectItem>
+                    <SelectItem value="orange_money">Orange Money</SelectItem>
+                    <SelectItem value="afrimoney">Afrimoney</SelectItem>
+                    <SelectItem value="wallet">Patient wallet</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
 
               <div>
-                <label className="font-semibold text-foreground block mb-1.5">Cashier Receipt Notes (Optional)</label>
+                <label className="mb-1.5 block font-medium text-foreground">Receipt notes (optional)</label>
                 <Input
                   placeholder="e.g. Cleared at front desk"
                   value={planPayNotes}
                   onChange={(e) => setPlanPayNotes(e.target.value)}
-                  className="h-8 text-xs"
+                  className="h-9"
                 />
               </div>
             </div>
@@ -1316,16 +1018,16 @@ export default function ReceptionDashboard() {
             </Button>
             <Button
               size="sm"
-              className="gap-1.5 font-bold"
+              className="gap-1.5"
               disabled={payTreatmentPlanMutation.isPending}
               onClick={handleConfirmPlanPayment}
             >
               {payTreatmentPlanMutation.isPending ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Check className="w-3.5 h-3.5" />
+                <Check className="h-4 w-4" />
               )}
-              Confirm Payment & Print
+              Confirm payment and print
             </Button>
           </DialogFooter>
         </DialogContent>

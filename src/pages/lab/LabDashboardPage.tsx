@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RoleLayout } from '@/components/layout/RoleLayout';
@@ -20,6 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { MachineStatusCard } from '@/components/dashboard/MachineStatusCard';
+import { StatTile, StatGrid, Panel, ListRow, EmptyState, StatusDot, type Tone } from '@/components/dashboard/DashboardKit';
 import { LiveConnectionMonitor } from '@/components/machines/LiveConnectionMonitor';
 import { SendToAnalyzerDialog } from '@/components/machines/SendToAnalyzerDialog';
 import { toast } from 'sonner';
@@ -48,20 +49,12 @@ import {
   ClipboardCheck,
   Clock,
   Timer,
-  Beaker,
   AlertCircle,
   Send,
-  QrCode,
   Printer,
-  ShieldAlert,
-  Sparkles,
   RefreshCw,
-  Layers,
   CheckCheck,
-  Eye,
-  Activity,
   Check,
-  BarChart2,
 } from 'lucide-react';
 
 export default function LabDashboardPage() {
@@ -317,846 +310,625 @@ export default function LabDashboardPage() {
     setAnalyzerDialogOpen(true);
   };
 
+  const hasCritical = (criticalResults?.length || 0) > 0;
+
   return (
     <RoleLayout
-      title="Laboratory Station"
-      subtitle="High-density phlebotomy, analyzer routing, and result verification workbench"
+      title="Laboratory"
+      subtitle="Sample draws, processing and result verification"
       role="lab_tech"
       userName={profile?.fullName}
     >
-      {/* ───────── STAT / PANIC ALERT BANNER ───────── */}
-      {(criticalResults?.length > 0 || statCount > 0) && (
-        <div className="mb-4 rounded-xl border border-red-300 bg-red-50 dark:bg-red-950/40 p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-          <div className="flex items-center gap-3">
-            <span className="relative flex h-3.5 w-3.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-600"></span>
-            </span>
-            <div>
-              <p className="text-sm font-bold text-red-900 dark:text-red-200 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-red-600" />
-                Urgent Attention Required in Lab
-              </p>
-              <p className="text-xs text-red-700 dark:text-red-300">
-                {statCount > 0 && <span className="font-semibold">{statCount} STAT urgent order(s) pending </span>}
-                {statCount > 0 && criticalResults?.length > 0 && ' • '}
-                {criticalResults?.length > 0 && (
-                  <span className="font-semibold text-red-800 dark:text-red-100">
-                    {criticalResults.length} Panic / Critical Value(s) awaiting clinical dispatch!
-                  </span>
+      <div className="space-y-4">
+        {/* Urgent alert: STAT orders and panic values */}
+        {(hasCritical || statCount > 0) && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-critical/30 bg-critical/5 px-4 py-3"
+          >
+            <div className="flex items-start gap-3">
+              <span className="relative mt-1.5 flex h-2 w-2 shrink-0">
+                {hasCritical && (
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-critical opacity-60" />
                 )}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {criticalResults?.length > 0 && (
-              <Button
-                size="sm"
-                variant="destructive"
-                className="text-xs h-8 shadow-xs"
-                onClick={() => setActiveTab('verification')}
-              >
-                Review Panic Values ({criticalResults.length})
-              </Button>
-            )}
-            {statCount > 0 && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="text-xs h-8 border-red-300 text-red-700 hover:bg-red-100 dark:hover:bg-red-900/30"
-                onClick={() => {
-                  setPriorityFilter('stat');
-                  setActiveTab('collection');
-                }}
-              >
-                Filter STAT Orders
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ───────── HIGH-DENSITY LAB PULSE RIBBON ───────── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5 mb-5">
-        {/* STAT Urgents */}
-        <div
-          onClick={() => {
-            setPriorityFilter(priorityFilter === 'stat' ? 'all' : 'stat');
-          }}
-          className={cn(
-            'cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between hover:shadow-xs',
-            statCount > 0
-              ? 'border-red-300 bg-red-50/70 dark:bg-red-950/20 text-red-900 dark:text-red-200'
-              : 'border bg-card text-foreground',
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">STAT Orders</span>
-            <AlertTriangle className={cn('w-4 h-4', statCount > 0 ? 'text-red-600' : 'text-muted-foreground')} />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className={cn('text-2xl font-bold', statCount > 0 ? 'text-red-600' : '')}>{statCount}</span>
-            <span className="text-[10px] text-muted-foreground">priority 0</span>
-          </div>
-        </div>
-
-        {/* Pending Draws */}
-        <div
-          onClick={() => setActiveTab('collection')}
-          className={cn(
-            'cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between hover:shadow-xs',
-            activeTab === 'collection' ? 'border-primary bg-primary/5 shadow-xs' : 'border bg-card text-foreground',
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Pending Draws</span>
-            <TestTube className="w-4 h-4 text-primary" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold">{pendingOrders?.length || 0}</span>
-            <span className="text-[10px] text-muted-foreground">stage 1</span>
-          </div>
-        </div>
-
-        {/* In Processing */}
-        <div
-          onClick={() => setActiveTab('processing')}
-          className={cn(
-            'cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between hover:shadow-xs',
-            activeTab === 'processing' ? 'border-primary bg-primary/5 shadow-xs' : 'border bg-card text-foreground',
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">In Processing</span>
-            <FlaskConical className="w-4 h-4 text-amber-600" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold">{processingOrders?.length || 0}</span>
-            <span className="text-[10px] text-muted-foreground">stage 2</span>
-          </div>
-        </div>
-
-        {/* Awaiting Verification */}
-        <div
-          onClick={() => setActiveTab('verification')}
-          className={cn(
-            'cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between hover:shadow-xs',
-            activeTab === 'verification' ? 'border-primary bg-primary/5 shadow-xs' : 'border bg-card text-foreground',
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">To Verify</span>
-            <ClipboardCheck className="w-4 h-4 text-purple-600" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold">{pendingVerification?.length || 0}</span>
-            <span className="text-[10px] text-muted-foreground">stage 3</span>
-          </div>
-        </div>
-
-        {/* Analyzers Online */}
-        <div
-          onClick={() => setActiveTab('analyzers')}
-          className={cn(
-            'cursor-pointer rounded-xl border p-3 transition-all flex flex-col justify-between hover:shadow-xs',
-            activeTab === 'analyzers' ? 'border-primary bg-primary/5 shadow-xs' : 'border bg-card text-foreground',
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Analyzers</span>
-            <Cpu className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold">
-              {onlineMachines}
-              <span className="text-xs text-muted-foreground font-normal">/{machines?.length || 0}</span>
-            </span>
-            <span className="text-[10px] text-emerald-600 font-medium">ready</span>
-          </div>
-        </div>
-
-        {/* Avg TAT */}
-        <div className="rounded-xl border bg-card p-3 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Avg TAT</span>
-            <Timer className="w-4 h-4 text-blue-600" />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-bold">{avgTurnaround ? `${avgTurnaround}m` : '—'}</span>
-            <span className="text-[10px] text-muted-foreground">{completedToday} done</span>
-          </div>
-        </div>
-      </div>
-
-      {/* ───────── WORKBENCH WORKSPACE WITH TABS ───────── */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        {/* Header Toolbar: Search + Tab Switcher + Quick Actions */}
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 bg-card border rounded-xl p-3 shadow-xs">
-          <div className="flex items-center gap-2 flex-1 max-w-xl">
-            <div className="relative flex-1">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search patient, order #, or test name..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-8 h-9 text-sm"
-              />
-            </div>
-            {searchTerm && (
-              <Button variant="ghost" size="sm" onClick={() => setSearchTerm('')} className="h-9 px-2 text-xs">
-                Clear
-              </Button>
-            )}
-            <Select value={priorityFilter} onValueChange={(v: any) => setPriorityFilter(v)}>
-              <SelectTrigger className="w-32 h-9 text-xs">
-                <SelectValue placeholder="Priority" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Priorities</SelectItem>
-                <SelectItem value="stat">STAT only</SelectItem>
-                <SelectItem value="urgent">Urgent only</SelectItem>
-                <SelectItem value="routine">Routine only</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="flex items-center justify-between lg:justify-end gap-2">
-            <TabsList className="h-9 p-1 bg-muted/60">
-              <TabsTrigger value="collection" className="text-xs gap-1.5 h-7">
-                <TestTube className="w-3.5 h-3.5" />
-                <span>Draws</span>
-                {(pendingOrders?.length || 0) > 0 && (
-                  <Badge variant="secondary" className="h-4.5 px-1.5 text-[10px] ml-0.5">
-                    {pendingOrders.length}
-                  </Badge>
-                )}
-              </TabsTrigger>
-              <TabsTrigger value="processing" className="text-xs gap-1.5 h-7">
-                <FlaskConical className="w-3.5 h-3.5" />
-                <span>Processing</span>
-                {(processingOrders?.length || 0) > 0 && (
-                  <Badge variant="secondary" className="h-4.5 px-1.5 text-[10px] ml-0.5">
-                    {processingOrders.length}
-                  </Badge>
-                )}
-              </TabsTrigger>
-              <TabsTrigger value="verification" className="text-xs gap-1.5 h-7">
-                <ClipboardCheck className="w-3.5 h-3.5" />
-                <span>Verify</span>
-                {(pendingVerification?.length || 0) > 0 && (
-                  <Badge
-                    variant={criticalResults?.length > 0 ? 'destructive' : 'secondary'}
-                    className="h-4.5 px-1.5 text-[10px] ml-0.5"
-                  >
-                    {pendingVerification.length}
-                  </Badge>
-                )}
-              </TabsTrigger>
-              <TabsTrigger value="analyzers" className="text-xs gap-1.5 h-7">
-                <Cpu className="w-3.5 h-3.5" />
-                <span>Analyzers & QC</span>
-              </TabsTrigger>
-            </TabsList>
-
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9 text-xs gap-1"
-              onClick={() => navigate('/lab/completed-orders')}
-              title="View all completed and released lab orders"
-            >
-              <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-              <span className="hidden sm:inline">Completed</span>
-            </Button>
-          </div>
-        </div>
-
-        {/* ───────── STAGE 1: PHLEBOTOMY & SAMPLE COLLECTION ───────── */}
-        <TabsContent value="collection" className="mt-0 space-y-3">
-          <div className="bg-card border rounded-xl shadow-xs overflow-hidden">
-            <div className="px-5 py-3.5 border-b bg-muted/20 flex items-center justify-between">
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-critical" />
+              </span>
               <div>
-                <h3 className="font-semibold text-sm flex items-center gap-2">
-                  <TestTube className="w-4 h-4 text-primary" />
-                  Stage 1: Phlebotomy & Sample Draws
-                </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Paid laboratory requisitions awaiting sample collection and barcode tube labeling
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-xs h-8 gap-1"
-                  onClick={() => refetchPending()}
-                >
-                  <RefreshCw className={cn('w-3.5 h-3.5', pendingLoading && 'animate-spin')} />
-                  Refresh
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="text-xs h-8 gap-1"
-                  onClick={() => navigate('/lab/collect')}
-                >
-                  Dedicated Phlebotomy Desk <ArrowRight className="w-3 h-3" />
-                </Button>
-              </div>
-            </div>
-
-            {pendingLoading ? (
-              <div className="py-16 flex flex-col items-center justify-center gap-2">
-                <Loader2 className="w-7 h-7 animate-spin text-primary" />
-                <p className="text-xs text-muted-foreground">Loading pending orders...</p>
-              </div>
-            ) : filteredCollectionOrders.length === 0 ? (
-              <div className="py-16 text-center text-muted-foreground text-sm space-y-2">
-                <TestTube className="w-10 h-10 mx-auto text-muted-foreground/40" />
-                <p className="font-medium">No pending sample collection orders</p>
-                <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                  {searchTerm
-                    ? 'No orders match your filter criteria'
-                    : 'Doctor lab orders appear here automatically once payment is confirmed at reception.'}
-                </p>
-              </div>
-            ) : (
-              <div className="divide-y max-h-[580px] overflow-y-auto">
-                {filteredCollectionOrders.map((order: any) => {
-                  const patientName = getPatientName(order);
-                  const orderId = getOrderId(order);
-                  const orderNum = getOrderNumber(order);
-                  const tests = getOrderTests(order);
-                  const panelSummary = getGroupedTestsByPanel(order);
-                  const isStat = order.priority === 'stat';
-                  const isUrgent = order.priority === 'urgent';
-
-                  return (
-                    <div
-                      key={orderId}
-                      className={cn(
-                        'p-4 hover:bg-muted/30 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3',
-                        isStat && 'bg-red-50/40 dark:bg-red-950/10 border-l-4 border-l-red-500',
-                        isUrgent && 'border-l-4 border-l-amber-500',
-                      )}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-sm text-foreground">{patientName}</span>
-                          <span className="text-xs font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-                            #{orderNum}
-                          </span>
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              'text-[10px] font-semibold h-5',
-                              isStat
-                                ? 'bg-red-100 text-red-700 border-red-300 dark:bg-red-950 dark:text-red-300'
-                                : isUrgent
-                                ? 'bg-amber-100 text-amber-700 border-amber-300 dark:bg-amber-950 dark:text-amber-300'
-                                : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-900 dark:text-slate-300',
-                            )}
-                          >
-                            {getOrderPriority(order)}
-                          </Badge>
-                          {order.createdAt && (
-                            <span className="text-[11px] text-muted-foreground flex items-center gap-1">
-                              <Clock className="w-3 h-3" />
-                              {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="mt-1.5 flex items-center gap-2 text-xs">
-                          <span className="text-muted-foreground font-medium">Tests:</span>
-                          <span className="text-foreground font-medium truncate">{panelSummary || `${tests.length} tests`}</span>
-                        </div>
-
-                        <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                          {tests.slice(0, 4).map((t: any, idx: number) => (
-                            <span
-                              key={idx}
-                              className="text-[10px] font-mono px-2 py-0.5 rounded bg-primary/10 text-primary border border-primary/20"
-                            >
-                              {t.testCode || t.name}
-                            </span>
-                          ))}
-                          {tests.length > 4 && (
-                            <span className="text-[10px] text-muted-foreground">+{tests.length - 4} more</span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                        <Button
-                          size="sm"
-                          className="h-8 text-xs gap-1.5 font-medium shadow-xs"
-                          onClick={() => openCollectDialog(order)}
-                        >
-                          <TestTube className="w-3.5 h-3.5" />
-                          Draw Sample
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </TabsContent>
-
-        {/* ───────── STAGE 2: ANALYZER & MANUAL PROCESSING ───────── */}
-        <TabsContent value="processing" className="mt-0 space-y-3">
-          <div className="bg-card border rounded-xl shadow-xs overflow-hidden">
-            <div className="px-5 py-3.5 border-b bg-muted/20 flex items-center justify-between">
-              <div>
-                <h3 className="font-semibold text-sm flex items-center gap-2">
-                  <FlaskConical className="w-4 h-4 text-amber-600" />
-                  Stage 2: Analyzer & Testing Processing Queue
-                </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Collected specimens currently on automated analyzers or undergoing manual bench diagnostics
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-xs h-8 gap-1"
-                  onClick={() => refetchProcessing()}
-                >
-                  <RefreshCw className={cn('w-3.5 h-3.5', processingLoading && 'animate-spin')} />
-                  Refresh
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="text-xs h-8 gap-1"
-                  onClick={() => navigate('/lab/processing')}
-                >
-                  Full Results Entry Station <ArrowRight className="w-3 h-3" />
-                </Button>
-              </div>
-            </div>
-
-            {processingLoading ? (
-              <div className="py-16 flex flex-col items-center justify-center gap-2">
-                <Loader2 className="w-7 h-7 animate-spin text-amber-600" />
-                <p className="text-xs text-muted-foreground">Loading active bench orders...</p>
-              </div>
-            ) : filteredProcessingOrders.length === 0 ? (
-              <div className="py-16 text-center text-muted-foreground text-sm space-y-2">
-                <FlaskConical className="w-10 h-10 mx-auto text-muted-foreground/40" />
-                <p className="font-medium">No samples currently undergoing processing</p>
-                <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                  Draw samples from Stage 1 to send them to the analyzer or enter manual bench results.
-                </p>
-              </div>
-            ) : (
-              <div className="divide-y max-h-[580px] overflow-y-auto">
-                {filteredProcessingOrders.map((order: any) => {
-                  const patientName = getPatientName(order);
-                  const orderId = getOrderId(order);
-                  const orderNum = getOrderNumber(order);
-                  const tests = getOrderTests(order);
-                  const panelSummary = getGroupedTestsByPanel(order);
-                  const isStat = order.priority === 'stat';
-
-                  return (
-                    <div
-                      key={orderId}
-                      className={cn(
-                        'p-4 hover:bg-muted/30 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3',
-                        isStat && 'bg-red-50/40 dark:bg-red-950/10 border-l-4 border-l-red-500',
-                      )}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-sm text-foreground">{patientName}</span>
-                          <span className="text-xs font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-                            #{orderNum}
-                          </span>
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              'text-[10px] font-semibold h-5',
-                              isStat
-                                ? 'bg-red-100 text-red-700 border-red-300'
-                                : 'bg-amber-100 text-amber-700 border-amber-300',
-                            )}
-                          >
-                            {order.priority?.toUpperCase() || 'ROUTINE'}
-                          </Badge>
-                          <Badge variant="secondary" className="text-[10px] h-5 bg-blue-50 text-blue-700 border-blue-200">
-                            IN TESTING
-                          </Badge>
-                        </div>
-
-                        <p className="text-xs text-muted-foreground mt-1 truncate">
-                          {panelSummary || `${tests.length} tests`}
-                        </p>
-
-                        <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                          {tests.map((t: any, idx: number) => (
-                            <span
-                              key={idx}
-                              className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-300"
-                            >
-                              {t.testCode || t.name}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-8 text-xs gap-1"
-                          onClick={() => openSendToAnalyzer(order)}
-                          title="Dispatch electronic worklist order to connected analyzer"
-                        >
-                          <Send className="w-3.5 h-3.5 text-primary" />
-                          Send to Machine
-                        </Button>
-                        <Button
-                          size="sm"
-                          className="h-8 text-xs gap-1 font-medium bg-amber-600 hover:bg-amber-700 text-white"
-                          onClick={() => navigate(`/lab/processing?order=${orderId}`)}
-                        >
-                          <FileText className="w-3.5 h-3.5" />
-                          Enter Results
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </TabsContent>
-
-        {/* ───────── STAGE 3: RESULT VERIFICATION & RELEASE ───────── */}
-        <TabsContent value="verification" className="mt-0 space-y-3">
-          <div className="bg-card border rounded-xl shadow-xs overflow-hidden">
-            <div className="px-5 py-3.5 border-b bg-muted/20 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="font-semibold text-sm flex items-center gap-2">
-                  <ClipboardCheck className="w-4 h-4 text-purple-600" />
-                  Stage 3: Result Verification & Clinical Release
-                </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Supervisor verification workstation. Flagged panic results must be reviewed before releasing to doctors.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="text-xs h-8 gap-1.5 text-emerald-700 border-emerald-300 hover:bg-emerald-50"
-                  disabled={isBulkVerifying || filteredVerificationResults.length === 0}
-                  onClick={handleVerifyAllNormal}
-                  title="Bulk verify all within-range normal lab parameters"
-                >
-                  {isBulkVerifying ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <CheckCheck className="w-3.5 h-3.5" />
+                <p className="text-sm font-semibold text-foreground">Urgent attention needed</p>
+                <p className="text-xs text-muted-foreground">
+                  {statCount > 0 && <span>{statCount} STAT order(s) pending</span>}
+                  {statCount > 0 && hasCritical && ' · '}
+                  {hasCritical && (
+                    <span className="font-medium text-critical">
+                      {criticalResults.length} critical value(s) awaiting review
+                    </span>
                   )}
-                  Verify All Normal
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {hasCritical && (
+                <Button size="sm" variant="destructive" onClick={() => setActiveTab('verification')}>
+                  Review critical values ({criticalResults.length})
                 </Button>
+              )}
+              {statCount > 0 && (
                 <Button
-                  variant="outline"
                   size="sm"
-                  className="text-xs h-8 gap-1"
-                  onClick={() => navigate('/lab/verify-results')}
+                  variant="outline"
+                  onClick={() => {
+                    setPriorityFilter('stat');
+                    setActiveTab('collection');
+                  }}
                 >
-                  Full Verification Desk <ArrowRight className="w-3 h-3" />
+                  Show STAT orders
                 </Button>
-              </div>
-            </div>
-
-            {filteredVerificationResults.length === 0 ? (
-              <div className="py-16 text-center text-muted-foreground text-sm space-y-2">
-                <CheckCircle className="w-10 h-10 mx-auto text-emerald-500/60" />
-                <p className="font-medium text-foreground">All lab results are verified and released</p>
-                <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                  No unverified results pending. Results are immediately accessible by treating doctors in their consultation workspace.
-                </p>
-              </div>
-            ) : (
-              <div className="divide-y max-h-[580px] overflow-y-auto">
-                {filteredVerificationResults.map((result: any) => {
-                  const resId = result.id || result._id;
-                  const isCritical = result.flag === 'critical_high' || result.flag === 'critical_low';
-                  const isAbnormal = result.flag === 'high' || result.flag === 'low';
-                  const patientName =
-                    result.orders?.patientId?.fullName ||
-                    result.patientName ||
-                    (result.patient ? `${result.patient.firstName || ''} ${result.patient.lastName || ''}`.trim() : 'Patient');
-
-                  return (
-                    <div
-                      key={resId}
-                      className={cn(
-                        'p-4 hover:bg-muted/30 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-3',
-                        isCritical && 'bg-red-50/60 dark:bg-red-950/20 border-l-4 border-l-red-600',
-                      )}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-semibold text-sm">{result.testName || result.testCode}</span>
-                          <span className="text-xs font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-                            {result.testCode}
-                          </span>
-                          <span className="text-xs font-medium text-foreground">
-                            • {patientName}
-                          </span>
-                          {isCritical && (
-                            <Badge variant="destructive" className="text-[10px] h-5 gap-1 font-bold animate-pulse">
-                              <AlertCircle className="w-3 h-3" />
-                              CRITICAL / PANIC
-                            </Badge>
-                          )}
-                          {isAbnormal && !isCritical && (
-                            <Badge variant="outline" className="text-[10px] h-5 border-amber-300 text-amber-700 bg-amber-50">
-                              {result.flag?.toUpperCase()}
-                            </Badge>
-                          )}
-                          {!result.flag || result.flag === 'normal' ? (
-                            <Badge variant="outline" className="text-[10px] h-5 border-emerald-300 text-emerald-700 bg-emerald-50">
-                              NORMAL
-                            </Badge>
-                          ) : null}
-                        </div>
-
-                        <div className="mt-2 flex items-center gap-4 text-xs">
-                          <div>
-                            <span className="text-muted-foreground">Reported Value: </span>
-                            <span
-                              className={cn(
-                                'font-bold font-mono text-sm px-2 py-0.5 rounded',
-                                isCritical
-                                  ? 'bg-red-200 text-red-950 dark:bg-red-900 dark:text-red-100'
-                                  : isAbnormal
-                                  ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200'
-                                  : 'bg-muted text-foreground',
-                              )}
-                            >
-                              {result.value} {result.unit || ''}
-                            </span>
-                          </div>
-                          {result.referenceRange && (
-                            <div className="text-muted-foreground">
-                              <span>Ref: </span>
-                              <span className="font-mono text-foreground">{result.referenceRange}</span>
-                            </div>
-                          )}
-                          {result.createdAt && (
-                            <div className="text-muted-foreground">
-                              Entered {new Date(result.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 self-end md:self-center shrink-0">
-                        <Button
-                          size="sm"
-                          variant={isCritical ? 'destructive' : 'default'}
-                          className="h-8 text-xs gap-1 font-medium shadow-xs"
-                          disabled={verifyingId === resId}
-                          onClick={() => handleVerifySingle(result)}
-                        >
-                          {verifyingId === resId ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Check className="w-3.5 h-3.5" />
-                          )}
-                          Verify & Release
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </TabsContent>
-
-        {/* ───────── STAGE 4: ANALYZERS & QC HUB ───────── */}
-        <TabsContent value="analyzers" className="mt-0 space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Connected Analyzer Status */}
-            <div className="bg-card border rounded-xl shadow-xs p-5">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h3 className="font-semibold text-sm flex items-center gap-2">
-                    <Cpu className="w-4 h-4 text-emerald-600" />
-                    LIS Automated Analyzers
-                  </h3>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Bidirectional ASTM / HL7 machine connections
-                  </p>
-                </div>
-                <Badge variant="outline" className="text-xs">
-                  {onlineMachines} of {machines?.length || 0} Online
-                </Badge>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3">
-                {machines?.map(machine => (
-                  <MachineStatusCard key={machine.id} machine={machine as any} />
-                ))}
-                {(!machines || machines.length === 0) && (
-                  <p className="text-muted-foreground text-sm text-center py-6">
-                    No automated analyzers configured in LIS
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Live Connection Monitor */}
-            <LiveConnectionMonitor />
-          </div>
-
-          {/* QC Alerts Row */}
-          <div className="bg-card border rounded-xl shadow-xs">
-            <div className="px-5 py-4 border-b flex items-center justify-between">
-              <div>
-                <h3 className="font-semibold text-sm flex items-center gap-2">
-                  <Beaker className="w-4 h-4 text-amber-500" />
-                  Quality Control (QC) Status & Alerts
-                </h3>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Levey-Jennings monitor and control violations
-                </p>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-xs gap-1"
-                onClick={() => navigate('/lab/qc')}
-              >
-                QC Data Entry <ArrowRight className="w-3.5 h-3.5" />
-              </Button>
-            </div>
-
-            <div className="divide-y max-h-64 overflow-y-auto">
-              {Array.isArray(qcResults) && qcResults.length > 0 ? (
-                qcResults.map((qc: any) => (
-                  <div key={qc._id || qc.id} className="px-5 py-3 flex items-start gap-3">
-                    <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium">{qc.testName || qc.testCode}</p>
-                      <p className="text-xs text-muted-foreground">
-                        Lot: {qc.lotNumber || 'N/A'} • Expected: {qc.expectedValue} • Measured: {qc.actualValue}
-                      </p>
-                      <p className="text-xs text-red-600 mt-0.5">
-                        Violation recorded {new Date(qc.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                      </p>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="px-5 py-8 text-center text-muted-foreground text-sm">
-                  <CheckCircle className="w-8 h-8 text-emerald-500/60 mx-auto mb-1.5" />
-                  No QC failures. All control runs are within Westgard tolerance.
-                </div>
               )}
             </div>
           </div>
-        </TabsContent>
-      </Tabs>
+        )}
 
-      {/* ───────── INLINE PHLEBOTOMY DRAW MODAL ───────── */}
+        {/* Pulse row */}
+        <StatGrid>
+          <StatTile
+            label="STAT orders"
+            value={statCount}
+            icon={AlertTriangle}
+            tone={statCount > 0 ? 'critical' : 'default'}
+            hint={priorityFilter === 'stat' ? 'Filter on' : 'Click to filter'}
+            active={priorityFilter === 'stat'}
+            onClick={() => setPriorityFilter(priorityFilter === 'stat' ? 'all' : 'stat')}
+          />
+          <StatTile
+            label="Pending draws"
+            value={pendingOrders?.length || 0}
+            icon={TestTube}
+            hint="Stage 1"
+            active={activeTab === 'collection'}
+            onClick={() => setActiveTab('collection')}
+          />
+          <StatTile
+            label="In processing"
+            value={processingOrders?.length || 0}
+            icon={FlaskConical}
+            hint="Stage 2"
+            active={activeTab === 'processing'}
+            onClick={() => setActiveTab('processing')}
+          />
+          <StatTile
+            label="To verify"
+            value={pendingVerification?.length || 0}
+            icon={ClipboardCheck}
+            tone={hasCritical ? 'critical' : 'default'}
+            hint={hasCritical ? `${criticalResults.length} critical` : 'Stage 3'}
+            active={activeTab === 'verification'}
+            onClick={() => setActiveTab('verification')}
+          />
+          <StatTile
+            label="Analyzers online"
+            value={
+              <>
+                {onlineMachines}
+                <span className="text-sm font-normal text-muted-foreground">/{machines?.length || 0}</span>
+              </>
+            }
+            icon={Cpu}
+            tone={(machines?.length || 0) > 0 && onlineMachines === 0 ? 'warning' : 'default'}
+            active={activeTab === 'analyzers'}
+            onClick={() => setActiveTab('analyzers')}
+          />
+          <StatTile
+            label="Avg turnaround"
+            value={avgTurnaround ? `${avgTurnaround} min` : '—'}
+            icon={Timer}
+            hint={`${completedToday} completed today`}
+          />
+        </StatGrid>
+
+        {/* Workbench */}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+          {/* Toolbar: filter + tabs */}
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex max-w-xl flex-1 items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Filter by patient, order # or test"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="h-9 pl-8 text-sm"
+                />
+              </div>
+              {searchTerm && (
+                <Button variant="ghost" size="sm" onClick={() => setSearchTerm('')} className="h-9 px-2">
+                  Clear
+                </Button>
+              )}
+              <Select value={priorityFilter} onValueChange={(v: any) => setPriorityFilter(v)}>
+                <SelectTrigger className="h-9 w-36 text-sm">
+                  <SelectValue placeholder="Priority" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All priorities</SelectItem>
+                  <SelectItem value="stat">STAT only</SelectItem>
+                  <SelectItem value="urgent">Urgent only</SelectItem>
+                  <SelectItem value="routine">Routine only</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 lg:justify-end">
+              <TabsList className="h-9">
+                <TabsTrigger value="collection" className="h-7 gap-1.5 text-sm">
+                  Draws
+                  <TabCount value={pendingOrders?.length || 0} />
+                </TabsTrigger>
+                <TabsTrigger value="processing" className="h-7 gap-1.5 text-sm">
+                  Processing
+                  <TabCount value={processingOrders?.length || 0} />
+                </TabsTrigger>
+                <TabsTrigger value="verification" className="h-7 gap-1.5 text-sm">
+                  Verify
+                  <TabCount value={pendingVerification?.length || 0} critical={hasCritical} />
+                </TabsTrigger>
+                <TabsTrigger value="analyzers" className="h-7 gap-1.5 text-sm">
+                  Analyzers &amp; QC
+                </TabsTrigger>
+              </TabsList>
+
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 gap-1.5"
+                onClick={() => navigate('/lab/completed-orders')}
+                title="View all completed and released lab orders"
+              >
+                <CheckCircle className="h-4 w-4 text-muted-foreground" />
+                <span className="hidden sm:inline">Completed</span>
+              </Button>
+            </div>
+          </div>
+
+          {/* Stage 1: Sample draws */}
+          <TabsContent value="collection" className="mt-0">
+            <Panel
+              title="Sample draws"
+              description="Paid lab orders waiting for sample collection"
+              count={filteredCollectionOrders.length}
+              flush
+              actions={
+                <>
+                  <Button variant="ghost" size="sm" className="gap-1.5" onClick={() => refetchPending()}>
+                    <RefreshCw className={cn('h-4 w-4', pendingLoading && 'animate-spin')} />
+                    Refresh
+                  </Button>
+                  <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate('/lab/collect')}>
+                    Phlebotomy desk <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </>
+              }
+            >
+              {pendingLoading ? (
+                <LoadingRows label="Loading pending orders" />
+              ) : filteredCollectionOrders.length === 0 ? (
+                <EmptyState
+                  icon={TestTube}
+                  title="No samples to draw"
+                  description={
+                    searchTerm
+                      ? 'No orders match your filter.'
+                      : 'Doctor lab orders appear here once reception confirms payment.'
+                  }
+                />
+              ) : (
+                <div className="max-h-[580px] overflow-y-auto">
+                  {filteredCollectionOrders.map((order: any) => {
+                    const patientName = getPatientName(order);
+                    const orderId = getOrderId(order);
+                    const orderNum = getOrderNumber(order);
+                    const tests = getOrderTests(order);
+                    const panelSummary = getGroupedTestsByPanel(order);
+                    const isStat = order.priority === 'stat';
+                    const isUrgent = order.priority === 'urgent';
+
+                    return (
+                      <WorkRow key={orderId} tone={isStat ? 'critical' : isUrgent ? 'warning' : 'default'}>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium text-foreground">{patientName}</span>
+                            <OrderNumber value={orderNum} />
+                            <PriorityBadge priority={order.priority} />
+                            {order.createdAt && (
+                              <span className="flex items-center gap-1 text-xs tabular-nums text-muted-foreground">
+                                <Clock className="h-3 w-3" />
+                                {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 truncate text-xs text-muted-foreground">
+                            {panelSummary || `${tests.length} tests`}
+                          </p>
+                          <TestCodes tests={tests} max={4} />
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
+                          <Button size="sm" className="gap-1.5" onClick={() => openCollectDialog(order)}>
+                            <TestTube className="h-4 w-4" />
+                            Draw sample
+                          </Button>
+                        </div>
+                      </WorkRow>
+                    );
+                  })}
+                </div>
+              )}
+            </Panel>
+          </TabsContent>
+
+          {/* Stage 2: Processing */}
+          <TabsContent value="processing" className="mt-0">
+            <Panel
+              title="Processing"
+              description="Collected samples on an analyzer or at the bench"
+              count={filteredProcessingOrders.length}
+              flush
+              actions={
+                <>
+                  <Button variant="ghost" size="sm" className="gap-1.5" onClick={() => refetchProcessing()}>
+                    <RefreshCw className={cn('h-4 w-4', processingLoading && 'animate-spin')} />
+                    Refresh
+                  </Button>
+                  <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate('/lab/processing')}>
+                    Results entry <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </>
+              }
+            >
+              {processingLoading ? (
+                <LoadingRows label="Loading samples in processing" />
+              ) : filteredProcessingOrders.length === 0 ? (
+                <EmptyState
+                  icon={FlaskConical}
+                  title="Nothing in processing"
+                  description="Draw samples first, then send them to an analyzer or enter bench results."
+                />
+              ) : (
+                <div className="max-h-[580px] overflow-y-auto">
+                  {filteredProcessingOrders.map((order: any) => {
+                    const patientName = getPatientName(order);
+                    const orderId = getOrderId(order);
+                    const orderNum = getOrderNumber(order);
+                    const tests = getOrderTests(order);
+                    const panelSummary = getGroupedTestsByPanel(order);
+                    const isStat = order.priority === 'stat';
+
+                    return (
+                      <WorkRow key={orderId} tone={isStat ? 'critical' : 'default'}>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium text-foreground">{patientName}</span>
+                            <OrderNumber value={orderNum} />
+                            <PriorityBadge priority={order.priority} />
+                            <Badge variant="info">In testing</Badge>
+                          </div>
+                          <p className="mt-1 truncate text-xs text-muted-foreground">
+                            {panelSummary || `${tests.length} tests`}
+                          </p>
+                          <TestCodes tests={tests} />
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="gap-1.5"
+                            onClick={() => openSendToAnalyzer(order)}
+                            title="Send the worklist to a connected analyzer"
+                          >
+                            <Send className="h-4 w-4" />
+                            Send to analyzer
+                          </Button>
+                          <Button
+                            size="sm"
+                            className="gap-1.5"
+                            onClick={() => navigate(`/lab/processing?order=${orderId}`)}
+                          >
+                            <FileText className="h-4 w-4" />
+                            Enter results
+                          </Button>
+                        </div>
+                      </WorkRow>
+                    );
+                  })}
+                </div>
+              )}
+            </Panel>
+          </TabsContent>
+
+          {/* Stage 3: Verification */}
+          <TabsContent value="verification" className="mt-0">
+            <Panel
+              title="Verification"
+              description="Review critical values before releasing results to doctors"
+              count={filteredVerificationResults.length}
+              flush
+              actions={
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5"
+                    disabled={isBulkVerifying || filteredVerificationResults.length === 0}
+                    onClick={handleVerifyAllNormal}
+                    title="Verify every pending result that is within the normal range"
+                  >
+                    {isBulkVerifying ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <CheckCheck className="h-4 w-4" />
+                    )}
+                    Verify all normal
+                  </Button>
+                  <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate('/lab/verify-results')}>
+                    Verification desk <ArrowRight className="h-4 w-4" />
+                  </Button>
+                </>
+              }
+            >
+              {filteredVerificationResults.length === 0 ? (
+                <EmptyState
+                  icon={CheckCircle}
+                  title="All results verified"
+                  description="Released results are visible to doctors in their consultation workspace."
+                />
+              ) : (
+                <div className="max-h-[580px] overflow-y-auto">
+                  {filteredVerificationResults.map((result: any) => {
+                    const resId = result.id || result._id;
+                    const isCritical = result.flag === 'critical_high' || result.flag === 'critical_low';
+                    const isAbnormal = result.flag === 'high' || result.flag === 'low';
+                    const patientName =
+                      result.orders?.patientId?.fullName ||
+                      result.patientName ||
+                      (result.patient ? `${result.patient.firstName || ''} ${result.patient.lastName || ''}`.trim() : 'Patient');
+
+                    return (
+                      <WorkRow
+                        key={resId}
+                        tone={isCritical ? 'critical' : 'default'}
+                        className={cn('md:flex-row md:items-center', isCritical && 'bg-critical/5')}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium text-foreground">{result.testName || result.testCode}</span>
+                            <OrderNumber value={result.testCode} plain />
+                            <span className="text-xs text-muted-foreground">{patientName}</span>
+                            {isCritical && (
+                              <Badge variant="critical" className="gap-1">
+                                <AlertCircle className="h-3 w-3" />
+                                Critical
+                              </Badge>
+                            )}
+                            {isAbnormal && !isCritical && (
+                              <Badge variant="warning">{result.flag === 'high' ? 'High' : 'Low'}</Badge>
+                            )}
+                            {!result.flag || result.flag === 'normal' ? <Badge variant="neutral">Normal</Badge> : null}
+                          </div>
+
+                          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                            <div>
+                              <span className="text-muted-foreground">Value </span>
+                              <span
+                                className={cn(
+                                  'rounded px-1.5 py-0.5 font-mono text-sm font-semibold tabular-nums',
+                                  isCritical
+                                    ? 'bg-critical/10 text-critical'
+                                    : isAbnormal
+                                    ? 'bg-warning/10 text-warning'
+                                    : 'bg-muted text-foreground',
+                                )}
+                              >
+                                {result.value} {result.unit || ''}
+                              </span>
+                            </div>
+                            {result.referenceRange && (
+                              <div className="text-muted-foreground">
+                                Ref <span className="font-mono text-foreground">{result.referenceRange}</span>
+                              </div>
+                            )}
+                            {result.createdAt && (
+                              <div className="tabular-nums text-muted-foreground">
+                                Entered {new Date(result.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2 self-end md:self-center">
+                          <Button
+                            size="sm"
+                            variant={isCritical ? 'destructive' : 'default'}
+                            className="gap-1.5"
+                            disabled={verifyingId === resId}
+                            onClick={() => handleVerifySingle(result)}
+                          >
+                            {verifyingId === resId ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Check className="h-4 w-4" />
+                            )}
+                            Verify &amp; release
+                          </Button>
+                        </div>
+                      </WorkRow>
+                    );
+                  })}
+                </div>
+              )}
+            </Panel>
+          </TabsContent>
+
+          {/* Analyzers & QC */}
+          <TabsContent value="analyzers" className="mt-0 space-y-4">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <Panel
+                title="Analyzers"
+                description="ASTM / HL7 machine connections"
+                actions={
+                  <StatusDot
+                    tone={
+                      (machines?.length || 0) === 0
+                        ? 'default'
+                        : onlineMachines === 0
+                        ? 'critical'
+                        : onlineMachines < (machines?.length || 0)
+                        ? 'warning'
+                        : 'success'
+                    }
+                  >
+                    <span className="tabular-nums">
+                      {onlineMachines} of {machines?.length || 0} online
+                    </span>
+                  </StatusDot>
+                }
+              >
+                <div className="grid grid-cols-1 gap-3">
+                  {machines?.map(machine => (
+                    <MachineStatusCard key={machine.id} machine={machine as any} />
+                  ))}
+                  {(!machines || machines.length === 0) && (
+                    <EmptyState
+                      icon={Cpu}
+                      title="No analyzers configured"
+                      description="Add analyzers in the machine settings to see them here."
+                      className="py-6"
+                    />
+                  )}
+                </div>
+              </Panel>
+
+              <LiveConnectionMonitor />
+            </div>
+
+            <Panel
+              title="Quality control"
+              description="Recent control violations"
+              count={Array.isArray(qcResults) ? qcResults.length : 0}
+              flush
+              actions={
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate('/lab/qc')}>
+                  QC data entry <ArrowRight className="h-4 w-4" />
+                </Button>
+              }
+            >
+              <div className="max-h-64 overflow-y-auto">
+                {Array.isArray(qcResults) && qcResults.length > 0 ? (
+                  qcResults.map((qc: any) => (
+                    <ListRow
+                      key={qc._id || qc.id}
+                      tone="critical"
+                      leading={<AlertCircle className="h-4 w-4 shrink-0 text-critical" />}
+                      title={qc.testName || qc.testCode}
+                      meta={
+                        <>
+                          Lot {qc.lotNumber || 'N/A'} · Expected {qc.expectedValue} · Measured {qc.actualValue} · Recorded{' '}
+                          {new Date(qc.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        </>
+                      }
+                      trailing={<Badge variant="critical">Violation</Badge>}
+                    />
+                  ))
+                ) : (
+                  <EmptyState
+                    icon={CheckCircle}
+                    title="No QC failures"
+                    description="All control runs are within Westgard limits."
+                    className="py-8"
+                  />
+                )}
+              </div>
+            </Panel>
+          </TabsContent>
+        </Tabs>
+      </div>
+
+      {/* Sample draw dialog */}
       <Dialog open={collectModalOpen} onOpenChange={setCollectModalOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <TestTube className="w-5 h-5 text-primary" />
-              Phlebotomy Sample Collection
-            </DialogTitle>
+            <DialogTitle>Record sample draw</DialogTitle>
             <DialogDescription>
-              Record sample draw, generate barcode tube label, and transition order into processing.
+              Record the draw, generate a tube barcode and move the order to processing.
             </DialogDescription>
           </DialogHeader>
 
           {orderToCollect && (
             <div className="space-y-4 py-2">
-              <div className="rounded-lg border bg-muted/40 p-3 space-y-1 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Patient:</span>
-                  <span className="font-semibold text-foreground">{getPatientName(orderToCollect)}</span>
+              <dl className="space-y-1.5 rounded-lg border bg-muted/40 p-3 text-xs">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">Patient</dt>
+                  <dd className="font-medium text-foreground">{getPatientName(orderToCollect)}</dd>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Order #:</span>
-                  <span className="font-mono text-foreground">#{getOrderNumber(orderToCollect)}</span>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">Order #</dt>
+                  <dd className="font-mono text-foreground">#{getOrderNumber(orderToCollect)}</dd>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Priority:</span>
-                  <Badge variant="outline" className="text-[10px] h-4.5">
-                    {getOrderPriority(orderToCollect)}
-                  </Badge>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-muted-foreground">Priority</dt>
+                  <dd>
+                    <PriorityBadge priority={orderToCollect.priority} />
+                  </dd>
                 </div>
-                <div className="pt-1 border-t flex justify-between">
-                  <span className="text-muted-foreground">Tests:</span>
-                  <span className="font-medium text-foreground truncate max-w-[200px]">
+                <div className="flex justify-between gap-3 border-t pt-1.5">
+                  <dt className="text-muted-foreground">Tests</dt>
+                  <dd className="max-w-[200px] truncate font-medium text-foreground">
                     {getGroupedTestsByPanel(orderToCollect)}
-                  </span>
+                  </dd>
                 </div>
-              </div>
+              </dl>
 
               {!collectedResult ? (
                 <div className="space-y-3">
                   <div>
-                    <label className="text-xs font-semibold text-foreground block mb-1.5">
-                      Specimen Tube / Container Type
-                    </label>
+                    <label className="mb-1.5 block text-sm font-medium text-foreground">Tube or container</label>
                     <Select value={sampleType} onValueChange={setSampleType}>
-                      <SelectTrigger className="text-xs h-9">
+                      <SelectTrigger className="h-9 text-sm">
                         <SelectValue placeholder="Select tube type" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="blood_edta">🟣 Whole Blood — EDTA (Lavender Top)</SelectItem>
-                        <SelectItem value="blood_plain">🔴 Serum — Plain / Clot Activator (Red Top)</SelectItem>
-                        <SelectItem value="blood_citrate">🔵 Coagulation — Sodium Citrate (Light Blue Top)</SelectItem>
-                        <SelectItem value="blood_heparin">🟢 Plasma — Lithium Heparin (Green Top)</SelectItem>
-                        <SelectItem value="blood_fluoride">⚪ Glucose — Sodium Fluoride (Grey Top)</SelectItem>
-                        <SelectItem value="urine_sterile">🟡 Urine — Sterile Universal Container</SelectItem>
-                        <SelectItem value="stool_container">🟤 Stool — Specimen Container</SelectItem>
-                        <SelectItem value="swab_sterile">🔘 Swab — Sterile Transport Medium</SelectItem>
-                        <SelectItem value="sputum_sterile">⚪ Sputum — Wide-Mouth Sterile Cup</SelectItem>
+                        <SelectItem value="blood_edta">Whole blood: EDTA (lavender top)</SelectItem>
+                        <SelectItem value="blood_plain">Serum: plain / clot activator (red top)</SelectItem>
+                        <SelectItem value="blood_citrate">Coagulation: sodium citrate (light blue top)</SelectItem>
+                        <SelectItem value="blood_heparin">Plasma: lithium heparin (green top)</SelectItem>
+                        <SelectItem value="blood_fluoride">Glucose: sodium fluoride (grey top)</SelectItem>
+                        <SelectItem value="urine_sterile">Urine: sterile universal container</SelectItem>
+                        <SelectItem value="stool_container">Stool: specimen container</SelectItem>
+                        <SelectItem value="swab_sterile">Swab: sterile transport medium</SelectItem>
+                        <SelectItem value="sputum_sterile">Sputum: wide-mouth sterile cup</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-foreground block mb-1.5">
-                      Phlebotomy Notes (Optional)
-                    </label>
+                    <label className="mb-1.5 block text-sm font-medium text-foreground">Notes (optional)</label>
                     <Input
-                      placeholder="e.g. Fasting confirmed, left antecubital fossa..."
+                      placeholder="e.g. Fasting confirmed, left antecubital fossa"
                       value={sampleNotes}
                       onChange={(e) => setSampleNotes(e.target.value)}
-                      className="text-xs h-9"
+                      className="h-9 text-sm"
                     />
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl border-2 border-emerald-500/40 bg-emerald-50/50 dark:bg-emerald-950/20 p-4 text-center space-y-3">
-                  <CheckCircle className="w-10 h-10 text-emerald-600 mx-auto" />
+                <div className="space-y-3 rounded-lg border border-success/30 bg-success/5 p-4 text-center">
+                  <CheckCircle className="mx-auto h-6 w-6 text-success" />
                   <div>
-                    <p className="font-bold text-sm text-emerald-950 dark:text-emerald-200">
-                      Specimen Draw Confirmed
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Sample barcode label ready for tube application
-                    </p>
+                    <p className="text-sm font-semibold text-foreground">Sample drawn</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">Barcode label is ready for the tube</p>
                   </div>
-                  <div className="bg-white dark:bg-slate-900 border rounded-lg p-3 font-mono text-center shadow-inner">
-                    <p className="text-[10px] uppercase text-muted-foreground tracking-wider mb-1">LIS Specimen ID</p>
-                    <p className="text-xl font-extrabold text-foreground tracking-widest">
+                  <div className="rounded-md border bg-card p-3 text-center">
+                    <p className="mb-1 text-xs text-muted-foreground">Specimen ID</p>
+                    <p className="font-mono text-xl font-semibold tracking-wider text-foreground">
                       {collectedResult.barcode}
                     </p>
                   </div>
@@ -1173,30 +945,30 @@ export default function LabDashboardPage() {
                 </Button>
                 <Button
                   size="sm"
-                  className="gap-1.5 font-medium"
+                  className="gap-1.5"
                   disabled={createSample.isPending || collectOrder.isPending}
                   onClick={handleConfirmCollection}
                 >
                   {createSample.isPending || collectOrder.isPending ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Check className="w-3.5 h-3.5" />
+                    <Check className="h-4 w-4" />
                   )}
-                  Confirm Draw & Generate Barcode
+                  Confirm draw
                 </Button>
               </>
             ) : (
-              <div className="w-full flex items-center justify-between gap-2">
+              <div className="flex w-full items-center justify-between gap-2">
                 <Button
                   variant="outline"
                   size="sm"
-                  className="text-xs gap-1"
+                  className="gap-1.5"
                   onClick={() => {
                     toast.success(`Printing barcode label for ${collectedResult.barcode}`);
                   }}
                 >
-                  <Printer className="w-3.5 h-3.5" />
-                  Print Tube Label
+                  <Printer className="h-4 w-4" />
+                  Print tube label
                 </Button>
                 <Button
                   size="sm"
@@ -1214,7 +986,7 @@ export default function LabDashboardPage() {
         </DialogContent>
       </Dialog>
 
-      {/* ───────── SEND TO ANALYZER DIALOG ───────── */}
+      {/* Send to analyzer dialog */}
       {analyzerOrder && (
         <SendToAnalyzerDialog
           open={analyzerDialogOpen}
@@ -1225,5 +997,88 @@ export default function LabDashboardPage() {
         />
       )}
     </RoleLayout>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Local presentation helpers                                          */
+/* ------------------------------------------------------------------ */
+
+const toneBar: Record<Tone, string> = {
+  default: '',
+  success: 'bg-success',
+  warning: 'bg-warning',
+  critical: 'bg-critical',
+  info: 'bg-info',
+};
+
+/** Work-queue row with a thin status bar on the left (matches ListRow). */
+function WorkRow({ tone = 'default', className, children }: { tone?: Tone; className?: string; children: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        'relative flex flex-col justify-between gap-3 border-b px-4 py-3 last:border-b-0 hover:bg-muted/40 sm:flex-row sm:items-center',
+        className,
+      )}
+    >
+      {tone !== 'default' && (
+        <span className={cn('absolute inset-y-2 left-0 w-0.5 rounded-full', toneBar[tone])} aria-hidden />
+      )}
+      {children}
+    </div>
+  );
+}
+
+function PriorityBadge({ priority }: { priority?: string }) {
+  if (priority === 'stat') return <Badge variant="critical">STAT</Badge>;
+  if (priority === 'urgent') return <Badge variant="warning">Urgent</Badge>;
+  const label = priority ? priority.charAt(0).toUpperCase() + priority.slice(1) : 'Routine';
+  return <Badge variant="neutral">{label}</Badge>;
+}
+
+function OrderNumber({ value, plain }: { value?: string; plain?: boolean }) {
+  if (!value) return null;
+  return (
+    <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+      {plain ? value : `#${value}`}
+    </span>
+  );
+}
+
+function TestCodes({ tests, max }: { tests: any[]; max?: number }) {
+  const shown = max ? tests.slice(0, max) : tests;
+  if (shown.length === 0) return null;
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+      {shown.map((t: any, idx: number) => (
+        <span key={idx} className="rounded border bg-muted/50 px-1.5 py-0.5 font-mono text-xs text-foreground">
+          {t.testCode || t.name}
+        </span>
+      ))}
+      {max && tests.length > max && <span className="text-xs text-muted-foreground">+{tests.length - max} more</span>}
+    </div>
+  );
+}
+
+function TabCount({ value, critical }: { value: number; critical?: boolean }) {
+  if (value <= 0) return null;
+  return (
+    <span
+      className={cn(
+        'rounded-md px-1.5 text-xs font-medium tabular-nums',
+        critical ? 'bg-critical/10 text-critical' : 'bg-muted text-muted-foreground',
+      )}
+    >
+      {value}
+    </span>
+  );
+}
+
+function LoadingRows({ label }: { label: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-2 py-12">
+      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+      <p className="text-xs text-muted-foreground">{label}</p>
+    </div>
   );
 }

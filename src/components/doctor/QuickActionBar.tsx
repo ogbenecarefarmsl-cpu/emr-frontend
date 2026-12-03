@@ -39,19 +39,19 @@ export function QuickActionBar({
   const disabled = isReadOnly || !canWriteConsultation;
 
   return (
-    <div className="shrink-0 bg-slate-50 border-b border-slate-200 px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs select-none">
+    <div className="shrink-0 border-b bg-card px-3 py-1.5 sm:px-4 flex flex-wrap items-center justify-between gap-2 text-xs select-none">
       {/* 1-Click Order Buttons */}
-      <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 max-w-full">
+      <div className="flex max-w-full items-center gap-1.5 overflow-x-auto py-0.5">
         <Button
           type="button"
           size="sm"
           variant="outline"
           onClick={onOpenPrescribe}
           disabled={disabled}
-          className="h-7.5 px-2.5 text-xs font-medium bg-white text-slate-800 border-slate-300 hover:border-blue-400 hover:bg-blue-50/50 hover:text-blue-700 shadow-2xs gap-1.5 shrink-0"
+          className="h-8 shrink-0 gap-1.5 px-2.5 text-xs font-medium"
         >
-          <Pill className="h-3.5 w-3.5 text-teal-700" />
-          <span>+ Prescribe (CAF)</span>
+          <Pill className="h-3.5 w-3.5 text-muted-foreground" />
+          <span>Prescribe</span>
         </Button>
 
         <Button
@@ -60,10 +60,10 @@ export function QuickActionBar({
           variant="outline"
           onClick={onOpenRdt}
           disabled={disabled}
-          className="h-7.5 px-2.5 text-xs font-medium bg-white text-slate-800 border-slate-200 hover:border-teal-400 hover:bg-teal-50/50 hover:text-teal-800 shadow-2xs gap-1.5 shrink-0"
+          className="h-8 shrink-0 gap-1.5 px-2.5 text-xs font-medium"
         >
-          <FlaskConical className="h-3.5 w-3.5 text-amber-600" />
-          <span>+ Bedside RDT</span>
+          <FlaskConical className="h-3.5 w-3.5 text-muted-foreground" />
+          <span>Bedside rapid test</span>
         </Button>
 
         <Button
@@ -72,10 +72,10 @@ export function QuickActionBar({
           variant="outline"
           onClick={onOpenLab}
           disabled={disabled}
-          className="h-7.5 px-2.5 text-xs font-medium bg-white text-slate-800 border-slate-200 hover:border-teal-400 hover:bg-teal-50/50 hover:text-teal-800 shadow-2xs gap-1.5 shrink-0"
+          className="h-8 shrink-0 gap-1.5 px-2.5 text-xs font-medium"
         >
-          <FlaskConical className="h-3.5 w-3.5 text-sky-600" />
-          <span>+ Lab Order (LIS)</span>
+          <FlaskConical className="h-3.5 w-3.5 text-muted-foreground" />
+          <span>Lab order</span>
         </Button>
 
         <Button
@@ -84,18 +84,18 @@ export function QuickActionBar({
           variant="outline"
           onClick={onOpenTreatmentPlan}
           disabled={disabled}
-          className="h-7.5 px-2.5 text-xs font-medium bg-white text-slate-800 border-slate-300 hover:border-purple-400 hover:bg-purple-50/50 hover:text-purple-700 shadow-2xs gap-1.5 shrink-0"
+          className="h-8 shrink-0 gap-1.5 px-2.5 text-xs font-medium"
         >
-          <ClipboardList className="h-3.5 w-3.5 text-purple-600" />
-          <span>+ Plan</span>
+          <ClipboardList className="h-3.5 w-3.5 text-muted-foreground" />
+          <span>Treatment plan</span>
           {treatmentPlansCount > 0 && (
-            <Badge variant="secondary" className="h-4 min-w-4 px-1 text-[9px] bg-purple-100 text-purple-800">
+            <Badge variant="neutral" className="px-1.5 py-0 tabular-nums">
               {treatmentPlansCount}
             </Badge>
           )}
         </Button>
 
-        <div className="h-4 w-px bg-slate-200 shrink-0 mx-0.5" />
+        <div className="mx-0.5 h-4 w-px shrink-0 bg-border" />
 
         <Button
           type="button"
@@ -103,9 +103,9 @@ export function QuickActionBar({
           variant="ghost"
           onClick={onOpenAdmit}
           disabled={disabled}
-          className="h-7.5 px-2 text-xs text-slate-700 hover:text-slate-900 gap-1 shrink-0"
+          className="h-8 shrink-0 gap-1 px-2 text-xs"
         >
-          <BedDouble className="h-3.5 w-3.5 text-slate-500" />
+          <BedDouble className="h-3.5 w-3.5 text-muted-foreground" />
           <span>Admit</span>
         </Button>
 
@@ -115,34 +115,34 @@ export function QuickActionBar({
           variant="ghost"
           onClick={onOpenRefer}
           disabled={disabled}
-          className="h-7.5 px-2 text-xs text-slate-700 hover:text-slate-900 gap-1 shrink-0"
+          className="h-8 shrink-0 gap-1 px-2 text-xs"
         >
-          <Send className="h-3.5 w-3.5 text-slate-500" />
+          <Send className="h-3.5 w-3.5 text-muted-foreground" />
           <span>Refer</span>
         </Button>
       </div>
 
       {/* Right alerts & ledger summary */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex shrink-0 items-center gap-2">
         {consultationPaymentBlocked && (
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded">
-            <AlertTriangle className="h-3 w-3" /> Consultation Unpaid (Pay at Reception)
-          </span>
+          <Badge variant="critical" className="gap-1">
+            <AlertTriangle className="h-3 w-3" /> Consultation unpaid (pay at reception)
+          </Badge>
         )}
 
         {hasAbnormalResults && onOpenResultsTab && (
           <button
             type="button"
             onClick={onOpenResultsTab}
-            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-red-700 bg-red-100/80 hover:bg-red-200/80 border border-red-300 px-2.5 py-0.5 rounded-full transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-critical/30 bg-critical/10 px-2.5 py-0.5 text-xs font-medium text-critical transition-colors hover:bg-critical/15"
           >
-            <ShieldAlert className="h-3 w-3 text-red-600" />
-            <span>{abnormalResultsCount} Abnormal Lab Flag{abnormalResultsCount > 1 ? 's' : ''}</span>
+            <ShieldAlert className="h-3 w-3" />
+            <span>{abnormalResultsCount} abnormal lab flag{abnormalResultsCount > 1 ? 's' : ''}</span>
           </button>
         )}
 
         {activeOrdersCount > 0 && (
-          <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">
+          <span className="hidden text-xs text-muted-foreground tabular-nums sm:inline">
             {activeOrdersCount} order{activeOrdersCount !== 1 ? 's' : ''} in visit
           </span>
         )}

@@ -47,7 +47,7 @@ export function MachineStatusCard({ machine }: MachineStatusCardProps) {
         <div className="flex items-center gap-2">
           <Wifi className="w-3.5 h-3.5" />
           <span>{machine.ipAddress}:{machine.port}</span>
-          <span className="px-1.5 py-0.5 bg-muted rounded text-[10px] font-medium">{machine.protocol}</span>
+          <span className="px-1.5 py-0.5 bg-muted rounded text-xs font-medium">{machine.protocol}</span>
         </div>
         <div className="flex items-center gap-2">
           <Clock className="w-3.5 h-3.5" />
@@ -59,12 +59,12 @@ export function MachineStatusCard({ machine }: MachineStatusCardProps) {
         <p className="text-xs text-muted-foreground mb-1">Supported Tests</p>
         <div className="flex flex-wrap gap-1">
           {machine.testsSupported.slice(0, 4).map(test => (
-            <span key={test} className="px-2 py-0.5 bg-accent rounded text-[10px] font-medium">
+            <span key={test} className="px-2 py-0.5 bg-accent rounded text-xs font-medium">
               {test}
             </span>
           ))}
           {machine.testsSupported.length > 4 && (
-            <span className="px-2 py-0.5 bg-muted rounded text-[10px]">
+            <span className="px-2 py-0.5 bg-muted rounded text-xs">
               +{machine.testsSupported.length - 4}
             </span>
           )}

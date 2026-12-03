@@ -2,7 +2,8 @@ import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { RoleLayout } from '@/components/layout/RoleLayout';
-import { MetricCard } from '@/components/dashboard/MetricCard';
+import { StatGrid, StatTile, Panel, ListRow, EmptyState } from '@/components/dashboard/DashboardKit';
+import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/AuthContext';
 import { inventoryAPI } from '@/services/api';
 import { medicationService } from '@/services/medicationService';
@@ -178,281 +179,228 @@ export default function InventoryDashboard() {
   });
 
   const formatCurrency = (n: number) => `Le ${Number(n || 0).toLocaleString()}`;
+  const tabTriggerClass =
+    'rounded-none text-sm data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none';
 
   return (
     <RoleLayout
       title="Inventory"
-      subtitle="Stock management, supplier relations, and pharmacy inventory"
+      subtitle="Stock levels, expiry and suppliers"
       role="inventory_manager"
       userName={profile?.fullName}
     >
-      {/* Metrics */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
-        <MetricCard title="Total SKUs" value={dashboard?.totalMedications || 0} icon={Package} />
-        <MetricCard
-          title="Low Stock"
-          value={dashboard?.lowStockCount || 0}
-          icon={AlertTriangle}
-          variant={(dashboard?.lowStockCount || 0) > 0 ? 'warning' : 'default'}
-        />
-        <MetricCard
-          title="Expiring (90d)"
-          value={dashboard?.expiringSoonCount || 0}
-          icon={Clock}
-          variant={(dashboard?.expiringSoonCount || 0) > 0 ? 'warning' : 'default'}
-        />
-        <MetricCard
-          title="Expired"
-          value={expiredItems.length}
-          icon={Trash2}
-          variant={expiredItems.length > 0 ? 'critical' : 'default'}
-        />
-        <MetricCard
-          title="Stock Value"
-          value={formatCurrency(dashboard?.stockValue || 0)}
-          icon={TrendingUp}
-        />
-      </div>
+      <div className="mb-4 space-y-4">
+        {/* Metrics */}
+        <StatGrid>
+          <StatTile label="Total items" value={dashboard?.totalMedications || 0} icon={Package} />
+          <StatTile
+            label="Low stock"
+            value={dashboard?.lowStockCount || 0}
+            icon={AlertTriangle}
+            tone={(dashboard?.lowStockCount || 0) > 0 ? 'warning' : 'default'}
+          />
+          <StatTile
+            label="Expiring in 90 days"
+            value={dashboard?.expiringSoonCount || 0}
+            icon={Clock}
+            tone={(dashboard?.expiringSoonCount || 0) > 0 ? 'warning' : 'default'}
+          />
+          <StatTile
+            label="Expired"
+            value={expiredItems.length}
+            icon={Trash2}
+            tone={expiredItems.length > 0 ? 'critical' : 'default'}
+          />
+          <StatTile label="Stock value" value={formatCurrency(dashboard?.stockValue || 0)} icon={TrendingUp} />
+        </StatGrid>
 
-      {/* Quick actions */}
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-6">
-        <button
-          onClick={() => setReceiveOpen(true)}
-          className="group flex flex-col items-center justify-center gap-2.5 p-5 rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 hover:bg-primary hover:border-primary transition-all"
-        >
-          <div className="w-12 h-12 rounded-xl bg-primary/10 group-hover:bg-white/20 flex items-center justify-center transition-colors">
-            <ArrowUpCircle className="w-6 h-6 text-primary group-hover:text-white transition-colors" />
-          </div>
-          <span className="text-sm font-semibold text-primary group-hover:text-white">Receive Stock</span>
-        </button>
-        <button
-          onClick={() => setAdjustOpen(true)}
-          className="group flex flex-col items-center justify-center gap-2.5 p-5 rounded-xl border bg-card hover:bg-secondary transition-all"
-        >
-          <div className="w-12 h-12 rounded-xl bg-muted group-hover:bg-primary/10 flex items-center justify-center transition-colors">
-            <Boxes className="w-6 h-6 text-muted-foreground group-hover:text-primary transition-colors" />
-          </div>
-          <span className="text-sm font-semibold">Adjust Stock</span>
-        </button>
-        <button
-          onClick={() => setSupplierOpen(true)}
-          className="group flex flex-col items-center justify-center gap-2.5 p-5 rounded-xl border bg-card hover:bg-secondary transition-all"
-        >
-          <div className="w-12 h-12 rounded-xl bg-muted group-hover:bg-primary/10 flex items-center justify-center transition-colors">
-            <Building2 className="w-6 h-6 text-muted-foreground group-hover:text-primary transition-colors" />
-          </div>
-          <span className="text-sm font-semibold">Add Supplier</span>
-        </button>
+        {/* Quick actions */}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={() => setReceiveOpen(true)} className="gap-1.5">
+            <ArrowUpCircle className="h-4 w-4" />
+            Receive stock
+          </Button>
+          <Button variant="outline" onClick={() => setAdjustOpen(true)} className="gap-1.5">
+            <Boxes className="h-4 w-4" />
+            Adjust stock
+          </Button>
+          <Button variant="outline" onClick={() => setSupplierOpen(true)} className="gap-1.5">
+            <Building2 className="h-4 w-4" />
+            Add supplier
+          </Button>
+        </div>
       </div>
 
       <Tabs defaultValue="low-stock" className="w-full">
-        <TabsList className="bg-transparent border-b w-full justify-start rounded-none h-auto p-0">
-          <TabsTrigger value="low-stock" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
-            Low Stock
-            {lowStock.length > 0 && <Badge variant="destructive" className="ml-2">{lowStock.length}</Badge>}
+        <TabsList className="h-auto w-full justify-start overflow-x-auto rounded-none border-b bg-transparent p-0">
+          <TabsTrigger value="low-stock" className={tabTriggerClass}>
+            Low stock
+            {lowStock.length > 0 && <Badge variant="neutral" className="ml-1.5 px-1.5 tabular-nums">{lowStock.length}</Badge>}
           </TabsTrigger>
-          <TabsTrigger value="reorder" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
-            Reorder List
-            {reorderList.length > 0 && <Badge className="ml-2 bg-blue-500">{reorderList.length}</Badge>}
+          <TabsTrigger value="reorder" className={tabTriggerClass}>
+            Reorder list
+            {reorderList.length > 0 && <Badge variant="neutral" className="ml-1.5 px-1.5 tabular-nums">{reorderList.length}</Badge>}
           </TabsTrigger>
-          <TabsTrigger value="expiring" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
-            Expiring Soon
-            {expiring.length > 0 && <Badge className="ml-2 bg-amber-500">{expiring.length}</Badge>}
+          <TabsTrigger value="expiring" className={tabTriggerClass}>
+            Expiring soon
+            {expiring.length > 0 && <Badge variant="neutral" className="ml-1.5 px-1.5 tabular-nums">{expiring.length}</Badge>}
           </TabsTrigger>
-          <TabsTrigger value="expired" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
+          <TabsTrigger value="expired" className={tabTriggerClass}>
             Expired
-            {expiredItems.length > 0 && <Badge variant="destructive" className="ml-2">{expiredItems.length}</Badge>}
+            {expiredItems.length > 0 && <Badge variant="neutral" className="ml-1.5 px-1.5 tabular-nums">{expiredItems.length}</Badge>}
           </TabsTrigger>
-          <TabsTrigger value="movements" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
+          <TabsTrigger value="movements" className={tabTriggerClass}>
             Movements
           </TabsTrigger>
-          <TabsTrigger value="suppliers" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none">
+          <TabsTrigger value="suppliers" className={tabTriggerClass}>
             Suppliers
           </TabsTrigger>
         </TabsList>
 
         {/* Low Stock Tab */}
         <TabsContent value="low-stock" className="mt-4">
-          <div className="bg-card border rounded-xl shadow-sm">
-            <div className="px-5 py-4 border-b">
-              <h3 className="font-semibold text-sm flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-500" />
-                Items at or Below Reorder Level
-              </h3>
-            </div>
+          <Panel title="At or below reorder level" count={lowStock.length} flush>
             {lowStock.length === 0 ? (
-              <div className="py-12 text-center text-muted-foreground text-sm">
-                All items are well stocked
-              </div>
+              <EmptyState icon={Package} title="All items are well stocked" />
             ) : (
-              <div className="divide-y">
-                {lowStock.map((m: any) => (
-                  <div key={m._id} className="px-5 py-3.5 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="font-medium text-sm">{m.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {m.medicationCode} - {m.dosageForm || 'N/A'} {m.strength ? `- ${m.strength}` : ''}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3">
+              lowStock.map((m: any) => (
+                <ListRow
+                  key={m._id}
+                  title={m.name}
+                  meta={`${m.medicationCode} · ${m.dosageForm || 'N/A'}${m.strength ? ` · ${m.strength}` : ''}`}
+                  trailing={
+                    <>
                       <div className="text-right">
-                        <p className="text-sm font-semibold text-red-600">{m.stockQuantity} in stock</p>
-                        <p className="text-xs text-muted-foreground">reorder at {m.reorderLevel}</p>
+                        <p className="text-sm font-semibold tabular-nums text-warning">{m.stockQuantity} in stock</p>
+                        <p className="text-xs tabular-nums text-muted-foreground">reorder at {m.reorderLevel}</p>
                       </div>
                       <Button
                         size="sm"
+                        variant="outline"
                         onClick={() => {
                           setReceiveForm({ ...receiveForm, medicationId: m._id });
                           setMedSearch(m.name);
                           setReceiveOpen(true);
                         }}
                       >
-                        <Plus className="w-3.5 h-3.5 mr-1" />
+                        <Plus className="mr-1 h-3.5 w-3.5" />
                         Restock
                       </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                    </>
+                  }
+                />
+              ))
             )}
-          </div>
+          </Panel>
         </TabsContent>
 
         {/* Reorder List Tab */}
         <TabsContent value="reorder" className="mt-4">
-          <div className="bg-card border rounded-xl shadow-sm">
-            <div className="px-5 py-4 border-b flex items-center justify-between">
-              <h3 className="font-semibold text-sm flex items-center gap-2">
-                <ShoppingCart className="w-4 h-4 text-blue-500" />
-                Automated Reorder List
-              </h3>
-              {reorderList.length > 0 && (
-                <Badge className="bg-blue-500">{reorderList.length} item(s) need reorder</Badge>
-              )}
-            </div>
+          <Panel title="Reorder list" icon={ShoppingCart} count={reorderList.length} flush>
             {reorderList.length === 0 ? (
-              <div className="py-12 text-center text-muted-foreground text-sm">
-                No items need reordering — all stock levels are adequate
-              </div>
+              <EmptyState icon={ShoppingCart} title="Nothing to reorder" description="All stock levels are adequate." />
             ) : (
-              <div className="divide-y">
-                {reorderList.map((m: any) => (
-                  <div key={m._id} className="px-5 py-3.5 flex items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="font-medium text-sm">{m.name}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {m.medicationCode} · Current: {m.stockQuantity} · Reorder at: {m.reorderLevel}
-                      </p>
-                      <p className="text-xs text-blue-600 font-medium mt-0.5">
-                        Suggested order qty: {m.suggestedOrderQty} {m.unit || 'units'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant="outline" className="text-[10px]">
-                        {m.supplierId?.name || m.supplier || 'No supplier'}
-                      </Badge>
+              reorderList.map((m: any) => (
+                <ListRow
+                  key={m._id}
+                  title={m.name}
+                  meta={
+                    <>
+                      {m.medicationCode} · Current: {m.stockQuantity} · Reorder at: {m.reorderLevel} · Suggested:{' '}
+                      <span className="font-medium text-foreground">
+                        {m.suggestedOrderQty} {m.unit || 'units'}
+                      </span>
+                    </>
+                  }
+                  trailing={
+                    <>
+                      <Badge variant="neutral">{m.supplierId?.name || m.supplier || 'No supplier'}</Badge>
                       <Button
                         size="sm"
+                        variant="outline"
                         onClick={() => {
                           setReceiveForm({ ...receiveForm, medicationId: m._id, quantity: String(m.suggestedOrderQty) });
                           setMedSearch(m.name);
                           setReceiveOpen(true);
                         }}
                       >
-                        <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                        <RotateCcw className="mr-1 h-3.5 w-3.5" />
                         Reorder
                       </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                    </>
+                  }
+                />
+              ))
             )}
-          </div>
+          </Panel>
         </TabsContent>
 
         {/* Expiring Tab */}
         <TabsContent value="expiring" className="mt-4">
-          <div className="bg-card border rounded-xl shadow-sm">
-            <div className="px-5 py-4 border-b">
-              <h3 className="font-semibold text-sm flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-amber-500" />
-                Expiring Within 90 Days
-              </h3>
-            </div>
+          <Panel title="Expiring within 90 days" icon={Calendar} count={expiring.length} flush>
             {expiring.length === 0 ? (
-              <div className="py-12 text-center text-muted-foreground text-sm">
-                No items expiring in the next 90 days
-              </div>
+              <EmptyState icon={Calendar} title="Nothing expiring in the next 90 days" />
             ) : (
-              <div className="divide-y">
-                {expiring.map((m: any) => {
-                  const daysLeft = m.expiryDate
-                    ? Math.ceil((new Date(m.expiryDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
-                    : null;
-                  return (
-                    <div key={m._id} className="px-5 py-3.5 flex items-center justify-between">
-                      <div>
-                        <p className="font-medium text-sm">{m.name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          Batch: {m.batchNumber || 'N/A'} - Stock: {m.stockQuantity}
-                        </p>
-                      </div>
+              expiring.map((m: any) => {
+                const daysLeft = m.expiryDate
+                  ? Math.ceil((new Date(m.expiryDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+                  : null;
+                return (
+                  <ListRow
+                    key={m._id}
+                    title={m.name}
+                    meta={`Batch: ${m.batchNumber || 'N/A'} · Stock: ${m.stockQuantity}`}
+                    tone={daysLeft && daysLeft < 30 ? 'warning' : 'default'}
+                    trailing={
                       <div className="text-right">
-                        <p className="text-sm font-semibold">
+                        <p className="text-sm font-medium tabular-nums">
                           {m.expiryDate ? new Date(m.expiryDate).toLocaleDateString() : 'N/A'}
                         </p>
-                        <p className={`text-xs ${daysLeft && daysLeft < 30 ? 'text-red-600' : 'text-amber-600'}`}>
+                        <p className={cn('text-xs tabular-nums', daysLeft && daysLeft < 30 ? 'text-warning' : 'text-muted-foreground')}>
                           {daysLeft ? `${daysLeft} days left` : ''}
                         </p>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    }
+                  />
+                );
+              })
             )}
-          </div>
+          </Panel>
         </TabsContent>
 
         {/* Expired Tab */}
         <TabsContent value="expired" className="mt-4">
-          <div className="bg-card border rounded-xl shadow-sm border-l-4 border-l-red-500">
-            <div className="px-5 py-4 border-b flex items-center justify-between">
-              <h3 className="font-semibold text-sm flex items-center gap-2">
-                <Trash2 className="w-4 h-4 text-red-500" />
-                Expired Medications
-              </h3>
-              {expiredItems.length > 0 && (
-                <Alert variant="destructive" className="max-w-xs py-1 px-2">
-                  <AlertDescription className="text-xs">
-                    {expiredItems.length} expired batch(es) must be removed immediately
-                  </AlertDescription>
-                </Alert>
-              )}
-            </div>
+          <Panel
+            title="Expired medications"
+            icon={Trash2}
+            count={expiredItems.length}
+            flush
+            actions={
+              expiredItems.length > 0 ? (
+                <Badge variant="critical">Remove {expiredItems.length} expired batch{expiredItems.length === 1 ? '' : 'es'}</Badge>
+              ) : undefined
+            }
+          >
             {expiredItems.length === 0 ? (
-              <div className="py-12 text-center text-muted-foreground text-sm">
-                No expired medications — all batches are within expiry date
-              </div>
+              <EmptyState icon={Trash2} title="No expired medications" description="All batches are within expiry date." />
             ) : (
-              <div className="divide-y">
-                {expiredItems.map((m: any) => {
-                  const daysExpired = m.expiryDate
-                    ? Math.ceil((Date.now() - new Date(m.expiryDate).getTime()) / (1000 * 60 * 60 * 24))
-                    : null;
-                  return (
-                    <div key={m._id} className="px-5 py-3.5 flex items-center justify-between bg-red-50/50 dark:bg-red-950/10">
-                      <div>
-                        <p className="font-medium text-sm text-red-800 dark:text-red-300">{m.name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          Batch: {m.batchNumber || 'N/A'} · Stock: {m.stockQuantity} · Supplier: {m.supplierId?.name || 'N/A'}
-                        </p>
-                      </div>
-                      <div className="text-right flex items-center gap-3">
-                        <div>
-                          <p className="text-sm font-semibold text-red-600">
+              expiredItems.map((m: any) => {
+                const daysExpired = m.expiryDate
+                  ? Math.ceil((Date.now() - new Date(m.expiryDate).getTime()) / (1000 * 60 * 60 * 24))
+                  : null;
+                return (
+                  <ListRow
+                    key={m._id}
+                    title={m.name}
+                    tone="critical"
+                    meta={`Batch: ${m.batchNumber || 'N/A'} · Stock: ${m.stockQuantity} · Supplier: ${m.supplierId?.name || 'N/A'}`}
+                    trailing={
+                      <>
+                        <div className="text-right">
+                          <p className="text-sm font-medium tabular-nums text-critical">
                             Expired {m.expiryDate ? new Date(m.expiryDate).toLocaleDateString() : 'N/A'}
                           </p>
-                          <p className="text-xs text-red-600">
+                          <p className="text-xs tabular-nums text-muted-foreground">
                             {daysExpired ? `${daysExpired} days ago` : ''}
                           </p>
                         </div>
@@ -464,98 +412,83 @@ export default function InventoryDashboard() {
                             setAdjustOpen(true);
                           }}
                         >
-                          <Trash2 className="w-3.5 h-3.5 mr-1" />
+                          <Trash2 className="mr-1 h-3.5 w-3.5" />
                           Remove
                         </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                      </>
+                    }
+                  />
+                );
+              })
             )}
-          </div>
+          </Panel>
         </TabsContent>
 
         {/* Movements Tab */}
         <TabsContent value="movements" className="mt-4">
-          <div className="bg-card border rounded-xl shadow-sm">
-            <div className="px-5 py-4 border-b">
-              <h3 className="font-semibold text-sm">Recent Stock Movements</h3>
-            </div>
+          <Panel title="Recent stock movements" count={movements.length} flush>
             {movements.length === 0 ? (
-              <div className="py-12 text-center text-muted-foreground text-sm">
-                No movements recorded yet
-              </div>
+              <EmptyState title="No movements recorded yet" />
             ) : (
-              <div className="divide-y">
-                {movements.map((m: any) => (
-                  <div key={m._id} className="px-5 py-3 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      {m.quantity > 0 ? (
-                        <ArrowUpCircle className="w-4 h-4 text-green-600" />
-                      ) : (
-                        <ArrowDownCircle className="w-4 h-4 text-red-600" />
-                      )}
-                      <div>
-                        <p className="text-sm font-medium">
-                          {m.medicationId?.name || 'Unknown medication'}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {m.movementType} - {new Date(m.createdAt).toLocaleString()}
-                          {m.reason ? ` - ${m.reason}` : ''}
-                        </p>
-                      </div>
-                    </div>
+              movements.map((m: any) => (
+                <ListRow
+                  key={m._id}
+                  leading={
+                    m.quantity > 0 ? (
+                      <ArrowUpCircle className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <ArrowDownCircle className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    )
+                  }
+                  title={m.medicationId?.name || 'Unknown medication'}
+                  meta={`${m.movementType} · ${new Date(m.createdAt).toLocaleString()}${m.reason ? ` · ${m.reason}` : ''}`}
+                  trailing={
                     <div className="text-right">
-                      <p className={`text-sm font-semibold ${m.quantity > 0 ? 'text-green-600' : 'text-red-600'}`}>
+                      <p className="text-sm font-semibold tabular-nums text-foreground">
                         {m.quantity > 0 ? '+' : ''}{m.quantity}
                       </p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs tabular-nums text-muted-foreground">
                         {m.stockBefore} → {m.stockAfter}
                       </p>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  }
+                />
+              ))
             )}
-          </div>
+          </Panel>
         </TabsContent>
 
         {/* Suppliers Tab */}
         <TabsContent value="suppliers" className="mt-4">
-          <div className="bg-card border rounded-xl shadow-sm">
-            <div className="px-5 py-4 border-b flex items-center justify-between">
-              <h3 className="font-semibold text-sm">Suppliers</h3>
-              <Button size="sm" onClick={() => setSupplierOpen(true)}>
-                <Plus className="w-3.5 h-3.5 mr-1" />
-                Add Supplier
+          <Panel
+            title="Suppliers"
+            count={suppliers.length}
+            flush
+            actions={
+              <Button size="sm" variant="outline" onClick={() => setSupplierOpen(true)}>
+                <Plus className="mr-1 h-3.5 w-3.5" />
+                Add supplier
               </Button>
-            </div>
+            }
+          >
             {suppliers.length === 0 ? (
-              <div className="py-12 text-center text-muted-foreground text-sm">
-                No suppliers added yet
-              </div>
+              <EmptyState icon={Building2} title="No suppliers yet" description="Add a supplier to link it to stock receipts." />
             ) : (
-              <div className="divide-y">
-                {suppliers.map((s: any) => (
-                  <div key={s._id} className="px-5 py-3.5">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-medium text-sm">{s.name}</p>
-                        {s.contactPerson && (
-                          <p className="text-xs text-muted-foreground">Contact: {s.contactPerson}</p>
-                        )}
-                      </div>
-                      <div className="text-xs text-muted-foreground text-right">
-                        {s.phone && <p>{s.phone}</p>}
-                        {s.email && <p>{s.email}</p>}
-                      </div>
+              suppliers.map((s: any) => (
+                <ListRow
+                  key={s._id}
+                  title={s.name}
+                  meta={s.contactPerson ? `Contact: ${s.contactPerson}` : undefined}
+                  trailing={
+                    <div className="text-right text-xs text-muted-foreground">
+                      {s.phone && <p>{s.phone}</p>}
+                      {s.email && <p>{s.email}</p>}
                     </div>
-                  </div>
-                ))}
-              </div>
+                  }
+                />
+              ))
             )}
-          </div>
+          </Panel>
         </TabsContent>
       </Tabs>
 

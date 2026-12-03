@@ -36,13 +36,14 @@
     --radius: 0.5rem;
 
     /* Clinical semantic colors */
-    --status-normal: 158 64% 40%;
+    /* Dark enough to be readable as text on white and on their own 10% tint */
+    --status-normal: 160 84% 26%;
     --status-normal-foreground: 0 0% 100%;
-    --status-warning: 32 95% 44%;
+    --status-warning: 28 90% 36%;
     --status-warning-foreground: 0 0% 100%;
-    --status-critical: 0 72% 51%;
+    --status-critical: 0 72% 45%;
     --status-critical-foreground: 0 0% 100%;
-    --status-pending: 201 96% 39%;
+    --status-pending: 201 90% 34%;
     --status-pending-foreground: 0 0% 100%;
 
     /* Machine status */

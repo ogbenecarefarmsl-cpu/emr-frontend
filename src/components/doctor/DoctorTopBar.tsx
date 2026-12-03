@@ -75,15 +75,15 @@ const patientDisplayName = (visit?: Visit | null) => {
 
 const statusTone = (status?: string) => {
   switch (status) {
-    case 'in_consultation': return 'bg-blue-500';
-    case 'results_ready': return 'bg-emerald-500';
+    case 'in_consultation': return 'bg-info';
+    case 'results_ready': return 'bg-success';
     case 'awaiting_lab':
     case 'awaiting_results':
     case 'awaiting_pharmacy':
     case 'awaiting_dispensing':
-    case 'awaiting_doctor_review': return 'bg-amber-500';
-    case 'admitted': return 'bg-rose-500';
-    default: return 'bg-slate-400';
+    case 'awaiting_doctor_review': return 'bg-warning';
+    case 'admitted': return 'bg-info';
+    default: return 'bg-muted-foreground/50';
   }
 };
 
@@ -236,90 +236,105 @@ export function DoctorTopBar({
   };
 
   return (
-    <div className="fixed top-0 left-0 right-0 z-[60] flex h-16 items-center justify-between gap-3 bg-[#061a2d] px-4 text-white shadow-md md:h-[76px]">
-      {/* Left: logo + active patients */}
+    <div className="fixed top-0 left-0 right-0 z-[60] flex h-14 items-center justify-between gap-3 border-b bg-card px-4 text-foreground">
+      {/* Left: menu, logo, title + active encounters strip */}
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <div className="flex items-center gap-3 shrink-0">
           <div className="relative" ref={mobileMenuRef}>
-            <button type="button" onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="rounded-md p-1 hover:bg-slate-800 transition-colors">
-              <Menu className="h-5 w-5 text-slate-200" />
-            </button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="h-8 w-8 text-muted-foreground hover:text-foreground"
+              aria-label="Open menu"
+            >
+              <Menu className="h-5 w-5" />
+            </Button>
             {mobileMenuOpen && (
-              <div className="absolute left-0 top-full mt-2 w-56 rounded-lg border border-slate-700 bg-slate-900 py-1 shadow-xl z-50">
+              <div className="absolute left-0 top-full z-50 mt-2 w-56 rounded-lg border bg-popover py-1 text-popover-foreground shadow-lg">
                 <button
                   type="button"
                   onClick={() => { setMobileMenuOpen(false); onOpenDashboard?.(); }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
+                  className="flex w-full items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-muted"
                 >
-                  <LayoutDashboard className="h-3.5 w-3.5" /> Dashboard
+                  <LayoutDashboard className="h-4 w-4 text-muted-foreground" /> Dashboard
                 </button>
                 <button
                   type="button"
                   onClick={() => { setMobileMenuOpen(false); navigate('/doctor/treatment-plans'); }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
+                  className="flex w-full items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-muted"
                 >
-                  <ClipboardList className="h-3.5 w-3.5" /> Treatment Plans
+                  <ClipboardList className="h-4 w-4 text-muted-foreground" /> Treatment plans
                 </button>
                 <button
                   type="button"
                   onClick={() => { setMobileMenuOpen(false); navigate('/patient/search'); }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
+                  className="flex w-full items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-muted"
                 >
-                  <FileText className="h-3.5 w-3.5" /> Patient Records
+                  <FileText className="h-4 w-4 text-muted-foreground" /> Patient records
                 </button>
                 {onOpenAllPatients && (
                   <button
                     type="button"
                     onClick={() => { setMobileMenuOpen(false); onOpenAllPatients(); }}
-                    className="flex w-full items-center gap-2 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 hover:text-white sm:hidden"
+                    className="flex w-full items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-muted sm:hidden"
                   >
-                    <UserCheck className="h-3.5 w-3.5" /> All My Patients
+                    <UserCheck className="h-4 w-4 text-muted-foreground" /> All my patients
                   </button>
                 )}
-                <div className="my-1 h-px bg-slate-700" />
+                <div className="my-1 h-px bg-border" />
                 <div className="flex items-center gap-2 px-3 py-2">
-                  <div className="w-6 h-6 rounded-full bg-slate-700 flex items-center justify-center">
-                    <span className="text-[10px] font-bold">{profile?.fullName?.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}</span>
+                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-muted">
+                    <span className="text-xs font-medium text-muted-foreground">{profile?.fullName?.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}</span>
                   </div>
-                  <span className="text-xs text-slate-300 truncate">{profile?.fullName}</span>
+                  <span className="truncate text-sm text-foreground">{profile?.fullName}</span>
                 </div>
                 {doctorMode && onExitDoctorMode && (
                   <button
                     type="button"
                     onClick={() => { setMobileMenuOpen(false); onExitDoctorMode(); }}
-                    className="flex w-full items-center gap-2 px-3 py-2 text-xs text-amber-400 hover:bg-amber-900/30"
+                    className="flex w-full items-center gap-2 px-3 py-2 text-sm text-warning hover:bg-warning/10"
                   >
-                    <ArrowLeftToLine className="h-3.5 w-3.5" /> Exit Doctor Mode
+                    <ArrowLeftToLine className="h-4 w-4" /> Exit doctor mode
                   </button>
                 )}
                 {onLogout && (
                   <button
                     type="button"
                     onClick={() => { setMobileMenuOpen(false); onLogout(); }}
-                    className="flex w-full items-center gap-2 px-3 py-2 text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
+                    className="flex w-full items-center gap-2 px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
-                    <LogOut className="h-3.5 w-3.5" /> Logout
+                    <LogOut className="h-4 w-4" /> Log out
                   </button>
                 )}
               </div>
             )}
           </div>
-          <div className="hidden h-9 items-center rounded bg-white px-2 sm:flex">
+          <div className="hidden h-8 items-center sm:flex">
             <img src={LIS_LOGO_URL} alt={LIS_LOGO_ALT} className="h-7 w-auto object-contain" />
           </div>
-          <span className="hidden text-sm font-semibold lg:block">Doctor Workbench</span>
+          <span className="hidden text-base font-semibold tracking-tight lg:block">Doctor workbench</span>
         </div>
 
-        {/* Active patients chips */}
-        <div className="absolute left-0 right-0 top-16 flex h-[52px] min-w-0 items-center gap-2 border-t border-slate-700 bg-[#0a2238] px-4 shadow-md md:top-[76px] md:h-14">
-          <div className="flex h-full shrink-0 items-center gap-2 border-r border-slate-600 pr-3 text-xs font-semibold text-slate-200">
-            <Activity className="h-4 w-4 text-teal-400" />
+        {/* Active encounters strip (second row, light) */}
+        <div className="absolute left-0 right-0 top-14 flex h-12 min-w-0 items-center gap-2 border-b bg-card px-4">
+          <div className="flex h-full shrink-0 items-center gap-2 border-r pr-3 text-sm font-medium text-foreground">
+            <Activity className="h-4 w-4 text-muted-foreground" />
             <span className="hidden sm:inline">Active encounters</span>
-            <Badge className="h-5 min-w-5 bg-primary px-1.5 text-[10px] text-primary-foreground hover:bg-primary">{activePatients.length}</Badge>
+            <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">{activePatients.length}</span>
           </div>
-          <button type="button" className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-600 text-slate-300 hover:bg-slate-700 disabled:opacity-30 sm:flex" onClick={() => activeStripRef.current?.scrollBy({ left: -380, behavior: 'smooth' })} disabled={activePatients.length === 0} aria-label="Previous active encounters">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="hidden h-8 w-8 shrink-0 text-muted-foreground sm:inline-flex"
+            onClick={() => activeStripRef.current?.scrollBy({ left: -380, behavior: 'smooth' })}
+            disabled={activePatients.length === 0}
+            aria-label="Previous active encounters"
+          >
             <ChevronLeft className="h-4 w-4" />
-          </button>
+          </Button>
           <div ref={activeStripRef} className="flex min-w-0 flex-1 snap-x items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {activePatients.map((visit) => {
             const isSelected = visit._id === selectedVisitId;
@@ -330,94 +345,105 @@ export function DoctorTopBar({
                 key={visit._id}
                 onClick={() => onSelectVisit(visit)}
                 className={cn(
-                  "flex h-10 w-[178px] min-w-[178px] snap-start items-center gap-2 rounded-md border px-3 text-xs shrink-0 transition-colors",
+                  "flex h-9 w-[180px] min-w-[180px] snap-start items-center gap-2 rounded-md border px-2.5 text-xs shrink-0 transition-colors",
                   isSelected
-                    ? "bg-teal-600 text-white border-teal-500"
-                    : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200"
+                    ? "border-primary bg-primary/5 text-foreground ring-1 ring-primary"
+                    : "bg-card text-foreground hover:bg-muted"
                 )}
                 title={`${patientDisplayName(visit)} · ${statusLabel(visit.status)}${visit.room ? ` · ${visit.room}` : ''}`}
               >
-                <span className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-950 text-[10px] font-bold">
+                <span className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground">
                   {initials || '?'}
-                  <span className={cn("absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full border border-slate-900", statusTone(visit.status))} />
+                  <span className={cn("absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-card", statusTone(visit.status))} />
                 </span>
-                <span className="flex min-w-0 flex-1 flex-col text-left">
-                  <span className="truncate font-semibold">{patientDisplayName(visit)}</span>
-                  <span className="truncate text-[9px] opacity-75">{visit.patientId?.patientId || visit.visitNumber}</span>
+                <span className="flex min-w-0 flex-1 flex-col text-left leading-tight">
+                  <span className="truncate font-medium">{patientDisplayName(visit)}</span>
+                  <span className="truncate text-muted-foreground">{visit.patientId?.patientId || visit.visitNumber}</span>
                 </span>
-                {hasResults && <span className="ml-0.5 h-1.5 w-1.5 rounded-full bg-red-400" />}
+                {hasResults && <span className="ml-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-success" title="Results ready" />}
               </button>
             );
           })}
           {activePatients.length === 0 && (
-            <span className="text-xs text-slate-400">No active encounters</span>
+            <span className="text-xs text-muted-foreground">No active encounters</span>
           )}
           </div>
-          <button type="button" className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-600 text-slate-300 hover:bg-slate-700 disabled:opacity-30 sm:flex" onClick={() => activeStripRef.current?.scrollBy({ left: 380, behavior: 'smooth' })} disabled={activePatients.length === 0} aria-label="Next active encounters">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="hidden h-8 w-8 shrink-0 text-muted-foreground sm:inline-flex"
+            onClick={() => activeStripRef.current?.scrollBy({ left: 380, behavior: 'smooth' })}
+            disabled={activePatients.length === 0}
+            aria-label="Next active encounters"
+          >
             <ChevronRight className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* Right: queue, notifications, search, accept next, profile */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-1.5 shrink-0">
         {/* Queue dropdown */}
         <div className="relative order-4" ref={queueRef}>
           <button
             onClick={() => setQueueOpen((o) => !o)}
             className={cn(
-              "flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs transition-colors relative",
-              queueOpen ? "bg-slate-800" : "hover:bg-slate-800",
-              waitingQueue.length > 0 ? "text-white" : "text-slate-400"
+              "relative flex h-9 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors hover:bg-muted",
+              queueOpen && "bg-muted",
+              waitingQueue.length > 0 ? "text-foreground" : "text-muted-foreground"
             )}
           >
-            <UserCheck className="w-3.5 h-3.5" />
+            <UserCheck className="h-4 w-4 text-muted-foreground" />
             <span className="hidden sm:inline">Queue</span>
             {waitingQueue.length > 0 && (
-              <Badge className="h-4 min-w-4 text-[10px] bg-primary hover:bg-primary text-white px-1">
+              <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium tabular-nums text-foreground">
                 {waitingQueue.length}
-              </Badge>
+              </span>
             )}
-            <ChevronDown className="w-3 h-3" />
+            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
           </button>
 
           {queueOpen && (
-            <div className="absolute top-9 right-0 w-80 bg-white text-foreground border border-border rounded-lg shadow-lg z-50 overflow-hidden">
-              <div className="px-3 py-2 border-b border-border flex items-center justify-between">
-                <p className="text-xs font-semibold">Waiting Queue</p>
-                <span className="text-[10px] text-muted-foreground">{waitingQueue.length} patient{waitingQueue.length !== 1 ? 's' : ''}</span>
+            <div className="absolute right-0 top-11 z-50 w-80 overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-lg">
+              <div className="flex items-center justify-between border-b px-3 py-2">
+                <p className="text-sm font-semibold">Waiting queue</p>
+                <span className="text-xs text-muted-foreground tabular-nums">{waitingQueue.length} patient{waitingQueue.length !== 1 ? 's' : ''}</span>
               </div>
               <ScrollArea className="max-h-80">
                 {waitingQueue.length === 0 ? (
-                  <p className="p-4 text-xs text-muted-foreground text-center">No patients waiting</p>
+                  <p className="p-4 text-center text-xs text-muted-foreground">No patients waiting</p>
                 ) : (
                   <div className="divide-y">
-                    {waitingQueue.map((visit) => (
-                      <div key={visit._id} className="p-3 hover:bg-muted/50">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="text-xs font-medium truncate">{patientDisplayName(visit)}</p>
-                            <p className="text-[10px] text-muted-foreground truncate">{visit.visitNumber} · {visit.patientId?.patientId || 'N/A'}</p>
+                    {waitingQueue.map((visit) => {
+                      const isUrgent = !!visit.triagePriority && (visit.triagePriority.includes('emergency') || visit.triagePriority.includes('urgent'));
+                      return (
+                        <div key={visit._id} className="p-3 hover:bg-muted/50">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium">{patientDisplayName(visit)}</p>
+                              <p className="truncate text-xs text-muted-foreground">{visit.visitNumber} · {visit.patientId?.patientId || 'N/A'}</p>
+                            </div>
+                            <Button
+                              size="sm"
+                              className="h-7 px-2.5 text-xs"
+                              onClick={() => { onAcceptVisit(visit); setQueueOpen(false); }}
+                              disabled={acceptPending}
+                            >
+                              Accept
+                            </Button>
                           </div>
-                          <Button
-                            size="sm"
-                            className="h-7 text-[10px] px-2"
-                            onClick={() => { onAcceptVisit(visit); setQueueOpen(false); }}
-                            disabled={acceptPending}
-                          >
-                            Accept
-                          </Button>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            {visit.triagePriority && (
+                              <Badge variant={isUrgent ? 'critical' : 'neutral'} className="px-1.5 py-0 capitalize">
+                                {statusLabel(visit.triagePriority)}
+                              </Badge>
+                            )}
+                            <span className="max-w-[160px] truncate text-xs text-muted-foreground">{visit.chiefComplaint || 'No complaint'}</span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                          {visit.triagePriority && (
-                            <Badge variant="outline" className={cn("text-[9px] h-4 px-1", visit.triagePriority.includes('emergency') || visit.triagePriority.includes('urgent') ? 'border-red-300 text-red-700 bg-red-50' : '')}>
-                              {statusLabel(visit.triagePriority)}
-                            </Badge>
-                          )}
-                          <span className="text-[10px] text-muted-foreground truncate max-w-[150px]">{visit.chiefComplaint || 'No complaint'}</span>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </ScrollArea>
@@ -425,15 +451,15 @@ export function DoctorTopBar({
           )}
         </div>
 
-        {/* Notifications dropdown */}
+        {/* Dashboard shortcut */}
         {onOpenDashboard && (
           <button
             type="button"
             onClick={onOpenDashboard}
-            className="order-1 hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs text-slate-300 hover:bg-slate-800 hover:text-white transition-colors"
+            className="order-1 hidden h-9 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:flex"
             title="Doctor dashboard"
           >
-            <LayoutDashboard className="w-3.5 h-3.5" />
+            <LayoutDashboard className="h-4 w-4" />
             Dashboard
           </button>
         )}
@@ -445,15 +471,15 @@ export function DoctorTopBar({
             onClick={onOpenResults}
             disabled={resultsReady.length === 0}
             className={cn(
-              "order-2 hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs transition-colors",
-              resultsReady.length > 0 ? "text-white hover:bg-slate-800" : "text-slate-500 cursor-default"
+              "order-2 hidden h-9 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors sm:flex",
+              resultsReady.length > 0 ? "text-foreground hover:bg-muted" : "cursor-default text-muted-foreground/70"
             )}
             title={`${resultsReady.length} results ready`}
           >
-            <FlaskConical className="w-3.5 h-3.5" />
+            <FlaskConical className="h-4 w-4 text-muted-foreground" />
             Results
             {resultsReady.length > 0 && (
-              <Badge className="h-4 min-w-4 text-[10px] bg-primary hover:bg-primary text-primary-foreground px-1">
+              <Badge variant="success" className="px-1.5 py-0 tabular-nums">
                 {resultsReady.length}
               </Badge>
             )}
@@ -465,27 +491,28 @@ export function DoctorTopBar({
           <button
             onClick={() => setNotifOpen((o) => !o)}
             className={cn(
-              "relative p-2 rounded-md transition-colors",
-              notifOpen ? "bg-slate-800" : "hover:bg-slate-800"
+              "relative flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+              notifOpen && "bg-muted text-foreground"
             )}
+            aria-label="Notifications"
           >
-            <Bell className="w-3.5 h-3.5" />
+            <Bell className="h-4 w-4" />
             {unreadCount > 0 && (
-              <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500" />
+              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-critical ring-2 ring-card" />
             )}
           </button>
 
           {notifOpen && (
-            <div className="absolute top-9 right-0 w-80 bg-white text-foreground border border-border rounded-lg shadow-lg z-50 overflow-hidden">
-              <div className="px-3 py-2 border-b border-border flex items-center justify-between">
-                <p className="text-xs font-semibold">Notifications</p>
+            <div className="absolute right-0 top-11 z-50 w-80 overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-lg">
+              <div className="flex items-center justify-between border-b px-3 py-2">
+                <p className="text-sm font-semibold">Notifications</p>
                 {unreadCount > 0 && (
-                  <button onClick={markAllRead} className="text-[10px] text-primary hover:underline">Mark all read</button>
+                  <button onClick={markAllRead} className="text-xs font-medium text-primary hover:underline">Mark all read</button>
                 )}
               </div>
               <ScrollArea className="max-h-80">
                 {notifications.length === 0 ? (
-                  <p className="p-4 text-xs text-muted-foreground text-center">No notifications</p>
+                  <p className="p-4 text-center text-xs text-muted-foreground">No notifications</p>
                 ) : (
                   <div className="divide-y">
                     {notifications.slice().reverse().map((n) => (
@@ -500,16 +527,16 @@ export function DoctorTopBar({
                           }
                         }}
                         className={cn(
-                          "w-full text-left p-3 hover:bg-muted/50 transition-colors",
-                          !n.read && "bg-blue-50/50"
+                          "w-full p-3 text-left transition-colors hover:bg-muted/50",
+                          !n.read && "bg-muted/40"
                         )}
                       >
                         <div className="flex items-start gap-2">
-                          <span className={cn("mt-0.5 h-1.5 w-1.5 rounded-full shrink-0", n.type === 'results' ? 'bg-emerald-500' : n.type === 'queue' ? 'bg-amber-500' : 'bg-blue-500')} />
+                          <span className={cn("mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full", n.type === 'results' ? 'bg-success' : n.type === 'queue' ? 'bg-warning' : 'bg-info')} />
                           <div className="min-w-0">
-                            <p className="text-xs font-medium">{n.title}</p>
-                            <p className="text-[10px] text-muted-foreground truncate">{n.message}</p>
-                            <p className="text-[9px] text-muted-foreground mt-0.5">
+                            <p className={cn("text-sm", n.read ? "font-normal" : "font-medium")}>{n.title}</p>
+                            <p className="truncate text-xs text-muted-foreground">{n.message}</p>
+                            <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
                               {new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                             </p>
                           </div>
@@ -526,22 +553,22 @@ export function DoctorTopBar({
         {/* Global patient search */}
         <div className="relative order-3 hidden xl:block" ref={searchRef}>
           <div className="relative">
-            <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+            <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onFocus={() => setSearchFocused(true)}
               placeholder="Search any patient…"
-              className="h-8 w-44 lg:w-56 pl-7 pr-2 text-xs bg-slate-800 border-slate-700 text-white placeholder:text-slate-400"
+              className="h-9 w-48 bg-muted/40 pl-8 pr-2 text-sm lg:w-60"
             />
             {searchLoading && (
-              <div className="absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 border-2 border-slate-600 border-t-primary rounded-full animate-spin" />
+              <div className="absolute right-2.5 top-1/2 h-3 w-3 -translate-y-1/2 animate-spin rounded-full border-2 border-muted border-t-primary" />
             )}
           </div>
           {searchFocused && search.trim().length >= 2 && (
-            <div className="absolute top-9 right-0 w-72 bg-white text-foreground border border-border rounded-lg shadow-lg z-50 overflow-hidden">
+            <div className="absolute right-0 top-11 z-50 w-72 overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-lg">
               {searchResults.length === 0 ? (
-                <p className="p-3 text-xs text-muted-foreground text-center">{searchLoading ? 'Searching…' : 'No patients found'}</p>
+                <p className="p-3 text-center text-xs text-muted-foreground">{searchLoading ? 'Searching…' : 'No patients found'}</p>
               ) : (
                 <ScrollArea className="max-h-72">
                   <div className="divide-y">
@@ -551,11 +578,11 @@ export function DoctorTopBar({
                         <button
                           key={p._id}
                           onClick={() => handleSelectSearchPatient(p)}
-                          className="w-full text-left p-2.5 hover:bg-muted/50"
+                          className="w-full p-2.5 text-left hover:bg-muted/50"
                         >
-                          <p className="text-xs font-medium">{name}</p>
-                          <p className="text-[10px] text-muted-foreground">{p.patientId || p._id} · {p.age ? `${p.age}y` : ''} {p.gender || ''}</p>
-                          <InsuranceStatusBadge insurance={p.insurance} compact className="mt-1 h-4 px-1 py-0 text-[9px]" />
+                          <p className="text-sm font-medium">{name}</p>
+                          <p className="text-xs text-muted-foreground">{p.patientId || p._id} · {p.age ? `${p.age}y` : ''} {p.gender || ''}</p>
+                          <InsuranceStatusBadge insurance={p.insurance} compact className="mt-1 h-5 px-1.5 py-0 text-xs" />
                         </button>
                       );
                     })}
@@ -566,42 +593,46 @@ export function DoctorTopBar({
           )}
         </div>
 
-        {/* Accept next */}
+        {/* Accept next: the one primary action in the bar */}
         <Button
           size="sm"
-          className="order-6 h-9 gap-1.5 bg-primary px-3 text-xs text-primary-foreground hover:bg-primary/90"
+          className="order-6 h-9 gap-1.5 px-3"
           onClick={onAcceptNext}
           disabled={waitingQueue.length === 0 || acceptPending}
         >
-          <span className="hidden sm:inline">Accept Next</span>
-          <ArrowRight className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Accept next</span>
+          <ArrowRight className="h-4 w-4" />
         </Button>
 
         {/* Desktop profile + logout */}
-        <div className="hidden items-center gap-2 lg:flex">
+        <div className="order-7 ml-1 hidden items-center gap-2 border-l pl-3 lg:flex">
           {doctorMode && onExitDoctorMode && (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               onClick={onExitDoctorMode}
-              className="rounded-md p-1.5 text-amber-400 hover:bg-amber-900/30 hover:text-amber-300 transition-colors"
+              className="h-8 w-8 text-warning hover:bg-warning/10 hover:text-warning"
               title="Exit Doctor Mode"
             >
-              <ArrowLeftToLine className="h-3.5 w-3.5" />
-            </button>
+              <ArrowLeftToLine className="h-4 w-4" />
+            </Button>
           )}
-          <div className="w-7 h-7 rounded-full bg-slate-600 flex items-center justify-center">
-            <span className="text-[10px] font-bold text-slate-200">{profile?.fullName?.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}</span>
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-muted">
+            <span className="text-xs font-medium text-muted-foreground">{profile?.fullName?.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}</span>
           </div>
-          <span className="text-xs text-slate-300 truncate max-w-24">{profile?.fullName}</span>
+          <span className="max-w-28 truncate text-sm text-foreground">{profile?.fullName}</span>
           {onLogout && (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               onClick={onLogout}
-              className="rounded-md p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+              className="h-8 w-8 text-muted-foreground hover:text-foreground"
               title="Logout"
             >
-              <LogOut className="h-3.5 w-3.5" />
-            </button>
+              <LogOut className="h-4 w-4" />
+            </Button>
           )}
         </div>
       </div>

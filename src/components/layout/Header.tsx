@@ -78,14 +78,14 @@ export function Header({ title, subtitle, sidebarCollapsed, onToggleSidebar, rol
   };
 
   return (
-    <header className="bg-white/95 backdrop-blur-xs border-b border-slate-200 px-5 h-14 flex items-center justify-between sticky top-0 z-30">
+    <header className="bg-card/95 backdrop-blur-sm border-b px-5 h-14 flex items-center justify-between sticky top-0 z-30">
       <div className="min-w-0 flex items-center gap-3">
         {onToggleSidebar && (
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            className="hidden lg:inline-flex h-8 w-8 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+            className="hidden lg:inline-flex h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
             onClick={onToggleSidebar}
             title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
@@ -93,17 +93,11 @@ export function Header({ title, subtitle, sidebarCollapsed, onToggleSidebar, rol
           </Button>
         )}
         <div className="min-w-0">
-          <h1 className="text-base font-bold tracking-tight text-slate-900 truncate">{title}</h1>
+          <h1 className="text-[15px] font-semibold tracking-tight text-foreground truncate">{title}</h1>
           {subtitle && (
-            <p className="text-[11px] text-slate-500 truncate">{subtitle}</p>
+            <p className="text-xs text-muted-foreground truncate">{subtitle}</p>
           )}
         </div>
-        {role === 'nurse' && (
-          <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200/80 text-[11px] font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            Active Session
-          </span>
-        )}
       </div>
 
       <div className="flex items-center gap-3 flex-shrink-0">
@@ -115,26 +109,26 @@ export function Header({ title, subtitle, sidebarCollapsed, onToggleSidebar, rol
         {/* Live Global Patient Lookup */}
         <div ref={containerRef} className="relative hidden lg:block">
           <form onSubmit={handleSubmitSearch} className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
             <Input
               ref={searchInputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onFocus={() => setFocused(true)}
               placeholder="Search patient (name, PID, phone)…"
-              className="pl-8 pr-12 w-72 h-9 rounded-lg bg-slate-50 border-slate-200 focus:bg-white focus:border-teal-600 text-xs transition-colors"
+              className="pl-8 pr-12 w-72 h-9 rounded-lg bg-muted/50 focus:bg-card text-[13px] transition-colors"
             />
             {loading ? (
-              <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 animate-spin text-slate-400" />
+              <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 animate-spin text-muted-foreground" />
             ) : (
-              <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden sm:inline-flex items-center rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-400">
+              <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden sm:inline-flex items-center rounded border bg-card px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
                 ⌘K
               </kbd>
             )}
           </form>
 
           {focused && query.trim().length >= 2 && (
-            <div className="absolute right-0 top-11 w-80 rounded-xl border bg-card shadow-lg z-50 overflow-hidden">
+            <div className="absolute right-0 top-11 w-80 rounded-lg border bg-card shadow-lg z-50 overflow-hidden">
               {results.length === 0 ? (
                 <div className="p-3 text-xs text-muted-foreground text-center">
                   {loading ? 'Searching registry…' : 'No matching patients found'}
@@ -158,7 +152,7 @@ export function Header({ title, subtitle, sidebarCollapsed, onToggleSidebar, rol
                         >
                           <div className="min-w-0">
                             <p className="text-xs font-semibold text-foreground truncate">{fullName}</p>
-                            <p className="text-[11px] text-muted-foreground truncate">
+                            <p className="text-xs text-muted-foreground truncate">
                               <span className="font-mono">{p.patientId || 'MRN N/A'}</span>
                               {p.age ? ` · ${p.age}y` : ''}
                               {p.phone ? ` · ${p.phone}` : ''}
@@ -174,7 +168,7 @@ export function Header({ title, subtitle, sidebarCollapsed, onToggleSidebar, rol
               <button
                 type="button"
                 onClick={() => handleSubmitSearch()}
-                className="w-full border-t bg-muted/30 px-3 py-2 text-[11px] font-medium text-primary hover:bg-muted/60 text-center"
+                className="w-full border-t bg-muted/30 px-3 py-2 text-xs font-medium text-primary hover:bg-muted/60 text-center"
               >
                 Open full search for &ldquo;{query.trim()}&rdquo;
               </button>

@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom';
 import { usePendingClinicalOrders, useMarkOrderPaid } from '@/hooks/useVisits';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,6 +13,7 @@ import { Loader2, CreditCard, FlaskConical, Pill, CheckCircle, ArrowRight, User,
 import { prescriptionService } from '@/services/prescriptionService';
 import { insuranceClaimsAPI, insuranceBlocksAPI } from '@/services/api';
 import { InsuranceStatusBadge } from '@/components/insurance/InsuranceStatusBadge';
+import { Panel, EmptyState, SectionHeading } from '@/components/dashboard/DashboardKit';
 
 type PatientGroup = {
   patientId: string;
@@ -151,95 +151,122 @@ export function PendingOrders() {
     switch (orderType) {
       case 'lab':
         return (
-          <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
-            <FlaskConical className="h-3 w-3 mr-1" />
+          <Badge variant="neutral" className="gap-1">
+            <FlaskConical className="h-3 w-3" />
             Lab test
           </Badge>
         );
       case 'pharmacy':
         return (
-          <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200">
-            <Pill className="h-3 w-3 mr-1" />
+          <Badge variant="neutral" className="gap-1">
+            <Pill className="h-3 w-3" />
             Pharmacy order
           </Badge>
         );
       default:
-        return <Badge variant="outline">{orderType}</Badge>;
+        return <Badge variant="neutral">{orderType}</Badge>;
     }
   };
+
+  const paymentMethodSelect = (item: any) => (
+    <select
+      value={selectedMethods[item._id || item.id] || 'cash'}
+      onChange={(e) => setSelectedMethods((prev) => ({ ...prev, [item._id || item.id]: e.target.value }))}
+      aria-label="Payment method"
+      className="flex h-9 rounded-md border border-input bg-background px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+    >
+      <option value="cash">Cash</option>
+      <option value="orange_money">Orange Money</option>
+      <option value="afrimoney">Afrimoney</option>
+      <option value="wallet">Wallet</option>
+    </select>
+  );
+
+  const collectButton = (item: any) => (
+    <Button
+      size="sm"
+      onClick={() => handleMarkPaid(item._id || item.id, selectedMethods[item._id || item.id] || 'cash')}
+      disabled={markPaid.isPending}
+    >
+      {markPaid.isPending ? (
+        <Loader2 className="h-4 w-4 animate-spin" />
+      ) : (
+        <>
+          <CreditCard className="h-4 w-4" />
+          Collect payment
+        </>
+      )}
+    </Button>
+  );
 
   const renderPatientGroups = (groups: PatientGroup[]) => {
     if (groups.length === 0) {
       return (
-        <div className="text-center py-8 text-muted-foreground">
-          <CheckCircle className="h-12 w-12 mx-auto mb-4 opacity-50" />
-          <p>No medicine payments waiting</p>
-          <p className="text-sm">Prescribed medicines that need payment will appear here</p>
-        </div>
+        <EmptyState
+          icon={CheckCircle}
+          title="No medicine payments waiting"
+          description="Prescribed medicines that need payment appear here."
+        />
       );
     }
 
     return (
-      <div className="space-y-3">
+      <div className="rounded-lg border">
         {groups.map((group) => (
           <div
             key={group.patientId}
-            className="border rounded-lg p-4 hover:bg-gray-50 transition-colors cursor-pointer"
+            role="button"
+            tabIndex={0}
             onClick={() => navigateToDispense(group)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                navigateToDispense(group);
+              }
+            }}
+            className="flex cursor-pointer flex-wrap items-center gap-3 border-b px-4 py-3 last:border-b-0 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                  <User className="h-5 w-5 text-primary" />
-                </div>
-                <div className="min-w-0">
-                  <div className="font-medium truncate">
-                    {group.patient?.firstName} {group.patient?.lastName}
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    {group.patient?.patientId || group.patientId}
-                    {group.patient?.phone && <span className="ml-2">{group.patient.phone}</span>}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                    <Badge variant="outline" className="bg-purple-50 text-purple-700 border-purple-200 text-[10px]">
-                      <Pill className="h-3 w-3 mr-1" />
-                      {group.prescriptions.length} Rx
-                    </Badge>
-                    {group.prescriptions.map((rx: any) => (
-                      <Badge key={rx._id} variant="secondary" className="text-[10px]">
-                        {rx.prescriptionNumber}
-                      </Badge>
-                    ))}
-                  </div>
-                  <div className="text-xs text-muted-foreground mt-1.5">
-                    <span className="font-medium text-foreground">Medicines:</span>{' '}
-                    {group.drugNames.slice(0, 4).join(', ')}
-                    {group.drugNames.length > 4 && <span className="text-muted-foreground"> +{group.drugNames.length - 4} more</span>}
-                  </div>
-                  <div className="text-[11px] text-muted-foreground mt-1">
-                    Ordered by: {[...new Set(group.prescriptions.map((rx: any) => rx.prescribedBy?.fullName || rx.doctorId?.fullName || 'Unknown'))].join(', ')}
-                  </div>
-                </div>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted">
+              <User className="h-4 w-4 text-muted-foreground" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+                <span className="truncate">
+                  {group.patient?.firstName} {group.patient?.lastName}
+                </span>
+                <span className="font-mono text-xs font-normal text-muted-foreground">
+                  {group.patient?.patientId || group.patientId}
+                </span>
+                <Badge variant="neutral" className="gap-1">
+                  <Pill className="h-3 w-3" />
+                  {group.prescriptions.length} Rx
+                </Badge>
               </div>
-              <div className="flex items-center gap-3 shrink-0">
-                <div className="text-right">
-                  <div className="font-semibold text-lg text-primary">
-                    {group.totalAmount > 0 ? `Le ${group.totalAmount.toLocaleString()}` : 'Price at dispense'}
-                  </div>
-                  <div className="text-[11px] text-muted-foreground">grouped bill</div>
-                </div>
-                <Button
-                  size="sm"
-                  className="bg-green-600 hover:bg-green-700"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navigateToDispense(group);
-                  }}
-                >
-                  Open medicine bill
-                  <ArrowRight className="h-4 w-4 ml-1" />
-                </Button>
-              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {group.drugNames.slice(0, 4).join(', ')}
+                {group.drugNames.length > 4 && ` +${group.drugNames.length - 4} more`}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {group.prescriptions.map((rx: any) => rx.prescriptionNumber).join(', ')}
+                {' · By '}
+                {[...new Set(group.prescriptions.map((rx: any) => rx.prescribedBy?.fullName || rx.doctorId?.fullName || 'Unknown'))].join(', ')}
+                {group.patient?.phone && ` · ${group.patient.phone}`}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              <span className="text-sm font-semibold tabular-nums text-foreground">
+                {group.totalAmount > 0 ? `Le ${group.totalAmount.toLocaleString()}` : 'Price at dispense'}
+              </span>
+              <Button
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigateToDispense(group);
+                }}
+              >
+                Open bill
+                <ArrowRight className="h-4 w-4" />
+              </Button>
             </div>
           </div>
         ))}
@@ -250,16 +277,16 @@ export function PendingOrders() {
   const renderOrderList = (items: any[]) => {
     if (items.length === 0) {
       return (
-        <div className="text-center py-8 text-muted-foreground">
-          <CheckCircle className="h-12 w-12 mx-auto mb-4 opacity-50" />
-          <p>No order payments waiting</p>
-          <p className="text-sm">Lab tests and pharmacy orders that need payment will appear here</p>
-        </div>
+        <EmptyState
+          icon={CheckCircle}
+          title="No order payments waiting"
+          description="Lab tests and pharmacy orders that need payment appear here."
+        />
       );
     }
 
     return (
-      <div className="space-y-3">
+      <div className="rounded-lg border">
         {items.map((item: any) => {
           const patient = item.patientId;
           const patientName = patient
@@ -275,128 +302,70 @@ export function PendingOrders() {
           return (
             <div
               key={item._id || item.id}
-              className="flex items-center justify-between p-4 border rounded-lg hover:bg-gray-50 transition-colors"
+              className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 last:border-b-0"
             >
-              <div className="flex items-center gap-4 min-w-0">
-                <div className="flex flex-col items-center">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+                  <span className="truncate">{patientName}</span>
                   {getOrderTypeBadge(item.orderType)}
-                </div>
-                <div className="min-w-0">
-                  <div className="font-medium truncate flex items-center gap-2">
-                    {patientName}
-                    {isInsurancePatient && (
-                      <InsuranceStatusBadge
-                        insurance={item.visitId.insurance}
-                        eligibility={isBlocked ? { status: 'blocked' } as any : undefined}
-                        patientBalance={item.paymentStatus === 'partial' ? Number(item.balance || 0) : 0}
-                        compact
-                        className="text-[10px]"
-                      />
-                    )}
-                  </div>
-                  <div className="text-sm text-muted-foreground">
-                    {patient?.patientId} - Order: {item.orderNumber}
-                  </div>
-                  <div className="text-sm text-muted-foreground">
-                    Ordered by: {item.orderedBy?.fullName || 'Unknown'}
-                  </div>
-                  {item.order_tests && item.order_tests.length > 0 && (
-                    <div className="text-sm text-muted-foreground mt-1">
-                      Tests:{' '}
-                      <span className="font-medium text-foreground">
-                        {item.order_tests.map((test: any) => test.testName).join(', ')}
-                      </span>
-                    </div>
+                  {isInsurancePatient && (
+                    <InsuranceStatusBadge
+                      insurance={item.visitId.insurance}
+                      eligibility={isBlocked ? { status: 'blocked' } as any : undefined}
+                      patientBalance={item.paymentStatus === 'partial' ? Number(item.balance || 0) : 0}
+                      compact
+                    />
                   )}
                 </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {patient?.patientId} · Order {item.orderNumber} · By {item.orderedBy?.fullName || 'Unknown'}
+                </p>
+                {item.order_tests && item.order_tests.length > 0 && (
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Tests:{' '}
+                    <span className="text-foreground">
+                      {item.order_tests.map((test: any) => test.testName).join(', ')}
+                    </span>
+                  </p>
+                )}
               </div>
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3">
                 <div className="text-right">
-                  <div className="font-medium text-lg">
+                  <p className="text-sm font-semibold tabular-nums text-foreground">
                     Le {total.toLocaleString()}
-                  </div>
-                  <div className="text-sm text-muted-foreground">
+                  </p>
+                  <p className="text-xs tabular-nums text-muted-foreground">
                     {new Date(item.createdAt).toLocaleTimeString([], {
                       hour: '2-digit',
                       minute: '2-digit',
                     })}
-                  </div>
+                  </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  {isInsurancePatient && !isBlocked ? (
-                    <>
-                      <Button
-                        onClick={() => {
-                          setInsuranceOrder(item);
-                          setInsuranceAmount(String(Number(item.balance ?? item.total ?? 0)));
-                          setInsuranceReference('');
-                          setInsuranceNotes('');
-                        }}
-                        disabled={markOrderInsuranceMutation.isPending}
-                        className="bg-blue-600 hover:bg-blue-700"
-                      >
-                        {markOrderInsuranceMutation.isPending ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <>
-                            <Shield className="h-4 w-4 mr-1" />
-                            Cover by insurance
-                          </>
-                        )}
-                      </Button>
-                      <select
-                        value={selectedMethods[item._id || item.id] || 'cash'}
-                        onChange={(e) => setSelectedMethods((prev) => ({ ...prev, [item._id || item.id]: e.target.value }))}
-                        className="flex h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                      >
-                        <option value="cash">Cash</option>
-                        <option value="orange_money">Orange Money</option>
-                        <option value="afrimoney">Afrimoney</option>
-                        <option value="wallet">Wallet</option>
-                      </select>
-                      <Button
-                        onClick={() => handleMarkPaid(item._id || item.id, selectedMethods[item._id || item.id] || 'cash')}
-                        disabled={markPaid.isPending}
-                        className="bg-green-600 hover:bg-green-700"
-                      >
-                        {markPaid.isPending ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <>
-                            <CreditCard className="h-4 w-4 mr-1" />
-                            Collect payment
-                          </>
-                        )}
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <select
-                        value={selectedMethods[item._id || item.id] || 'cash'}
-                        onChange={(e) => setSelectedMethods((prev) => ({ ...prev, [item._id || item.id]: e.target.value }))}
-                        className="flex h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                      >
-                        <option value="cash">Cash</option>
-                        <option value="orange_money">Orange Money</option>
-                        <option value="afrimoney">Afrimoney</option>
-                        <option value="wallet">Wallet</option>
-                      </select>
-                      <Button
-                        onClick={() => handleMarkPaid(item._id || item.id, selectedMethods[item._id || item.id] || 'cash')}
-                        disabled={markPaid.isPending}
-                        className="bg-green-600 hover:bg-green-700"
-                      >
-                        {markPaid.isPending ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <>
-                            <CreditCard className="h-4 w-4 mr-1" />
-                            Collect payment
-                          </>
-                        )}
-                      </Button>
-                    </>
+                  {isInsurancePatient && !isBlocked && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setInsuranceOrder(item);
+                        setInsuranceAmount(String(Number(item.balance ?? item.total ?? 0)));
+                        setInsuranceReference('');
+                        setInsuranceNotes('');
+                      }}
+                      disabled={markOrderInsuranceMutation.isPending}
+                    >
+                      {markOrderInsuranceMutation.isPending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <>
+                          <Shield className="h-4 w-4" />
+                          Cover by insurance
+                        </>
+                      )}
+                    </Button>
                   )}
+                  {paymentMethodSelect(item)}
+                  {collectButton(item)}
                 </div>
               </div>
             </div>
@@ -409,71 +378,60 @@ export function PendingOrders() {
   if (isLoading || prescriptionsLoading) {
     return (
       <div className="flex items-center justify-center p-8">
-        <Loader2 className="h-8 w-8 animate-spin" />
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
   }
 
   return (
     <>
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <CreditCard className="h-5 w-5" />
-          Payments to collect
-          <Badge variant="secondary" className="ml-auto">
-            {patientGroups.length} patient{patientGroups.length !== 1 ? 's' : ''}, {pendingPrescriptions.length + allOrders.length} items
-          </Badge>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid w-full grid-cols-4">
-            <TabsTrigger value="all">
-              All payments ({pendingPrescriptions.length + allOrders.length})
-            </TabsTrigger>
-            <TabsTrigger value="lab">
-              Lab tests ({labOrders.length})
-            </TabsTrigger>
-            <TabsTrigger value="prescription">
-              Medicines ({pendingPrescriptions.length})
-            </TabsTrigger>
-            <TabsTrigger value="pharmacy">
-              Pharmacy orders ({pharmacyOrders.length})
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="all" className="mt-4">
-            {patientGroups.length > 0 && (
-              <div className="mb-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Medicine bills grouped by patient</p>
-                {renderPatientGroups(patientGroups)}
-              </div>
-            )}
-            {allOrders.length > 0 && (
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Lab and pharmacy order payments</p>
-                {renderOrderList(allOrders)}
-              </div>
-            )}
-            {patientGroups.length === 0 && allOrders.length === 0 && (
-              <div className="text-center py-8 text-muted-foreground">
-                <CheckCircle className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                <p>No payments waiting</p>
-              </div>
-            )}
-          </TabsContent>
-          <TabsContent value="lab" className="mt-4">
-            {renderOrderList(labOrders)}
-          </TabsContent>
-          <TabsContent value="prescription" className="mt-4">
-            {renderPatientGroups(patientGroups)}
-          </TabsContent>
-          <TabsContent value="pharmacy" className="mt-4">
-            {renderOrderList(pharmacyOrders)}
-          </TabsContent>
-        </Tabs>
-      </CardContent>
-    </Card>
+    <Panel
+      title="Payments to collect"
+      description={`${patientGroups.length} patient${patientGroups.length !== 1 ? 's' : ''}, ${pendingPrescriptions.length + allOrders.length} items`}
+    >
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 h-auto">
+          <TabsTrigger value="all">
+            All ({pendingPrescriptions.length + allOrders.length})
+          </TabsTrigger>
+          <TabsTrigger value="lab">
+            Lab tests ({labOrders.length})
+          </TabsTrigger>
+          <TabsTrigger value="prescription">
+            Medicines ({pendingPrescriptions.length})
+          </TabsTrigger>
+          <TabsTrigger value="pharmacy">
+            Pharmacy orders ({pharmacyOrders.length})
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="all" className="mt-4 space-y-4">
+          {patientGroups.length > 0 && (
+            <div className="space-y-2">
+              <SectionHeading title="Medicine bills by patient" />
+              {renderPatientGroups(patientGroups)}
+            </div>
+          )}
+          {allOrders.length > 0 && (
+            <div className="space-y-2">
+              <SectionHeading title="Lab and pharmacy orders" />
+              {renderOrderList(allOrders)}
+            </div>
+          )}
+          {patientGroups.length === 0 && allOrders.length === 0 && (
+            <EmptyState icon={CheckCircle} title="No payments waiting" />
+          )}
+        </TabsContent>
+        <TabsContent value="lab" className="mt-4">
+          {renderOrderList(labOrders)}
+        </TabsContent>
+        <TabsContent value="prescription" className="mt-4">
+          {renderPatientGroups(patientGroups)}
+        </TabsContent>
+        <TabsContent value="pharmacy" className="mt-4">
+          {renderOrderList(pharmacyOrders)}
+        </TabsContent>
+      </Tabs>
+    </Panel>
     <Dialog open={!!insuranceOrder} onOpenChange={(open) => !open && setInsuranceOrder(null)}>
       <DialogContent>
         <DialogHeader>
@@ -484,8 +442,8 @@ export function PendingOrders() {
         </DialogHeader>
         <div className="space-y-4">
           <div className="rounded-md border bg-muted/30 p-3 text-sm">
-            <div className="flex justify-between"><span>Order total</span><strong>Le {Number(insuranceOrder?.total || 0).toLocaleString()}</strong></div>
-            <div className="mt-1 flex justify-between"><span>Current balance</span><strong>Le {Number(insuranceOrder?.balance ?? insuranceOrder?.total ?? 0).toLocaleString()}</strong></div>
+            <div className="flex justify-between"><span>Order total</span><span className="font-semibold tabular-nums">Le {Number(insuranceOrder?.total || 0).toLocaleString()}</span></div>
+            <div className="mt-1 flex justify-between"><span>Current balance</span><span className="font-semibold tabular-nums">Le {Number(insuranceOrder?.balance ?? insuranceOrder?.total ?? 0).toLocaleString()}</span></div>
           </div>
           <div className="space-y-2">
             <Label htmlFor="insurance-amount">Insurance will pay (Le)</Label>
@@ -519,16 +477,16 @@ export function PendingOrders() {
             />
           </div>
           {Number(insuranceAmount) > 0 ? (
-            <div className="flex items-center justify-between rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <div className="flex items-center justify-between rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-foreground">
               <span>Patient pays</span>
-              <strong>Le {Math.max(0, Number(insuranceOrder?.balance ?? insuranceOrder?.total ?? 0) - Number(insuranceAmount)).toLocaleString()}</strong>
+              <span className="font-semibold tabular-nums">Le {Math.max(0, Number(insuranceOrder?.balance ?? insuranceOrder?.total ?? 0) - Number(insuranceAmount)).toLocaleString()}</span>
             </div>
           ) : null}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setInsuranceOrder(null)}>Cancel</Button>
-          <Button onClick={handleMarkInsurance} disabled={markOrderInsuranceMutation.isPending} className="bg-blue-600 hover:bg-blue-700">
-            {markOrderInsuranceMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Shield className="mr-2 h-4 w-4" />}
+          <Button onClick={handleMarkInsurance} disabled={markOrderInsuranceMutation.isPending}>
+            {markOrderInsuranceMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Shield className="h-4 w-4" />}
             Apply insurance cover
           </Button>
         </DialogFooter>
