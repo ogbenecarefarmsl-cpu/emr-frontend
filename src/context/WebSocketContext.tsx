@@ -60,6 +60,11 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       queryClient.invalidateQueries({ queryKey: ['treatment-plans'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['patients'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['results'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['admissions'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['billing'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['tills'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['doctors', 'load'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['appointments'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'], exact: false });
     };
 
@@ -71,14 +76,15 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       queryClient.invalidateQueries({ queryKey: ['patient-outstanding'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['daily-income'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['revenue'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['billing'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['tills'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'], exact: false });
     };
 
     const backendUrl = normalizeApiBaseUrl(import.meta.env.VITE_API_URL || 'http://localhost:3000');
-    const token = localStorage.getItem('access_token');
 
     const newSocket = io(`${backendUrl}/realtime`, {
-      auth: { token },
+      auth: (cb) => cb({ token: localStorage.getItem('access_token') }),
       reconnection: true,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
@@ -542,6 +548,11 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       }
     });
 
+    newSocket.on('billing:checkout', () => {
+      invalidateRevenueFlow();
+      invalidateClinicalFlow();
+    });
+
     newSocket.on('inventory:stock_received', () => {
       queryClient.invalidateQueries({ queryKey: ['inventory'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['medications'], exact: false });
@@ -557,7 +568,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     return () => {
       newSocket.close();
     };
-  }, [user?.id, queryClient]);
+  }, [user?.id, user?.branchId, user?.doctorId, user?.doctorMode, queryClient]);
 
   return (
     <WebSocketContext.Provider value={{ socket, isConnected, connectedClients }}>

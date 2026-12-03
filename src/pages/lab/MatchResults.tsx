@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils';
 import { getPatientAgeDisplay } from '@/utils/orderHelpers';
 
 interface UnmatchedResult {
+  index?: number;
   machineId: string;
   machineName: string;
   protocol: string;
@@ -110,14 +111,15 @@ export default function MatchResults() {
     }
 
     matchMutation.mutate({
-      resultIndex: selectedResult,
+      resultIndex: selectedResultData?.index ?? selectedResult,
       orderId: searchedOrder.id,
     });
   };
 
   const handleReject = (index: number) => {
     if (confirm('Are you sure you want to reject this result? This cannot be undone.')) {
-      rejectMutation.mutate(index);
+      const targetIndex = unmatchedResults[index]?.index ?? index;
+      rejectMutation.mutate(targetIndex);
     }
   };
 

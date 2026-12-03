@@ -10,6 +10,12 @@ export type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
  */
 const draftCache = new Map<string, NoteDraft>();
 
+if (typeof window !== 'undefined') {
+  const clearAllDrafts = () => draftCache.clear();
+  window.addEventListener('auth:signed-out', clearAllDrafts);
+  window.addEventListener('auth:unauthorized', clearAllDrafts);
+}
+
 export function forgetDraft(visitId: string) {
   draftCache.delete(visitId);
 }

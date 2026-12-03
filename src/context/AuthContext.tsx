@@ -83,6 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         department: data.department,
         avatarUrl: data.avatarUrl,
         branchId: data.branchId,
+        doctorId: data.doctorId,
         branch: data.branch,
         isActive: true,
       };
@@ -164,6 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
       setProfile(null);
       setRoles([]);
+      window.dispatchEvent(new CustomEvent('auth:signed-out'));
     }
   };
 

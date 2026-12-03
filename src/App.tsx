@@ -145,8 +145,15 @@ function AppRoutes() {
         navigate('/login', { replace: true });
       }
     };
+    const handleSignedOut = () => {
+      queryClient.clear();
+    };
     window.addEventListener('auth:unauthorized', handleUnauthorized);
-    return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
+    window.addEventListener('auth:signed-out', handleSignedOut);
+    return () => {
+      window.removeEventListener('auth:unauthorized', handleUnauthorized);
+      window.removeEventListener('auth:signed-out', handleSignedOut);
+    };
   }, [navigate]);
 
   if (isLoading) {
