@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from 'react';
+import { useEffect, type ComponentType, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import { LogOut, Plus } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
@@ -53,6 +53,15 @@ export function ClinicalShell({ rail, children, menuItems = [], alertsDoctorId, 
       .slice(0, 2)
       .map((part) => part.charAt(0).toUpperCase())
       .join('') || '?';
+
+  // The top bar's System health button reports network, sync and realtime, so the
+  // app-wide floating connection badge is hidden while a shell screen is open.
+  useEffect(() => {
+    document.body.dataset.clinicalShell = '';
+    return () => {
+      delete document.body.dataset.clinicalShell;
+    };
+  }, []);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">

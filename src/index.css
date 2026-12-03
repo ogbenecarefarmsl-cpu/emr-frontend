@@ -289,3 +289,8 @@
     }
   }
 }
+
+/* Clinical shell screens show connection state in the top bar instead */
+body[data-clinical-shell] [data-connection-badge] {
+  display: none;
+}
