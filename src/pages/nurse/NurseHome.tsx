@@ -33,7 +33,8 @@ export default function NurseHome() {
   const { user, profile } = useAuth();
   const [, setVersion] = useWorkspaceVersion('nurse');
   const station = useNurseStation();
-  const [tab, setTab] = useState<WorklistTab>('due');
+  // Open on Triage: overdue doses already lead "Needs you first", so starting on Due listed them twice.
+  const [tab, setTab] = useState<WorklistTab>('triage');
   const [selection, setSelection] = useState<Selection>({ kind: 'home' });
   const [drafts, setDrafts] = useState<Record<string, TriageDraft>>({});
   const rootRef = useRef<HTMLDivElement>(null);

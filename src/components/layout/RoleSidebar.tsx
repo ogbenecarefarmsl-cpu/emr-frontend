@@ -169,7 +169,7 @@ const roleNavItems: Record<UserRole, NavItem[]> = {
   receptionist: receptionistGroupedNav.flatMap((g) => g.items),
   nurse: nurseGroupedNav.flatMap((g) => g.items),
   lab_tech: [
-    { to: '/lab', icon: LayoutDashboard, label: 'Fallback Lab Station' },
+    { to: '/lab', icon: LayoutDashboard, label: 'Lab home' },
     { to: '/lab/collect', icon: TestTube, label: 'Sample Collection' },
     { to: '/lab/processing', icon: FlaskConical, label: 'Enter Results' },
     { to: '/lab/match-results', icon: FlaskConical, label: 'Match Analyzer Results' },
@@ -189,8 +189,8 @@ const roleNavItems: Record<UserRole, NavItem[]> = {
     { to: '/patient/search', icon: Users, label: 'Patient History' },
   ],
   pharmacist: [
-    { to: '/pharmacy', icon: Pill, label: 'CAF Dispensing' },
-    { to: '/pharmacy/inventory', icon: Package, label: 'CAF Catalog & Stock' },
+    { to: '/pharmacy', icon: Pill, label: 'Dispensing' },
+    { to: '/pharmacy/inventory', icon: Package, label: 'Medicines & stock' },
     { to: '/reception/walk-in-receipt', icon: Receipt, label: 'Walk-in OTC Receipt' },
   ],
   inventory_manager: [
@@ -257,6 +257,7 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
           {onClose && (
             <button
               onClick={onClose}
+              aria-label="Close menu"
               className="lg:hidden p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>

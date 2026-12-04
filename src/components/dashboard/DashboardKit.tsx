@@ -101,8 +101,9 @@ export function Panel({ title, description, icon: Icon, count, actions, children
   return (
     <section className={cn('rounded-lg border bg-card', className)}>
       {(title || actions) && (
-        <header className="flex items-center justify-between gap-3 border-b px-4 py-3">
-          <div className="min-w-0">
+        <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b px-4 py-3">
+          {/* The title keeps at least 12rem; on narrow screens the actions wrap under it instead of squashing it. */}
+          <div className="min-w-[12rem] flex-1">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
               {Icon && <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />}
               <span className="truncate">{title}</span>
@@ -114,7 +115,7 @@ export function Panel({ title, description, icon: Icon, count, actions, children
             </h2>
             {description && <p className="mt-0.5 text-xs text-muted-foreground truncate">{description}</p>}
           </div>
-          {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </header>
       )}
       <div className={cn(!flush && 'p-4', bodyClassName)}>{children}</div>

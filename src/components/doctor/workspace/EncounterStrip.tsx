@@ -15,6 +15,8 @@ interface EncounterStripProps {
   nextLabel: string;
   callNextDisabled: boolean;
   callNextHint?: string;
+  /** Hide the button on wide screens (the home screen already has a "Call in" card there) */
+  callNextNarrowOnly?: boolean;
   waitingCount: number;
   worklistOpen: boolean;
   onToggleWorklist: () => void;
@@ -37,6 +39,7 @@ export function EncounterStrip({
   nextLabel,
   callNextDisabled,
   callNextHint,
+  callNextNarrowOnly = false,
   waitingCount,
   worklistOpen,
   onToggleWorklist,
@@ -122,13 +125,16 @@ export function EncounterStrip({
         type="button"
         onClick={onCallNext}
         disabled={callNextDisabled}
-        title={callNextHint}
-        className="flex h-12 shrink-0 flex-col items-start justify-center rounded-lg border border-dashed border-primary px-3 text-left text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:border-border disabled:text-muted-foreground disabled:hover:bg-transparent"
+        title={callNextHint ?? nextLabel}
+        className={cn(
+          'flex h-12 shrink-0 flex-col items-start justify-center rounded-lg border border-dashed border-primary px-3 text-left text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:border-border disabled:text-muted-foreground disabled:hover:bg-transparent',
+          callNextNarrowOnly && 'md:hidden',
+        )}
       >
         <span className="flex items-center gap-1 text-sm font-semibold">
           <Plus className="h-4 w-4" aria-hidden="true" /> Call next
         </span>
-        <span className="hidden max-w-[160px] truncate text-xs sm:block">{nextLabel}</span>
+        <span className="hidden max-w-[220px] truncate text-xs sm:block">{nextLabel}</span>
       </button>
     </div>
   );

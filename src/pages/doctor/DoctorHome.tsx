@@ -270,6 +270,7 @@ export default function DoctorHome() {
       onCallNext={() => next && callIn(next)}
       nextLabel={atLimit ? `${maxOpen} of ${maxOpen} open` : next ? `${patientDisplayName(getVisitPatient(next))}${minutesSince(next.triagedAt ?? next.createdAt, now) ? `, waiting ${minutesSince(next.triagedAt ?? next.createdAt, now)}` : ''}` : 'No one waiting'}
       callNextDisabled={!next || atLimit || acceptPatient.isPending}
+      callNextNarrowOnly={!hasDetail}
       callNextHint={atLimit ? 'Finish or hand over an open encounter first' : undefined}
       waitingCount={waiting.length}
       worklistOpen={showWorklistWide}
@@ -301,9 +302,6 @@ export default function DoctorHome() {
               <h2 className="text-base font-semibold">My worklist</h2>
               <span className="text-xs text-muted-foreground">Sorted by urgency</span>
             </div>
-            <Button className="h-11 w-full" disabled={!next || acceptPatient.isPending || atLimit} onClick={() => next && callIn(next)}>
-              {atLimit ? `${maxOpen} encounters open` : next ? `Call next: ${getVisitPatient(next)?.firstName ?? 'patient'}` : 'No one waiting'}
-            </Button>
             <div role="tablist" aria-label="Filter worklist" className="flex gap-1 rounded-lg bg-muted p-1">
               {filters.map(({ key, label }) => (
                 <button

@@ -115,14 +115,15 @@ export function Header({ title, subtitle, sidebarCollapsed, onToggleSidebar, rol
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onFocus={() => setFocused(true)}
-              placeholder="Search patient (name, PID, phone)…"
+              placeholder="Search patients"
+              aria-label="Search patients by name, ID or phone"
               className="pl-8 pr-12 w-72 h-9 rounded-lg bg-muted/50 focus:bg-card text-[13px] transition-colors"
             />
             {loading ? (
               <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 animate-spin text-muted-foreground" />
             ) : (
-              <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden sm:inline-flex items-center rounded border bg-card px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
-                ⌘K
+              <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden sm:inline-flex items-center rounded border bg-card px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">
+                Ctrl K
               </kbd>
             )}
           </form>

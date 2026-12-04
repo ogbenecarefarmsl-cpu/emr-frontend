@@ -457,7 +457,9 @@ export default function LabDashboardPage() {
               </Select>
             </div>
 
-            <div className="flex items-center justify-between gap-2 lg:justify-end">
+            <div className="flex min-w-0 items-center justify-between gap-2 lg:justify-end">
+              {/* Scrolls sideways on phones instead of pushing the page wider */}
+              <div className="min-w-0 overflow-x-auto">
               <TabsList className="h-9">
                 <TabsTrigger value="collection" className="h-7 gap-1.5 text-sm">
                   Draws
@@ -475,11 +477,13 @@ export default function LabDashboardPage() {
                   Analyzers &amp; QC
                 </TabsTrigger>
               </TabsList>
+              </div>
 
               <Button
                 variant="outline"
                 size="sm"
-                className="h-9 gap-1.5"
+                className="h-9 shrink-0 gap-1.5"
+                aria-label="Completed orders"
                 onClick={() => navigate('/lab/completed-orders')}
                 title="View all completed and released lab orders"
               >

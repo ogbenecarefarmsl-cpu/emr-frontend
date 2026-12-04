@@ -243,11 +243,11 @@ export default function PharmacyDashboard() {
               <Badge variant={cafHealthy ? 'neutral' : 'warning'} title={cafStatus.hint} className="gap-1.5">
                 <PlugZap className="h-3.5 w-3.5" />
                 {!cafStatus.cafConfigured
-                  ? 'CAF not configured'
+                  ? 'Stock system not set up'
                   : cafStatus.cafConnected === false
-                    ? 'CAF connection error'
+                    ? 'Stock system offline'
                     : cafStatus.userBranchMismatch
-                      ? 'CAF branch mismatch'
+                      ? 'Stock system: wrong branch'
                       : cafSkuCount === 0
                         ? 'No stock items in branch'
                         : `Stock live · ${cafSkuCount} items`}

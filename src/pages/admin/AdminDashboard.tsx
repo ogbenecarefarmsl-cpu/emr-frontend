@@ -370,19 +370,19 @@ export default function AdminDashboard() {
                   onClick={() => (failedIntegrationJobs.length > 0 ? retryIntegrationJobsMutation.mutate() : navigate('/admin/branches'))}
                 />
                 <AlertRow
-                  label="CAF pharmacy low stock"
+                  label="Pharmacy low stock"
                   meta="10 units or fewer"
                   count={cafLowStockItems.length}
                   severity={cafLowStockItems.length > 0 ? 'warning' : 'ok'}
-                  cta="CAF catalog"
+                  cta="Stock list"
                   onClick={() => navigate('/pharmacy/inventory')}
                 />
                 <AlertRow
-                  label="CAF pharmacy out of stock"
+                  label="Pharmacy out of stock"
                   meta="0 units"
                   count={cafOutOfStockCount}
                   severity={cafOutOfStockCount > 0 ? 'critical' : 'ok'}
-                  cta="CAF catalog"
+                  cta="Stock list"
                   onClick={() => navigate('/pharmacy/inventory')}
                 />
                 <AlertRow
@@ -427,8 +427,8 @@ export default function AdminDashboard() {
                 <RoleLink icon={Activity} label="Nursing" onClick={() => navigate('/nurse')} />
                 <RoleLink icon={Stethoscope} label="Doctor mode" onClick={handleEnterDoctorMode} />
                 <RoleLink icon={FlaskConical} label="LIS orders" onClick={() => navigate('/admin/orders')} />
-                <RoleLink icon={Pill} label="CAF pharmacy" onClick={() => navigate('/pharmacy')} />
-                <RoleLink icon={Package} label="CAF stock" onClick={() => navigate('/pharmacy/inventory')} />
+                <RoleLink icon={Pill} label="Pharmacy" onClick={() => navigate('/pharmacy')} />
+                <RoleLink icon={Package} label="Pharmacy stock" onClick={() => navigate('/pharmacy/inventory')} />
                 <RoleLink icon={BarChart3} label="Revenue" onClick={() => navigate('/admin/reports')} />
                 <RoleLink icon={DollarSign} label="Cash desk" onClick={() => navigate('/admin/reconciliation')} />
               </div>
@@ -442,7 +442,7 @@ export default function AdminDashboard() {
                 flush
                 actions={
                   <Button variant="ghost" size="sm" className="gap-1" onClick={() => navigate('/pharmacy/inventory')}>
-                    Open CAF catalog <ArrowRight className="h-3.5 w-3.5" />
+                    Open stock list <ArrowRight className="h-3.5 w-3.5" />
                   </Button>
                 }
               >
