@@ -15,7 +15,7 @@ interface DeskHomeProps {
 
 const STEPS = [
   { title: 'Register or find the patient', text: 'New patient for first-timers. Returning patient for anyone with a patient number.' },
-  { title: 'Take the consultation fee', text: 'Once paid, the patient goes to the nurse for vitals. Insured patients go straight through.' },
+  { title: 'Take the consultation fee', text: 'Once paid, the patient goes to the nurse for vitals. The nurse sends them to a doctor. Insured patients skip the fee.' },
   { title: 'Take payment for tests and medicines', text: 'When the doctor orders them, the patient appears under To pay again.' },
 ];
 
@@ -79,7 +79,7 @@ export function DeskHome({ onTab, onOpenTill }: DeskHomeProps) {
           </ol>
         </Panel>
 
-        <Panel title="Doctors on duty" description="Send new patients to a doctor who is free" flush>
+        <Panel title="Doctors on duty" description="How busy each doctor is. The nurse assigns the doctor at triage." flush>
           {doctors.isLoading && (
             <div className="space-y-2 p-4">
               {[0, 1, 2].map((i) => <Skeleton key={i} className="h-10" />)}

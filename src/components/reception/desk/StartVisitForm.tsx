@@ -30,7 +30,7 @@ interface StartVisitFormProps {
   flow: 'register' | 'visit';
   patient?: DeskPatientRef | null;
   appointmentId?: string;
-  /** Doctor named on the appointment, used to preselect a doctor */
+  /** Doctor named on the appointment: carried to triage, where the nurse confirms it */
   doctorName?: string;
   /** The fee is due: open checkout */
   onStarted: (started: VisitStarted) => void;
@@ -91,7 +91,8 @@ export function StartVisitForm({ flow: initialFlow, patient: initialPatient, app
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
   const [service, setService] = useState<ServiceKey>('general');
-  const [doctorId, setDoctorId] = useState<string | null>(null);
+  // Reception does not assign doctors: the nurse does at triage. Only a specialist visit names one here.
+  const [specialistId, setSpecialistId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const doctors = useDoctorsLoad();
@@ -138,14 +139,12 @@ export function StartVisitForm({ flow: initialFlow, patient: initialPatient, app
   });
   const matches = (lookup.data ?? []).slice(0, 5);
 
-  // Preselect a doctor: the appointment's doctor, else whoever has the shortest queue
   const doctorList = useMemo(() => doctors.data ?? [], [doctors.data]);
-  useEffect(() => {
-    if (doctorId || doctorList.length === 0) return;
-    const named = doctorName ? doctorList.find((d) => d.name.toLowerCase().includes(doctorName.toLowerCase().replace(/^dr\.?\s*/, ''))) : undefined;
-    const free = [...doctorList].filter((d) => d.available).sort((a, b) => a.waiting - b.waiting)[0];
-    setDoctorId((named ?? free ?? doctorList[0]).doctorId);
-  }, [doctorList, doctorId, doctorName]);
+  // The appointment's doctor, if it names one, is passed on as a suggestion for the nurse
+  const appointmentDoctor = useMemo(
+    () => (doctorName ? doctorList.find((d) => d.name.toLowerCase().includes(doctorName.toLowerCase().replace(/^dr\.?\s*/, ''))) : undefined),
+    [doctorList, doctorName],
+  );
 
   const pickRecord = (p: DuplicatePatient) => {
     setPatient(refOf(p));
@@ -205,14 +204,14 @@ export function StartVisitForm({ flow: initialFlow, patient: initialPatient, app
       return setError('Find the patient first.');
     }
 
-    if (service === 'specialist' && !doctorId) return setError('Choose the specialist.');
+    if (service === 'specialist' && !specialistId) return setError('Choose the specialist.');
 
     const visit: Omit<NewVisitInput, 'patientId'> = {
-      doctorId: doctorId ?? undefined,
+      doctorId: (service === 'specialist' ? specialistId : appointmentDoctor?.doctorId) ?? undefined,
       visitType: service === 'followup' ? 'follow_up' : 'new',
       consultationFee: fee,
       serviceType: service === 'specialist' ? 'specialist_consultation' : 'normal_consultation',
-      specialistId: service === 'specialist' ? doctorId ?? undefined : undefined,
+      specialistId: service === 'specialist' ? specialistId ?? undefined : undefined,
       selfPayOverride: selfPay || undefined,
     };
 
@@ -222,12 +221,11 @@ export function StartVisitForm({ flow: initialFlow, patient: initialPatient, app
       const v = res.visit as { _id?: string; id?: string; consultationFeeWaived?: boolean; consultationCoveredByInsurance?: boolean };
       if (res.checkInFailed) toast.warning('Visit started, but the appointment could not be marked as checked in.');
       if (v.consultationFeeWaived || v.consultationCoveredByInsurance || fee === 0) {
-        toast.success(`${name} goes straight to triage${v.consultationFeeWaived ? ' (free follow-up)' : v.consultationCoveredByInsurance ? ' (covered)' : ''}.`);
+        toast.success(`${name} goes straight to the nurse${v.consultationFeeWaived ? ' (free follow-up)' : v.consultationCoveredByInsurance ? ' (covered by insurance)' : ''}.`);
         onDone();
         return;
       }
-      const doc = doctorList.find((d) => d.doctorId === doctorId);
-      toast.success(`Visit started for ${name}${doc ? ` with ${doc.name}` : ''}. Take the fee to send them to triage.`);
+      toast.success(`Visit started for ${name}. Take the fee, then the patient goes to the nurse.`);
       onStarted({ patientId: res.patientId, visitId: String(v._id ?? v.id ?? ''), name });
     } catch (err) {
       const saved = (err as { savedPatient?: DeskPatientRef } | null)?.savedPatient;
@@ -250,10 +248,10 @@ export function StartVisitForm({ flow: initialFlow, patient: initialPatient, app
   const title = flow === 'register' ? 'Register a new patient' : patient ? `New visit · ${patient.name}` : 'Returning patient';
   const sub =
     flow === 'register'
-      ? 'First time at the clinic. Fill in their details, choose the doctor, then take the fee.'
+      ? 'First time at the clinic. Fill in their details and take the fee. The nurse sends them to a doctor.'
       : patient
-        ? 'Choose the visit type and the doctor, then take the fee.'
-        : 'Already has a patient number. Find them, choose the doctor, then take the fee.';
+        ? 'Choose the visit type and take the fee. The nurse sends them to a doctor.'
+        : 'Already has a patient number. Find them, then take the fee.';
 
   return (
     <form onSubmit={submit} className="mx-auto max-w-2xl space-y-4 p-4 md:p-5" noValidate>
@@ -438,36 +436,44 @@ export function StartVisitForm({ flow: initialFlow, patient: initialPatient, app
           {service === 'followup' && <p className="text-xs text-muted-foreground">A follow-up inside the free window is waived automatically.</p>}
         </div>
 
-        <div className="space-y-2">
-          <p id="sv-doctor" className="text-sm font-medium">Doctor</p>
-          {doctors.isLoading && <Skeleton className="h-12" />}
-          {doctors.isError && <p className="text-sm text-muted-foreground">Doctor queues could not load. The visit can still start without a doctor.</p>}
-          <div role="radiogroup" aria-labelledby="sv-doctor" className="space-y-2">
-            {doctorList.map((d) => {
-              const load = doctorLoadMeta(d);
-              const on = doctorId === d.doctorId;
-              return (
-                <button
-                  key={d.doctorId}
-                  type="button"
-                  role="radio"
-                  aria-checked={on}
-                  onClick={() => setDoctorId(d.doctorId)}
-                  className={cn(
-                    'flex min-h-11 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    on ? 'border-primary bg-accent' : 'border-border bg-background hover:bg-muted/60',
-                  )}
-                >
-                  <span className="min-w-0 flex-1 text-sm">
-                    <span className="font-medium">{d.name}</span>
-                    {(d.room || d.specialty) && <span className="text-muted-foreground"> · {[d.room, d.specialty].filter(Boolean).join(' · ')}</span>}
-                  </span>
-                  <Badge variant={load.tone} className="whitespace-nowrap tabular-nums">{load.label}</Badge>
-                </button>
-              );
-            })}
+        {service === 'specialist' ? (
+          <div className="space-y-2">
+            <p id="sv-doctor" className="text-sm font-medium">Specialist</p>
+            {doctors.isLoading && <Skeleton className="h-12" />}
+            {doctors.isError && <p className="text-sm text-muted-foreground">The doctor list could not load. Try again, or choose another visit type.</p>}
+            <div role="radiogroup" aria-labelledby="sv-doctor" className="space-y-2">
+              {doctorList.map((d) => {
+                const load = doctorLoadMeta(d);
+                const on = specialistId === d.doctorId;
+                return (
+                  <button
+                    key={d.doctorId}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => setSpecialistId(d.doctorId)}
+                    className={cn(
+                      'flex min-h-11 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      on ? 'border-primary bg-accent' : 'border-border bg-background hover:bg-muted/60',
+                    )}
+                  >
+                    <span className="min-w-0 flex-1 text-sm">
+                      <span className="font-medium">{d.name}</span>
+                      {(d.room || d.specialty) && <span className="text-muted-foreground"> · {[d.room, d.specialty].filter(Boolean).join(' · ')}</span>}
+                    </span>
+                    <Badge variant={load.tone} className="whitespace-nowrap tabular-nums">{load.label}</Badge>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            {appointmentDoctor
+              ? `Booked with ${appointmentDoctor.name}. The nurse confirms the doctor at triage.`
+              : 'After the fee, the patient goes to the nurse for vitals. The nurse sends them to a doctor.'}
+          </p>
+        )}
       </section>
 
       {insuranceProblem && (
