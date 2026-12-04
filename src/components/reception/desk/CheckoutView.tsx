@@ -278,7 +278,9 @@ export function CheckoutView({ patientId, preselect, onPaid, onDone }: CheckoutV
                         <span className="flex min-w-0 flex-col gap-0.5">
                           <span className="flex flex-wrap items-center gap-2">
                             <span className="text-sm font-medium">{g.title}</span>
-                            <Badge variant={meta.tone} className="whitespace-nowrap">{meta.label}</Badge>
+                            {meta.label.toLowerCase() !== g.title.toLowerCase() && (
+                              <Badge variant={meta.tone} className="whitespace-nowrap">{meta.label}</Badge>
+                            )}
                             {g.isOldBalance && <Badge variant="warning" className="whitespace-nowrap">Earlier visit</Badge>}
                           </span>
                           <span className="text-xs text-muted-foreground">{g.subtitle}</span>

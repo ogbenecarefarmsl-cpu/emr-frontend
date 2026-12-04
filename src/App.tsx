@@ -17,9 +17,8 @@ import Login from "./pages/Login";
 import NotFound from "./pages/NotFound";
 
 // Reception Pages
-import ReceptionEntry from "./pages/reception/ReceptionEntry";
+import ReceptionEntry, { RegisterPatientEntry } from "./pages/reception/ReceptionEntry";
 import PatientDetails from "./pages/reception/PatientDetails";
-import RegisterPatient from "./pages/reception/RegisterPatient";
 import PatientsPage from "./pages/reception/PatientsPage";
 import OrdersPage from "./pages/reception/OrdersPage";
 import PaymentsPage from "./pages/reception/PaymentsPage";
@@ -195,7 +194,7 @@ function AppRoutes() {
         <RoleGuard allowedRoles={['receptionist', 'admin']}><ReceptionEntry /></RoleGuard>
       } />
       <Route path="/reception/register" element={
-        <RoleGuard allowedRoles={['receptionist', 'admin']}><RegisterPatient /></RoleGuard>
+        <RoleGuard allowedRoles={['receptionist', 'admin']}><RegisterPatientEntry /></RoleGuard>
       } />
       <Route path="/reception/patients" element={
         <RoleGuard allowedRoles={['receptionist', 'admin']}><PatientsPage /></RoleGuard>

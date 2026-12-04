@@ -340,7 +340,7 @@ export default function ReceptionDashboard() {
             onClick={() => navigate('/reception/patients')}
           />
           <StatTile
-            label="Today's till"
+            label="Collected today"
             value={`Le ${todayIncome.totalIncome.toLocaleString()}`}
             hint={`Cash Le ${todayIncome.cashPayments.toLocaleString()} · MoMo Le ${(todayIncome.orangeMoneyPayments + todayIncome.afrimoneyPayments).toLocaleString()}`}
             onClick={() => navigate('/reception/reconciliation')}

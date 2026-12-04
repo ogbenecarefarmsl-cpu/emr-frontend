@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CalendarDays, ClipboardList, HandCoins, LayoutGrid, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -33,8 +34,17 @@ export default function ReceptionHome() {
   const [mode, setMode] = useState<Mode>({ kind: 'home' });
   const [tillOpen, setTillOpen] = useState(false);
   const [formSeq, setFormSeq] = useState(1);
+  const [params, setParams] = useSearchParams();
 
   const goHome = useCallback(() => setMode({ kind: 'home' }), []);
+
+  // /reception/register and the menu's "Register patient" land here with ?register=1: one registration form for everyone.
+  useEffect(() => {
+    if (params.get('register') !== '1') return;
+    setMode({ kind: 'register', flow: 'register', formKey: Date.now() });
+    params.delete('register');
+    setParams(params, { replace: true });
+  }, [params, setParams]);
 
   const switchToClassic = () => {
     setVersion('classic');

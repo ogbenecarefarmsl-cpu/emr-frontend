@@ -27,22 +27,22 @@ const COUNTED_FIELDS = [
 
 type CountKey = (typeof COUNTED_FIELDS)[number]['key'];
 
-/** Top-bar till pill with the expected amounts, and the close-my-till count form. */
+/** Top-bar shift pill (a cashier session; called a till in the code) with the expected amounts, and the end-of-shift count form. */
 export function TillButton({ open, onOpenChange }: TillButtonProps) {
   const { data: till, isLoading, isError, refetch } = useCurrentTill();
   const openTill = useOpenTill();
   const [floatValue, setFloatValue] = useState('');
   const [closing, setClosing] = useState<TillSession | null>(null);
 
-  const pill = isLoading ? 'My till' : till ? `My till · ${formatLe(till.expected.total)}` : 'Till not open';
+  const pill = isLoading ? 'My shift' : till ? `My shift · ${formatLe(till.expected.total)}` : 'Shift not started';
 
   const startTill = async () => {
     try {
       await openTill.mutateAsync(parseAmount(floatValue));
       setFloatValue('');
-      toast.success('Till opened.');
+      toast.success('Shift started.');
     } catch (error) {
-      toast.error(apiErrorMessage(error, 'The till could not be opened. Try again.'));
+      toast.error(apiErrorMessage(error, 'Your shift could not be started. Try again.'));
     }
   };
 
@@ -62,14 +62,14 @@ export function TillButton({ open, onOpenChange }: TillButtonProps) {
         <PopoverContent align="end" sideOffset={8} collisionPadding={8} className="w-[min(22rem,calc(100vw-1rem))] p-4 shadow-lg">
           {isError ? (
             <div className="space-y-3">
-              <p className="text-sm">The till could not load.</p>
+              <p className="text-sm">Your shift could not load.</p>
               <Button variant="outline" className="h-10" onClick={() => refetch()}>Try again</Button>
             </div>
           ) : !till ? (
             <div className="space-y-3">
               <div>
-                <h2 className="text-sm font-semibold">My till</h2>
-                <p className="text-xs text-muted-foreground">No till open. It opens by itself with your first payment, or open it now with the cash already in the drawer.</p>
+                <h2 className="text-sm font-semibold">My shift</h2>
+                <p className="text-xs text-muted-foreground">Your shift has not started. It starts by itself with your first payment, or start it now and enter the cash already in the drawer.</p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="till-float">Cash in the drawer to start (Le)</Label>
@@ -84,15 +84,15 @@ export function TillButton({ open, onOpenChange }: TillButtonProps) {
                 />
               </div>
               <Button className="h-10 w-full" onClick={startTill} disabled={openTill.isPending}>
-                {openTill.isPending ? 'Opening…' : 'Open my till'}
+                {openTill.isPending ? 'Starting…' : 'Start my shift'}
               </Button>
             </div>
           ) : (
             <div className="space-y-3">
               <div>
-                <h2 className="text-sm font-semibold">My till</h2>
+                <h2 className="text-sm font-semibold">My shift</h2>
                 <p className="text-xs text-muted-foreground">
-                  Opened {format(new Date(till.openedAt), 'HH:mm')} by {till.cashierName} · {till.receiptCount} receipt{till.receiptCount === 1 ? '' : 's'}
+                  Started {format(new Date(till.openedAt), 'HH:mm')} by {till.cashierName} · {till.receiptCount} receipt{till.receiptCount === 1 ? '' : 's'}
                 </p>
               </div>
               <dl className="space-y-1.5 text-sm">
@@ -101,13 +101,13 @@ export function TillButton({ open, onOpenChange }: TillButtonProps) {
                 <TillRow label="Orange Money" value={formatLe(till.expected.orange_money)} />
                 <TillRow label="Afrimoney" value={formatLe(till.expected.afrimoney)} />
                 <TillRow label="Wallet (not in the drawer)" value={formatLe(till.expected.wallet)} muted />
-                {till.expected.expenditures > 0 && <TillRow label="Spent from till" value={`− ${formatLe(till.expected.expenditures)}`} />}
+                {till.expected.expenditures > 0 && <TillRow label="Paid out of the drawer" value={`− ${formatLe(till.expected.expenditures)}`} />}
                 <div className="flex items-center justify-between border-t pt-2 font-semibold">
-                  <dt>Expected in till</dt>
+                  <dt>Should have collected</dt>
                   <dd className="tabular-nums">{formatLe(till.expected.total)}</dd>
                 </div>
               </dl>
-              <p className="text-xs text-muted-foreground">Close whenever your shift ends. The next cashier opens their own till; the day report adds them up.</p>
+              <p className="text-xs text-muted-foreground">End your shift when you hand over. The next cashier starts their own shift; the end-of-day report adds all shifts together.</p>
               <Button
                 className="h-10 w-full"
                 variant="outline"
@@ -116,7 +116,7 @@ export function TillButton({ open, onOpenChange }: TillButtonProps) {
                   setClosing(till);
                 }}
               >
-                Count cash and close my till
+                Count the money and end my shift
               </Button>
             </div>
           )}
@@ -173,9 +173,9 @@ function CloseTillDialog({ till, onClose }: { till: TillSession; onClose: () => 
         note: note.trim() || undefined,
       });
       setResult(closed);
-      toast.success('Till closed.');
+      toast.success('Shift ended.');
     } catch (e) {
-      setError(apiErrorMessage(e, 'The till could not be closed. Try again.'));
+      setError(apiErrorMessage(e, 'Your shift could not be ended. Try again.'));
     }
   };
 
@@ -183,9 +183,9 @@ function CloseTillDialog({ till, onClose }: { till: TillSession; onClose: () => 
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] w-[calc(100vw-1rem)] max-w-md overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{result ? 'Till closed' : 'Close my till'}</DialogTitle>
+          <DialogTitle>{result ? 'Shift ended' : 'End my shift'}</DialogTitle>
           <DialogDescription>
-            {result ? `Closed at ${format(new Date(result.closedAt ?? Date.now()), 'HH:mm')}.` : 'Count the drawer and check the mobile money balances, then enter what you found.'}
+            {result ? `Ended at ${format(new Date(result.closedAt ?? Date.now()), 'HH:mm')}.` : 'Count the drawer and check the mobile money balances, then enter what you found.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -251,7 +251,7 @@ function CloseTillDialog({ till, onClose }: { till: TillSession; onClose: () => 
             <>
               <Button variant="outline" className="h-10" onClick={onClose}>Cancel</Button>
               <Button className="h-10" onClick={submit} disabled={closeTill.isPending}>
-                {closeTill.isPending ? 'Closing…' : 'Close till'}
+                {closeTill.isPending ? 'Ending…' : 'End shift'}
               </Button>
             </>
           )}

@@ -197,6 +197,20 @@ export interface NewPatientInput {
   gender: 'M' | 'F';
   phone?: string;
   nextOfKinPhone?: string;
+  email?: string;
+  address?: string;
+  /** Same shape the full registration form sends; the visit is then covered automatically */
+  insurance?: PatientInsuranceInput;
+}
+
+export interface PatientInsuranceInput {
+  programCode: string;
+  subEntityCode?: string;
+  memberNumber?: string;
+  memberName?: string;
+  responsiblePerson?: string;
+  responsiblePhone?: string;
+  responsibleAddress?: string;
 }
 
 export interface NewVisitInput {
@@ -207,6 +221,8 @@ export interface NewVisitInput {
   serviceType?: 'normal_consultation' | 'specialist_consultation' | 'observation_4h' | 'procedure';
   specialistId?: string;
   notes?: string;
+  /** Charge the fee even though the patient has insurance (blocked, or already used this fortnight) */
+  selfPayOverride?: boolean;
 }
 
 export interface DuplicatePatient {

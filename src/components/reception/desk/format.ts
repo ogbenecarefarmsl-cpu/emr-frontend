@@ -27,12 +27,12 @@ export function amountInput(n: number): string {
 }
 
 export const KIND_META: Record<BillKind, { label: string; tone: Tone }> = {
-  consultation: { label: 'Consultation', tone: 'info' },
+  consultation: { label: 'Consultation fee', tone: 'info' },
   treatment_plan: { label: 'Treatment plan', tone: 'neutral' },
   prescription: { label: 'Medicines', tone: 'neutral' },
-  lab_order: { label: 'Lab', tone: 'neutral' },
+  lab_order: { label: 'Lab tests', tone: 'neutral' },
   order: { label: 'Order', tone: 'neutral' },
-  balance: { label: 'Balance', tone: 'warning' },
+  balance: { label: 'Old unpaid bill', tone: 'warning' },
 };
 
 export function kindMeta(kind: string) {

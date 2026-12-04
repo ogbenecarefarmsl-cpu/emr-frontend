@@ -374,7 +374,7 @@ export default function DailyReconciliation() {
               <EmptyState
                 icon={Receipt}
                 title="No expenses recorded"
-                description={todayReconciliation ? 'This day is already reconciled.' : 'Add anything paid out of the till today.'}
+                description={todayReconciliation ? 'This day is already reconciled.' : 'Add anything paid out of the cash drawer today.'}
               />
             )}
           </Panel>

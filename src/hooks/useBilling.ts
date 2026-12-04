@@ -96,6 +96,8 @@ export function useTodayAppointments() {
 export function useStartVisit() {
   const queryClient = useQueryClient();
   return useMutation({
+    // Never auto-retry: each attempt creates a patient record. The form reuses the saved record on a manual retry.
+    retry: false,
     mutationFn: async ({
       newPatient,
       patientId,
@@ -115,7 +117,16 @@ export function useStartVisit() {
         patientCode = created.patientId;
       }
       if (!id) throw new Error('No patient selected');
-      const createdVisit = await billingService.createVisit({ ...visit, patientId: id });
+      let createdVisit: Record<string, unknown>;
+      try {
+        createdVisit = await billingService.createVisit({ ...visit, patientId: id });
+      } catch (err) {
+        // The patient is already saved: tell the form, so a retry reuses the record instead of making a duplicate.
+        if (newPatient && err && typeof err === 'object') {
+          Object.assign(err, { savedPatient: { id, code: patientCode, name: `${newPatient.firstName} ${newPatient.lastName}` } });
+        }
+        throw err;
+      }
       let checkInFailed = false;
       if (appointmentId) {
         try {

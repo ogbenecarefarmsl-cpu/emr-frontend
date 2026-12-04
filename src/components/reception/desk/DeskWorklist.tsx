@@ -28,7 +28,7 @@ interface DeskWorklistProps {
 function owesSince(iso: string) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return isToday(d) ? `Bill since ${format(d, 'HH:mm')}` : `Owes from ${format(d, 'd MMM')}`;
+  return isToday(d) ? `Billed at ${format(d, 'HH:mm')}` : `Unpaid since ${format(d, 'd MMM')}`;
 }
 
 /** Left column: To pay / Arrivals / In clinic. */
@@ -47,11 +47,12 @@ export function DeskWorklist({ tab, onTab, selectedPatientId, onOpenBill, onChec
   const toPay = [...(worklist.data ?? [])].sort((a, b) => Number(b.hasConsultationDue) - Number(a.hasConsultationDue));
   const arrivals = scheduledAppointments(appointments.data);
 
-  const tabs: Array<{ key: DeskTab; label: string; count: number }> = [
-    { key: 'pay', label: 'To pay', count: toPay.length },
-    { key: 'arrivals', label: 'Arrivals', count: arrivals.length },
-    { key: 'clinic', label: 'In clinic', count: clinic.rows.length },
+  const tabs: Array<{ key: DeskTab; label: string; count: number; help: string }> = [
+    { key: 'pay', label: 'To pay', count: toPay.length, help: 'Patients with something to pay. Click a name to take the money.' },
+    { key: 'arrivals', label: 'Booked', count: arrivals.length, help: 'Appointments for today. Check them in when they arrive.' },
+    { key: 'clinic', label: 'In clinic', count: clinic.rows.length, help: 'Everyone in the clinic now, and where they are.' },
   ];
+  const help = tabs.find((t) => t.key === tab)?.help;
 
   return (
     <section aria-label="Worklist" className="flex flex-col border-b bg-card md:h-full md:min-h-0 md:w-[340px] md:shrink-0 md:border-b-0 md:border-r">
@@ -60,7 +61,7 @@ export function DeskWorklist({ tab, onTab, selectedPatientId, onOpenBill, onChec
           <Button className="h-11 gap-1.5" onClick={onNewPatient}>
             <Plus className="h-4 w-4" aria-hidden="true" /> New patient
           </Button>
-          <Button variant="outline" className="h-11" onClick={onStartVisit}>Start visit</Button>
+          <Button variant="outline" className="h-11" onClick={onStartVisit}>Returning patient</Button>
         </div>
         <div role="tablist" aria-label="Worklist" className="flex gap-1 rounded-lg bg-muted p-1">
           {tabs.map(({ key, label, count }) => (
@@ -82,6 +83,7 @@ export function DeskWorklist({ tab, onTab, selectedPatientId, onOpenBill, onChec
             </button>
           ))}
         </div>
+        {help && <p className="px-1 text-xs text-muted-foreground">{help}</p>}
       </div>
 
       <div id="desk-tabpanel" role="tabpanel" aria-labelledby={`desk-tab-${tab}`} className="space-y-1 px-2 pb-4 md:min-h-0 md:flex-1 md:overflow-y-auto">
@@ -96,7 +98,7 @@ export function DeskWorklist({ tab, onTab, selectedPatientId, onOpenBill, onChec
               />
             )}
             {!worklist.isLoading && !worklist.isError && toPay.length === 0 && (
-              <EmptyState title="Nobody owes anything" description="New bills show up here as soon as they are made." />
+              <EmptyState title="Nobody needs to pay" description="New bills appear here as soon as a doctor orders something." />
             )}
             {toPay.map((row) => {
               const selected = row.patientId === selectedPatientId;
@@ -130,7 +132,7 @@ export function DeskWorklist({ tab, onTab, selectedPatientId, onOpenBill, onChec
                     })}
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    {[row.hasConsultationDue ? 'Waiting at the door' : '', owesSince(row.oldestAt), row.insured ? 'insured' : ''].filter(Boolean).join(' · ')}
+                    {[row.hasConsultationDue ? 'Must pay before seeing the nurse' : '', owesSince(row.oldestAt), row.insured ? 'Has insurance' : ''].filter(Boolean).join(' · ')}
                   </span>
                 </button>
               );
@@ -149,7 +151,7 @@ export function DeskWorklist({ tab, onTab, selectedPatientId, onOpenBill, onChec
               />
             )}
             {!appointments.isLoading && !appointments.isError && arrivals.length === 0 && (
-              <EmptyState title="No appointments due" description="Booked patients for today show up here." />
+              <EmptyState title="No bookings left today" description="Patients booked for today appear here until they are checked in." />
             )}
             {arrivals.map((a) => {
               const doctor = appointmentDoctorName(a);

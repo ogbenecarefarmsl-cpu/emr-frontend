@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -8,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useDoctorsLoad, useStartVisit } from '@/hooks/useBilling';
+import { useInsuranceLookup } from '@/hooks/useInsurance';
 import { useMyServicePrices } from '@/hooks/useServicePrices';
 import { apiErrorMessage } from '@/lib/apiError';
 import { cn } from '@/lib/utils';
@@ -72,7 +72,22 @@ function ageFromDob(dob: string): { age: number; ageValue: number; ageUnit: 'yea
 export function StartVisitForm({ flow: initialFlow, patient: initialPatient, appointmentId, doctorName, onStarted, onDone, onCancel }: StartVisitFormProps) {
   const [flow, setFlow] = useState(initialFlow);
   const [patient, setPatient] = useState<DeskPatientRef | null>(initialPatient ?? null);
-  const [form, setForm] = useState({ first: '', last: '', phone: '', age: '', dob: '', sex: '' as '' | 'F' | 'M', kinPhone: '' });
+  const [form, setForm] = useState({ first: '', last: '', phone: '', age: '', dob: '', sex: '' as '' | 'F' | 'M', kinPhone: '', address: '', email: '' });
+  const [showMore, setShowMore] = useState(false);
+  const [insured, setInsured] = useState(false);
+  const [ins, setIns] = useState({
+    programCode: '',
+    subEntityCode: '',
+    memberNumber: '',
+    memberName: '',
+    responsiblePerson: '',
+    responsiblePhone: '',
+    responsibleAddress: '',
+  });
+  /** Set when the server refuses insurance cover; the desk can then charge the fee instead */
+  const [insuranceProblem, setInsuranceProblem] = useState<string | null>(null);
+  const { data: programs = [] } = useInsuranceLookup();
+  const subEntities = programs.find((p) => p.code === ins.programCode)?.subEntities ?? [];
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
   const [service, setService] = useState<ServiceKey>('general');
@@ -138,9 +153,14 @@ export function StartVisitForm({ flow: initialFlow, patient: initialPatient, app
     setError(null);
   };
 
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault();
+    void start(false);
+  };
+
+  const start = async (selfPay: boolean) => {
     setError(null);
+    setInsuranceProblem(null);
 
     let newPatient: NewPatientInput | undefined;
     if (flow === 'register') {
@@ -157,6 +177,8 @@ export function StartVisitForm({ flow: initialFlow, patient: initialPatient, app
         if (Number.isFinite(n) && n >= 0 && n <= 150) ageFields = { age: n, ageValue: n, ageUnit: 'years' };
       }
       if (!ageFields) return setError('Enter the age in years or a date of birth.');
+      if (insured && !ins.programCode) return setError('Choose the insurance scheme, or untick "Patient has insurance".');
+      if (insured && !ins.memberNumber.trim()) return setError('Enter the member number from the insurance card.');
       newPatient = {
         firstName: first,
         lastName: last,
@@ -165,6 +187,19 @@ export function StartVisitForm({ flow: initialFlow, patient: initialPatient, app
         ...ageFields,
         dateOfBirth: form.dob || undefined,
         nextOfKinPhone: form.kinPhone.trim() ? normalizePhone(form.kinPhone) : undefined,
+        address: form.address.trim() || undefined,
+        email: form.email.trim() || undefined,
+        insurance: insured
+          ? {
+              programCode: ins.programCode,
+              subEntityCode: ins.subEntityCode || undefined,
+              memberNumber: ins.memberNumber.trim(),
+              memberName: ins.memberName.trim() || `${first} ${last}`,
+              responsiblePerson: ins.responsiblePerson.trim() || undefined,
+              responsiblePhone: ins.responsiblePhone.trim() || undefined,
+              responsibleAddress: ins.responsibleAddress.trim() || undefined,
+            }
+          : undefined,
       };
     } else if (!patient) {
       return setError('Find the patient first.');
@@ -178,6 +213,7 @@ export function StartVisitForm({ flow: initialFlow, patient: initialPatient, app
       consultationFee: fee,
       serviceType: service === 'specialist' ? 'specialist_consultation' : 'normal_consultation',
       specialistId: service === 'specialist' ? doctorId ?? undefined : undefined,
+      selfPayOverride: selfPay || undefined,
     };
 
     try {
@@ -194,15 +230,30 @@ export function StartVisitForm({ flow: initialFlow, patient: initialPatient, app
       toast.success(`Visit started for ${name}${doc ? ` with ${doc.name}` : ''}. Take the fee to send them to triage.`);
       onStarted({ patientId: res.patientId, visitId: String(v._id ?? v.id ?? ''), name });
     } catch (err) {
-      setError(apiErrorMessage(err, 'The visit could not be started. Try again.'));
+      const saved = (err as { savedPatient?: DeskPatientRef } | null)?.savedPatient;
+      if (saved) {
+        // The record exists now; any retry only starts the visit.
+        setPatient(saved);
+        setFlow('visit');
+      }
+      const message = apiErrorMessage(err, 'The visit could not be started. Try again.');
+      if (!selfPay && /insurance/i.test(message)) {
+        // Keep the server's reason, drop its developer hint ("Use self-pay override …").
+        const reason = message.split(/(?<=\.)\s+/).filter((part) => !/override/i.test(part)).join(' ');
+        setInsuranceProblem(`${reason || 'The insurance check failed.'} The patient can pay the fee themselves instead.`);
+        return;
+      }
+      setError(saved ? `${saved.name} is registered, but the visit did not start. ${message}` : message);
     }
   };
 
-  const title = flow === 'register' ? 'New patient' : patient ? `Start visit · ${patient.name}` : 'Start visit';
+  const title = flow === 'register' ? 'Register a new patient' : patient ? `New visit · ${patient.name}` : 'Returning patient';
   const sub =
     flow === 'register'
-      ? 'Register, pick the visit and doctor, then take the fee, all on one screen.'
-      : 'Pick the visit type and a doctor with room in their queue.';
+      ? 'First time at the clinic. Fill in their details, choose the doctor, then take the fee.'
+      : patient
+        ? 'Choose the visit type and the doctor, then take the fee.'
+        : 'Already has a patient number. Find them, choose the doctor, then take the fee.';
 
   return (
     <form onSubmit={submit} className="mx-auto max-w-2xl space-y-4 p-4 md:p-5" noValidate>
@@ -235,10 +286,73 @@ export function StartVisitForm({ flow: initialFlow, patient: initialPatient, app
             <Field id="np-dob" label="Or date of birth" value={form.dob} onChange={(v) => setForm((f) => ({ ...f, dob: v }))} type="date" />
             <Field id="np-kin" label="Next of kin phone" value={form.kinPhone} onChange={(v) => setForm((f) => ({ ...f, kinPhone: v }))} type="tel" inputMode="tel" />
           </div>
-          <p className="text-xs text-muted-foreground">
-            We check for an existing record with the same name and phone before saving. Need more details?{' '}
-            <Link to="/reception/register" className="font-medium text-primary underline-offset-2 hover:underline">Full registration form</Link>
-          </p>
+          <p className="text-xs text-muted-foreground">We warn you if someone with the same name or phone is already registered.</p>
+
+          <button
+            type="button"
+            className="text-sm font-medium text-primary underline-offset-2 hover:underline"
+            aria-expanded={showMore}
+            onClick={() => setShowMore((v) => !v)}
+          >
+            {showMore ? 'Hide address and email' : 'Add address and email (optional)'}
+          </button>
+          {showMore && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field id="np-address" label="Address" value={form.address} onChange={(v) => setForm((f) => ({ ...f, address: v }))} autoComplete="street-address" />
+              <Field id="np-email" label="Email" value={form.email} onChange={(v) => setForm((f) => ({ ...f, email: v }))} type="email" autoComplete="email" />
+            </div>
+          )}
+
+          <label htmlFor="np-insured" className="flex cursor-pointer items-start gap-3 rounded-md border p-3 hover:bg-muted/40">
+            <input
+              id="np-insured"
+              type="checkbox"
+              checked={insured}
+              onChange={(e) => setInsured(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]"
+            />
+            <span>
+              <span className="block text-sm font-medium">Patient has insurance</span>
+              <span className="block text-xs text-muted-foreground">Tick this if they show an insurance card. The scheme then pays the consultation fee.</span>
+            </span>
+          </label>
+
+          {insured && (
+            <div className="space-y-3 rounded-md border bg-muted/30 p-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="np-scheme">Insurance scheme</Label>
+                  <select
+                    id="np-scheme"
+                    value={ins.programCode}
+                    onChange={(e) => setIns((s) => ({ ...s, programCode: e.target.value, subEntityCode: '' }))}
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="">Choose</option>
+                    {programs.map((p) => <option key={p._id} value={p.code}>{p.name}</option>)}
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="np-employer">Employer or group</Label>
+                  <select
+                    id="np-employer"
+                    value={ins.subEntityCode}
+                    disabled={!ins.programCode || subEntities.length === 0}
+                    onChange={(e) => setIns((s) => ({ ...s, subEntityCode: e.target.value }))}
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                  >
+                    <option value="">{ins.programCode ? (subEntities.length ? 'Choose' : 'None for this scheme') : 'Choose the scheme first'}</option>
+                    {subEntities.map((s) => <option key={s._id} value={s.code}>{s.name}</option>)}
+                  </select>
+                </div>
+                <Field id="np-member" label="Member number" value={ins.memberNumber} onChange={(v) => setIns((s) => ({ ...s, memberNumber: v }))} required />
+                <Field id="np-member-name" label="Name on the card" value={ins.memberName} onChange={(v) => setIns((s) => ({ ...s, memberName: v }))} />
+                <Field id="np-resp" label="Main member (if a dependant)" value={ins.responsiblePerson} onChange={(v) => setIns((s) => ({ ...s, responsiblePerson: v }))} />
+                <Field id="np-resp-phone" label="Main member phone" value={ins.responsiblePhone} onChange={(v) => setIns((s) => ({ ...s, responsiblePhone: v }))} type="tel" inputMode="tel" />
+              </div>
+              <p className="text-xs text-muted-foreground">Leave "Name on the card" empty if it matches the patient's name.</p>
+            </div>
+          )}
           {matches.length > 0 && (
             <div className="rounded-md border border-warning/30 bg-warning/10 p-3" aria-live="polite">
               <p className="text-sm font-medium">This patient may already be registered</p>
@@ -356,14 +470,34 @@ export function StartVisitForm({ flow: initialFlow, patient: initialPatient, app
         </div>
       </section>
 
+      {insuranceProblem && (
+        <div role="alert" className="space-y-2 rounded-md border border-warning/30 bg-warning/10 p-3">
+          <p className="text-sm font-medium">Insurance will not cover this visit</p>
+          <p className="text-sm text-muted-foreground">{insuranceProblem}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" className="h-10 tabular-nums" disabled={startVisit.isPending} onClick={() => void start(true)}>
+              {startVisit.isPending ? 'Starting visit…' : `Patient pays · take ${formatLe(fee)}`}
+            </Button>
+            <Button type="button" variant="outline" className="h-10" onClick={onCancel}>Don't start the visit</Button>
+          </div>
+        </div>
+      )}
+
       {error && (
         <p role="alert" className="rounded-md border border-critical/30 bg-critical/10 px-3 py-2 text-sm text-critical">{error}</p>
       )}
 
-      <div className="flex flex-col-reverse gap-2 sm:flex-row">
+      {/* While the insurance box is up, its own two buttons are the only choices. */}
+      <div className={insuranceProblem ? 'hidden' : 'flex flex-col-reverse gap-2 sm:flex-row'}>
         <Button type="button" variant="outline" className="h-11" onClick={onCancel}>Cancel</Button>
         <Button type="submit" className="h-11 flex-1 tabular-nums" disabled={startVisit.isPending}>
-          {startVisit.isPending ? 'Starting visit…' : fee ? `Start visit · take ${formatLe(fee)}` : 'Start visit · send to triage'}
+          {startVisit.isPending
+            ? 'Starting visit…'
+            : flow === 'register' && insured
+              ? 'Register · insurance pays the fee'
+              : fee
+                ? `${flow === 'register' ? 'Register' : 'Start visit'} · take ${formatLe(fee)}`
+                : `${flow === 'register' ? 'Register' : 'Start visit'} · send to triage`}
         </Button>
       </div>
     </form>
