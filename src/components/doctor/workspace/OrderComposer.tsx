@@ -76,6 +76,8 @@ function buildItem(med: MedicationLike, pharmacistNote = ''): PrescriptionModalI
     baseUnit: getMedicationBaseUnit(med),
     isControlled: med.isControlled,
     requiresPrescription: med.requiresPrescription,
+    __cafProduct: !!(med as any).isCafSourced || !!(med as any).__cafProduct,
+    isCafSourced: !!(med as any).isCafSourced || !!(med as any).__cafProduct,
     instructions: '',
     pharmacistNote,
   };
@@ -164,7 +166,7 @@ export function OrderComposer({ visit, kind, onClose, onEncounterClosed, onPlanS
         patientId: patientMongoId,
         visitId,
         totalAmount: 0,
-        items: rxItems.map(({ unitPrice: _u, sellMode: _s, packSizes: _p, baseUnit, computedQuantity, quantityTouched: _q, isControlled: _c, requiresPrescription: _r, ...item }) => ({
+        items: rxItems.map(({ unitPrice: _u, sellMode: _s, packSizes: _p, baseUnit, computedQuantity, quantityTouched: _q, isControlled: _c, requiresPrescription: _r, __cafProduct: _caf, isCafSourced: _cafSrc, ...item }) => ({
           ...item,
           quantity: Math.max(1, Number(item.quantity || computedQuantity || computeMedicationQuantity(item, { baseUnit }) || 1)),
           instructions: item.instructions?.trim() || undefined,
@@ -229,7 +231,11 @@ export function OrderComposer({ visit, kind, onClose, onEncounterClosed, onPlanS
       const previous = { ...updated[index] };
       updated[index] = { ...updated[index], [field]: value };
       if (['strengthPerDose', 'dosesPerDay', 'durationDays', 'route'].includes(field)) {
-        const nextQty = computeMedicationQuantity(updated[index], { baseUnit: updated[index].baseUnit });
+        const nextQty = computeMedicationQuantity(updated[index], {
+          baseUnit: updated[index].baseUnit,
+          isCafSourced: updated[index].isCafSourced,
+          __cafProduct: updated[index].__cafProduct,
+        });
         updated[index].computedQuantity = nextQty;
         if (!previous.quantityTouched || Number(previous.quantity || 0) === Number(previous.computedQuantity || 0)) {
           updated[index].quantity = nextQty;

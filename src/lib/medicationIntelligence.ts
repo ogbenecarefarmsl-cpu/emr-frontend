@@ -37,6 +37,7 @@ export type MedicationQuantityInput = {
   dosesPerDay?: number;
   durationDays?: number;
   quantity?: number;
+  quantityTouched?: boolean;
 };
 
 export type MedicationDispenseEstimate = {
@@ -236,7 +237,58 @@ export const parseDoseUnitCount = (strengthPerDose?: string) => {
   return countUnits.some((unit) => unitText.startsWith(unit)) ? count : 1;
 };
 
-export const computeMedicationQuantity = (item: MedicationQuantityInput, _med?: MedicationLike) => {
+const CONTAINER_DISPENSE_UNITS = [
+  'bottle',
+  'card',
+  'strip',
+  'vial',
+  'ampoule',
+  'ampule',
+  'tube',
+  'pack',
+  'box',
+  'kit',
+  'pkt',
+  'jar',
+  'roll',
+  'cup',
+  'device',
+];
+
+/** True when the catalogue unit is a dispense container, not a countable dose. */
+export const isContainerDispenseUnit = (value?: string) => {
+  const unit = (value || '').trim().toLowerCase();
+  if (!unit) return false;
+  return CONTAINER_DISPENSE_UNITS.some(
+    (container) =>
+      unit === container || unit.startsWith(`${container} `) || unit.endsWith(` ${container}`),
+  );
+};
+
+/**
+ * Quantity the dispensary must hand over.
+ *
+ * For container-priced catalogue items (CAF bottle / card / strip / vial) the
+ * default is ONE unit: a 100 ml bottle is one bottle, not one bottle per dose
+ * per day. The sig (dose / frequency / days) is instructions only. A doctor can
+ * still raise the quantity, in which case `quantityTouched` preserves it.
+ *
+ * Local medications sold in countable dose units (tablet, capsule, ampule)
+ * keep the legacy dose × frequency × days calculation.
+ */
+export const computeMedicationQuantity = (item: MedicationQuantityInput, med?: MedicationLike) => {
+  const explicit = Number(item.quantity) || 0;
+  const touched = !!item.quantityTouched;
+  const isCaf = !!(med && ((med as any).isCafSourced || (med as any).__cafProduct));
+  const unit = med ? getMedicationBaseUnit(med) : '';
+  const containerPriced = isCaf || isContainerDispenseUnit(unit);
+
+  if (containerPriced) {
+    return touched && explicit > 0 ? Math.max(1, Math.round(explicit * 100) / 100) : 1;
+  }
+
+  if (touched && explicit > 0) return Math.max(1, explicit);
+
   const unitsPerDose = parseDoseUnitCount(item.strengthPerDose);
   const dosesPerDay = Math.max(1, Number(item.dosesPerDay || 1));
   const durationDays = Math.max(1, Number(item.durationDays || 1));
@@ -533,7 +585,11 @@ export const applyShorthand = (
   updated.route = parsed.route;
   updated.isPrn = parsed.isPrn;
 
-  const nextComputedQuantity = computeMedicationQuantity(updated, { baseUnit: updated.baseUnit });
+  const nextComputedQuantity = computeMedicationQuantity(updated, {
+    baseUnit: updated.baseUnit,
+    isCafSourced: updated.isCafSourced,
+    __cafProduct: updated.__cafProduct,
+  });
   updated.computedQuantity = nextComputedQuantity;
   if (!updated.quantityTouched) {
     updated.quantity = nextComputedQuantity;

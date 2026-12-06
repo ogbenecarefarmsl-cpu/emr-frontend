@@ -952,7 +952,7 @@ export default function DoctorDashboard() {
 
       const payload: any = {
         patientId: pId,
-        items: prescriptionItems.map(({ unitPrice, sellMode, packSizes, baseUnit, computedQuantity, quantityTouched, isControlled, requiresPrescription, ...item }) => ({
+        items: prescriptionItems.map(({ unitPrice, sellMode, packSizes, baseUnit, computedQuantity, quantityTouched, isControlled, requiresPrescription, __cafProduct, isCafSourced, ...item }) => ({
           ...item,
           quantity: Math.max(1, Number(item.quantity || computedQuantity || computeMedicationQuantity(item, { baseUnit }) || 1)),
           instructions: item.instructions?.trim() || undefined,
@@ -987,7 +987,7 @@ export default function DoctorDashboard() {
     mutationFn: async () => {
       if (!editingPrescription || prescriptionItems.length === 0) return;
       return await prescriptionService.update(editingPrescription._id, {
-        items: prescriptionItems.map(({ unitPrice, sellMode, packSizes, baseUnit, computedQuantity, quantityTouched, isControlled, requiresPrescription, ...item }) => ({
+        items: prescriptionItems.map(({ unitPrice, sellMode, packSizes, baseUnit, computedQuantity, quantityTouched, isControlled, requiresPrescription, __cafProduct, isCafSourced, ...item }) => ({
           ...item,
           quantity: Math.max(1, Number(item.quantity || computedQuantity || computeMedicationQuantity(item, { baseUnit }) || 1)),
           instructions: item.instructions?.trim() || undefined,
@@ -1054,6 +1054,8 @@ export default function DoctorDashboard() {
       baseUnit: getMedicationBaseUnit(med),
       isControlled: med.isControlled,
       requiresPrescription: med.requiresPrescription,
+      __cafProduct: !!(med as any).isCafSourced || !!(med as any).__cafProduct,
+      isCafSourced: !!(med as any).isCafSourced || !!(med as any).__cafProduct,
       instructions: '',
       pharmacistNote,
     };
@@ -1102,7 +1104,11 @@ export default function DoctorDashboard() {
     const previous = { ...updated[index] };
     updated[index] = { ...updated[index], [field]: value };
     if (['strengthPerDose', 'dosesPerDay', 'durationDays', 'route'].includes(field)) {
-      const nextComputedQuantity = computeMedicationQuantity(updated[index], { baseUnit: updated[index].baseUnit });
+      const nextComputedQuantity = computeMedicationQuantity(updated[index], {
+        baseUnit: updated[index].baseUnit,
+        isCafSourced: updated[index].isCafSourced,
+        __cafProduct: updated[index].__cafProduct,
+      });
       updated[index].computedQuantity = nextComputedQuantity;
       if (!previous.quantityTouched || Number(previous.quantity || 0) === Number(previous.computedQuantity || 0)) {
         updated[index].quantity = nextComputedQuantity;

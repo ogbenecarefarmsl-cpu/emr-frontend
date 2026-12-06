@@ -549,6 +549,7 @@ export interface WalkInReceiptEscPosData {
   cashier: string;
   items: Array<{ description: string; amount: number }>;
   total: number;
+  receiptNumber?: string;
 }
 
 export function buildWalkInReceiptESCPOS(
@@ -568,6 +569,9 @@ export function buildWalkInReceiptESCPOS(
 
   b.align('left');
   b.line(padLine58('Customer:', data.patientName));
+  if (data.receiptNumber) {
+    b.line(padLine58('Receipt:', data.receiptNumber));
+  }
   b.line(padLine58('Date:', new Date().toLocaleString('en-GB')));
   b.separator('-');
 

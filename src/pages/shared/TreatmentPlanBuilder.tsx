@@ -91,6 +91,7 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
   const [dosesPerDay, setDosesPerDay] = useState(3);
   const [durationDays, setDurationDays] = useState(7);
   const [route, setRoute] = useState('oral');
+  const [dispenseQuantity, setDispenseQuantity] = useState(1);
   const [itemType, setItemType] = useState<'drug' | 'iv'>('drug');
 
   // Lab form state
@@ -182,6 +183,7 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
     setDosesPerDay(regimen.dosesPerDay);
     setDurationDays(regimen.durationDays);
     setRoute(type === 'iv' ? 'intravenous' : regimen.route);
+    setDispenseQuantity(computeMedicationQuantity(regimen, med));
     setItemType(type);
   };
 
@@ -231,7 +233,10 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
     if (durationDays < 1) return toast.error('Duration must be at least 1 day');
 
     const duplicate = items.some((item) => (item.type === 'drug' || item.type === 'iv') && item.medicationId === selectedMed._id);
-    const quantity = computeMedicationQuantity({ strengthPerDose, dosesPerDay, durationDays }, selectedMed);
+    const rawQuantity = Math.max(1, Number(dispenseQuantity) || 1);
+    const quantity = selectedMed.isCafSourced || selectedMed.__cafProduct
+      ? Math.floor(rawQuantity)
+      : rawQuantity;
     const estimate = estimateMedicationDispense({ strengthPerDose, dosesPerDay, durationDays, quantity }, selectedMed);
     const newItem: CreateTreatmentPlanItemInput = {
       type: itemType,
@@ -251,6 +256,7 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
     setStrengthPerDose('1 tablet');
     setDosesPerDay(3);
     setDurationDays(7);
+    setDispenseQuantity(1);
     toast.success(`Added ${itemType === 'iv' ? 'IV' : 'drug'}: ${selectedMed.name}${duplicate ? ' (duplicate)' : ''}`);
   };
 
@@ -322,6 +328,7 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
       setStrengthPerDose(item.strengthPerDose || '1 tablet');
       setDosesPerDay(item.dosesPerDay || 1);
       setDurationDays(item.durationDays || 1);
+      setDispenseQuantity(item.quantity || 1);
       setRoute(item.route || (item.type === 'iv' ? 'intravenous' : 'oral'));
       setItemType(item.type);
       setActiveTab('drug');
@@ -486,6 +493,8 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
             setDurationDays={setDurationDays}
             route={route}
             setRoute={setRoute}
+            quantity={dispenseQuantity}
+            setQuantity={setDispenseQuantity}
             onAdd={addDrugOrIv}
           />
         </TabsContent>
@@ -818,6 +827,8 @@ interface DrugIvFormProps {
   setDurationDays: (v: number) => void;
   route: string;
   setRoute: (v: string) => void;
+  quantity: number;
+  setQuantity: (v: number) => void;
   onAdd: () => void;
 }
 
@@ -836,8 +847,11 @@ function SmartDrugIvForm({
   setDurationDays,
   route,
   setRoute,
+  quantity,
+  setQuantity,
   onAdd,
 }: DrugIvFormProps) {
+  const wholeCatalogueUnits = !!(selectedMed?.isCafSourced || selectedMed?.__cafProduct);
   const medicationsForMode = useMemo(() => {
     if (type !== 'iv') return allMedications;
     const ivMeds = allMedications.filter((med: any) => isParenteralOrInfusion(med));
@@ -866,7 +880,7 @@ function SmartDrugIvForm({
         </div>
       )}
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div>
           <Label className="text-xs">Strength/Dose</Label>
           <Input
@@ -896,6 +910,27 @@ function SmartDrugIvForm({
             min={1}
           />
         </div>
+        <div>
+          <Label className="text-xs">Qty to dispense</Label>
+          <div className="mt-1 flex items-center gap-1">
+            <Input
+              type="number"
+              className="h-9"
+              value={quantity}
+              onChange={(e) => {
+                const raw = Number(e.target.value);
+                // CAF catalogue units are whole containers; the API rejects fractions.
+                const next = wholeCatalogueUnits ? Math.floor(raw) : raw;
+                setQuantity(Math.max(1, next || 1));
+              }}
+              min={1}
+              step={1}
+            />
+            <span className="whitespace-nowrap text-xs text-muted-foreground">
+              {selectedMed ? getMedicationBaseUnit(selectedMed) : 'unit'}
+            </span>
+          </div>
+        </div>
       </div>
 
       {type === 'drug' && (
@@ -918,12 +953,11 @@ function SmartDrugIvForm({
 
       <div className="text-xs text-muted-foreground">
         {(() => {
-          const quantity = computeMedicationQuantity({ strengthPerDose, dosesPerDay, durationDays }, selectedMed || undefined);
           const estimate = estimateMedicationDispense({ strengthPerDose, dosesPerDay, durationDays, quantity }, selectedMed || undefined);
           return (
             <>
-              Need: {quantity} {selectedMed ? getMedicationBaseUnit(selectedMed) : 'units'}; estimate:{' '}
-              {estimate.mode === 'pack' ? `${estimate.sellQuantity} ${estimate.sellUnitLabel}` : `${estimate.sellQuantity} ${estimate.sellUnitLabel}`} = Le {estimate.lineTotal.toLocaleString()}
+              Dispense: {quantity} {selectedMed ? getMedicationBaseUnit(selectedMed) : 'units'}; estimate:{' '}
+              {estimate.sellQuantity} {estimate.sellUnitLabel} = Le {estimate.lineTotal.toLocaleString()}
             </>
           );
         })()}

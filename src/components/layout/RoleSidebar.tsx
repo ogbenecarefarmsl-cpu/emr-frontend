@@ -191,7 +191,7 @@ const roleNavItems: Record<UserRole, NavItem[]> = {
   pharmacist: [
     { to: '/pharmacy', icon: Pill, label: 'Dispensing' },
     { to: '/pharmacy/inventory', icon: Package, label: 'Medicines & stock' },
-    { to: '/reception/walk-in-receipt', icon: Receipt, label: 'Walk-in OTC Receipt' },
+    { to: '/reception/walk-in-receipt', icon: Receipt, label: 'Walk-in Sale' },
   ],
   inventory_manager: [
     { to: '/inventory', icon: Package, label: 'Inventory Dashboard' },

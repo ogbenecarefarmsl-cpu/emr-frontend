@@ -41,6 +41,8 @@ interface DispenseLine {
   manualSellUnitLabel: string;
   manualPricePerSellUnit: number;
   manualBaseUnitsPerSellUnit: number;
+  /** True only once the receptionist edits the charge unit themselves */
+  manualUnitOverride?: boolean;
   doctorInstruction?: string;
   pharmacistNote?: string;
   /** Substitute tracking */
@@ -145,6 +147,7 @@ export default function ReceptionDispensePage() {
           manualSellUnitLabel: suggestManualUnit(item.medicationName, instruction),
           manualPricePerSellUnit: fallbackUnitPrice,
           manualBaseUnitsPerSellUnit: 1,
+          manualUnitOverride: false,
           doctorInstruction: instruction,
           pharmacistNote: item.pharmacistNote || '',
           isSubstitute: false,
@@ -300,6 +303,9 @@ export default function ReceptionDispensePage() {
         const next = {
           ...l,
           [field]: field === 'manualSellUnitLabel' ? String(value) : Number(value),
+          ...(field === 'manualSellUnitLabel' || field === 'manualBaseUnitsPerSellUnit'
+            ? { manualUnitOverride: true }
+            : {}),
         };
         return computeLineTotals(next);
       }),
@@ -381,6 +387,7 @@ export default function ReceptionDispensePage() {
             manualSellUnitLabel: l.dispenseMode === 'individual' ? l.manualSellUnitLabel : undefined,
             manualPricePerSellUnit: l.dispenseMode === 'individual' ? l.manualPricePerSellUnit : undefined,
             manualBaseUnitsPerSellUnit: l.dispenseMode === 'individual' ? l.manualBaseUnitsPerSellUnit : undefined,
+            manualUnitOverride: l.dispenseMode === 'individual' ? !!l.manualUnitOverride : undefined,
             ...(l.medicationId !== l.originalMedicationId ? { substituteMedicationId: l.medicationId } : {}),
           }));
         await prescriptionService.dispense(prescription._id, {
