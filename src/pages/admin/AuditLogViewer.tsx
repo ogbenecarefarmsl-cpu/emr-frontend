@@ -6,9 +6,14 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
-import { Search, Eye, Loader2, FileText } from 'lucide-react';
+import { Search, Eye, Loader2, FileText, ChevronLeft, ChevronRight } from 'lucide-react';
 import { auditAPI } from '@/services/api';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+
+const PAGE_SIZE = 50;
+
+/** `userId` is populated by the API ({ fullName, email }); older shapes used `user`. */
+const logUser = (log: any) => (log?.userId && typeof log.userId === 'object' ? log.userId : log?.user) || null;
 
 export default function AuditLogViewer() {
   const { profile } = useAuth();
@@ -17,24 +22,36 @@ export default function AuditLogViewer() {
   const [actionFilter, setActionFilter] = useState('all');
   const [selectedLog, setSelectedLog] = useState<any>(null);
   const [showDetailDialog, setShowDetailDialog] = useState(false);
+  const [page, setPage] = useState(1);
 
-  const { data: logs, isLoading } = useQuery({
-    queryKey: ['audit-logs', tableFilter, actionFilter],
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
+    queryKey: ['audit-logs', tableFilter, actionFilter, page],
     queryFn: async () => {
-      const params: any = { limit: 100 };
+      const params: any = { page, limit: PAGE_SIZE };
       if (tableFilter !== 'all') params.tableName = tableFilter;
       if (actionFilter !== 'all') params.action = actionFilter;
-      return await auditAPI.getLogs(params);
-    }
+      const res = await auditAPI.getLogs(params);
+      // API returns { logs, total }
+      return {
+        logs: Array.isArray(res?.logs) ? res.logs : Array.isArray(res) ? res : [],
+        total: Number(res?.total) || 0,
+      };
+    },
+    placeholderData: keepPreviousData,
   });
 
-  const filteredLogs = logs?.filter((log: any) => {
+  const logs: any[] = data?.logs ?? [];
+  const total = data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  const filteredLogs = logs.filter((log: any) => {
     if (!searchTerm) return true;
     const search = searchTerm.toLowerCase();
     return (
       log.tableName?.toLowerCase().includes(search) ||
       log.action?.toLowerCase().includes(search) ||
-      log.user?.fullName?.toLowerCase().includes(search)
+      logUser(log)?.fullName?.toLowerCase().includes(search) ||
+      String(log.recordId || '').toLowerCase().includes(search)
     );
   });
 
@@ -63,13 +80,13 @@ export default function AuditLogViewer() {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
-            placeholder="Search logs..."
+            placeholder="Search this page..."
             className="pl-10"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
         </div>
-        <Select value={tableFilter} onValueChange={setTableFilter}>
+        <Select value={tableFilter} onValueChange={(v) => { setTableFilter(v); setPage(1); }}>
           <SelectTrigger className="w-48">
             <SelectValue />
           </SelectTrigger>
@@ -80,9 +97,10 @@ export default function AuditLogViewer() {
             <SelectItem value="results">Results</SelectItem>
             <SelectItem value="user_roles">User Roles</SelectItem>
             <SelectItem value="test_catalog">Test Catalog</SelectItem>
+            <SelectItem value="system_backup">Backups</SelectItem>
           </SelectContent>
         </Select>
-        <Select value={actionFilter} onValueChange={setActionFilter}>
+        <Select value={actionFilter} onValueChange={(v) => { setActionFilter(v); setPage(1); }}>
           <SelectTrigger className="w-40">
             <SelectValue />
           </SelectTrigger>
@@ -98,23 +116,23 @@ export default function AuditLogViewer() {
       {/* Stats */}
       <div className="grid grid-cols-4 gap-4 mb-6">
         <div className="bg-card border rounded-lg p-4">
-          <p className="text-sm text-muted-foreground">Total Logs</p>
-          <p className="text-2xl font-bold">{logs?.length || 0}</p>
+          <p className="text-sm text-muted-foreground">Total matching</p>
+          <p className="text-2xl font-bold">{total.toLocaleString()}</p>
         </div>
         <div className="bg-card border rounded-lg p-4">
-          <p className="text-sm text-muted-foreground">Inserts</p>
+          <p className="text-sm text-muted-foreground">Inserts (this page)</p>
           <p className="text-2xl font-bold text-status-normal">
             {logs?.filter((l: any) => l.action === 'INSERT').length || 0}
           </p>
         </div>
         <div className="bg-card border rounded-lg p-4">
-          <p className="text-sm text-muted-foreground">Updates</p>
+          <p className="text-sm text-muted-foreground">Updates (this page)</p>
           <p className="text-2xl font-bold text-status-warning">
             {logs?.filter((l: any) => l.action === 'UPDATE').length || 0}
           </p>
         </div>
         <div className="bg-card border rounded-lg p-4">
-          <p className="text-sm text-muted-foreground">Deletes</p>
+          <p className="text-sm text-muted-foreground">Deletes (this page)</p>
           <p className="text-2xl font-bold text-status-critical">
             {logs?.filter((l: any) => l.action === 'DELETE').length || 0}
           </p>
@@ -126,6 +144,14 @@ export default function AuditLogViewer() {
         {isLoading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+          </div>
+        ) : isError ? (
+          <div role="alert" className="flex flex-col items-center gap-3 py-12 text-center">
+            <p className="text-sm font-medium text-destructive">Audit logs could not be loaded</p>
+            <p className="text-xs text-muted-foreground">
+              {(error as any)?.response?.data?.message || (error as any)?.message || 'Server error'}
+            </p>
+            <Button variant="outline" size="sm" onClick={() => refetch()}>Retry</Button>
           </div>
         ) : (
           <table className="data-table">
@@ -142,14 +168,14 @@ export default function AuditLogViewer() {
             </thead>
             <tbody>
               {filteredLogs?.map((log: any) => (
-                <tr key={log.id}>
+                <tr key={log._id || log.id}>
                   <td className="text-sm">
                     {new Date(log.createdAt).toLocaleString()}
                   </td>
                   <td>
                     <div>
-                      <p className="font-medium">{log.user?.fullName || 'System'}</p>
-                      <p className="text-xs text-muted-foreground">{log.user?.email}</p>
+                      <p className="font-medium">{logUser(log)?.fullName || log.newData?.actorEmail || 'System'}</p>
+                      <p className="text-xs text-muted-foreground">{logUser(log)?.email}</p>
                     </div>
                   </td>
                   <td>
@@ -159,7 +185,7 @@ export default function AuditLogViewer() {
                   </td>
                   <td className="font-mono text-sm">{log.tableName}</td>
                   <td className="font-mono text-xs text-muted-foreground">
-                    {log.recordId?.substring(0, 8)}...
+                    {log.recordId ? `${String(log.recordId).substring(0, 12)}${String(log.recordId).length > 12 ? '…' : ''}` : '-'}
                   </td>
                   <td className="text-sm text-muted-foreground">{log.ipAddress || '-'}</td>
                   <td>
@@ -188,6 +214,19 @@ export default function AuditLogViewer() {
             </tbody>
           </table>
         )}
+        <div className="flex items-center justify-between border-t px-4 py-2 text-sm">
+          <span className="text-muted-foreground">
+            Page {page} of {totalPages}{isFetching && !isLoading ? ' · updating…' : ''}
+          </span>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+              <ChevronLeft className="mr-1 h-4 w-4" /> Previous
+            </Button>
+            <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+              Next <ChevronRight className="ml-1 h-4 w-4" />
+            </Button>
+          </div>
+        </div>
       </div>
 
       {/* Detail Dialog */}
@@ -206,7 +245,7 @@ export default function AuditLogViewer() {
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">User</p>
-                  <p className="font-medium">{selectedLog.user?.fullName || 'System'}</p>
+                  <p className="font-medium">{logUser(selectedLog)?.fullName || selectedLog.newData?.actorEmail || 'System'}</p>
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Action</p>

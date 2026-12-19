@@ -33,6 +33,8 @@ import {
   Building2,
   Receipt,
   ArrowLeftToLine,
+  Activity,
+  Wifi,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { LIS_LOGO_ALT, LIS_LOGO_URL } from '@/lib/branding';
@@ -75,6 +77,22 @@ const adminGroupedNav: NavGroup[] = [
     ],
   },
   {
+    label: 'Reports',
+    items: [
+      { to: '/admin/reports', icon: FileBarChart, label: 'Revenue & Reports' },
+      { to: '/admin/daily-report', icon: FileText, label: 'Daily Report' },
+      { to: '/admin/doctor-referral-report', icon: Stethoscope, label: 'Doctor Referral Report' },
+    ],
+  },
+  {
+    label: 'Lab & Integrations',
+    items: [
+      { to: '/admin/machines', icon: Cpu, label: 'Analyzers' },
+      { to: '/admin/test-catalog', icon: BookOpen, label: 'Test Catalog' },
+      { to: '/admin/communication-logs', icon: Activity, label: 'Communication Logs' },
+    ],
+  },
+  {
     label: 'Facility & Staff',
     items: [
       { to: '/admin/users', icon: Shield, label: 'Staff & Roles' },
@@ -89,7 +107,8 @@ const adminGroupedNav: NavGroup[] = [
       { to: '/admin/printers', icon: Printer, label: 'Printers' },
       { to: '/admin/report-template', icon: FileEdit, label: 'Report Templates' },
       { to: '/admin/audit-logs', icon: FileCheck, label: 'Audit Logs' },
-      { to: '/admin/connection-settings', icon: Settings, label: 'Settings' },
+      { to: '/admin/settings', icon: Settings, label: 'System Settings' },
+      { to: '/admin/connection-settings', icon: Wifi, label: 'Connection' },
     ],
   },
 ];
@@ -143,9 +162,11 @@ const nurseGroupedNav: NavGroup[] = [
     label: 'Patient Care',
     items: [
       { to: '/nurse', icon: LayoutDashboard, label: 'Nurse Station' },
+      { to: '/nurse/triage', icon: Stethoscope, label: 'Triage List' },
       { to: '/nurse/admissions', icon: BedDouble, label: 'Ward Admissions' },
       { to: '/nurse/mar', icon: Pill, label: 'Medication Rounds' },
-      { to: '/nurse/observation', icon: HeartPulse, label: 'Observation & Procedures' },
+      { to: '/nurse/observation', icon: HeartPulse, label: 'Observation' },
+      { to: '/nurse/procedures', icon: ClipboardCheck, label: 'Procedures' },
     ],
   },
   {
@@ -153,6 +174,7 @@ const nurseGroupedNav: NavGroup[] = [
     items: [
       { to: '/nurse/lab-requests', icon: FlaskConical, label: 'LIS Lab Orders' },
       { to: '/nurse/prescriptions', icon: Pill, label: 'Bedside Prescriptions' },
+      { to: '/nurse/treatment-plans', icon: ClipboardList, label: 'Treatment Plans' },
       { to: '/patient/search', icon: Users, label: 'Patient Lookup' },
     ],
   },
@@ -171,7 +193,10 @@ const roleNavItems: Record<UserRole, NavItem[]> = {
   lab_tech: [
     { to: '/lab', icon: LayoutDashboard, label: 'Lab home' },
     { to: '/lab/collect', icon: TestTube, label: 'Sample Collection' },
-    { to: '/lab/processing', icon: FlaskConical, label: 'Enter Results' },
+    { to: '/lab/processing', icon: FlaskConical, label: 'Processing Worklist' },
+    { to: '/lab/enter-results', icon: FileEdit, label: 'Manual Result Entry' },
+    { to: '/lab/verify-results', icon: ClipboardCheck, label: 'Verify Results' },
+    { to: '/lab/qc', icon: Activity, label: 'Quality Control' },
     { to: '/lab/match-results', icon: FlaskConical, label: 'Match Analyzer Results' },
     { to: '/lab/completed-orders', icon: FileEdit, label: 'Released Results' },
     { to: '/lab/patients', icon: Users, label: 'Patients' },

@@ -1,13 +1,11 @@
 import { useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
 import { usePatient, usePatientResults, useUpdatePatient, usePatientWallet, useWalletTransactions, useDepositWallet, useWithdrawWallet } from '@/hooks/usePatients';
 import { useOrders } from '@/hooks/useOrders';
 import { useInsuranceLookup } from '@/hooks/useInsurance';
-import { paymentsAPI } from '@/services/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -22,9 +20,10 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from 'sonner';
 import {
   ArrowLeft, Edit, Eye, Loader2, Save, X, Wallet, ArrowDownToLine, ArrowUpFromLine,
-  Clock, User, FileText, FlaskConical, ShoppingCart, Calendar, AlertTriangle, Phone, Mail, MapPin, Hash, CreditCard
+  Clock, User, FileText, FlaskConical, ShoppingCart, Calendar, AlertTriangle, Phone, Mail, MapPin, Hash
 } from 'lucide-react';
 import { PatientNotesPanel } from '@/components/patients/PatientNotesPanel';
+import { PatientTransactionsPanel } from '@/components/patients/PatientTransactionsPanel';
 import { InsuranceStatusBadge } from '@/components/insurance/InsuranceStatusBadge';
 import { getPatientAgeDisplay, getPatientFullName } from '@/utils/orderHelpers';
 
@@ -191,12 +190,8 @@ export default function PatientDetails() {
   const { data: insuranceLookup = [] } = useInsuranceLookup();
   const updatePatient = useUpdatePatient();
 
-  const { data: patientPayments = [], isLoading: isLoadingPayments } = useQuery({
-    queryKey: ['payments', 'patient', id],
-    queryFn: () => paymentsAPI.findByPatient(id || ''),
-    enabled: !!id,
-    staleTime: 30_000,
-  });
+  // Lab staff open this page for results only; money views are for front desk, doctors and admin.
+  const canSeeMoney = primaryRole !== 'lab_tech';
 
   const normalizedPatient = useMemo(() => {
     if (!patient) return null;
@@ -631,9 +626,11 @@ export default function PatientDetails() {
           <TabsTrigger value="notes" className="h-10 rounded-none border-b-2 border-transparent px-4 data-[state=active]:border-primary data-[state=active]:shadow-none">
             Notes
           </TabsTrigger>
-          <TabsTrigger value="billing" className="h-10 rounded-none border-b-2 border-transparent px-4 data-[state=active]:border-primary data-[state=active]:shadow-none">
-            Billing <Badge variant="neutral" className="ml-1.5 tabular-nums">{patientPayments.length}</Badge>
-          </TabsTrigger>
+          {canSeeMoney && (
+            <TabsTrigger value="billing" className="h-10 rounded-none border-b-2 border-transparent px-4 data-[state=active]:border-primary data-[state=active]:shadow-none">
+              Transactions
+            </TabsTrigger>
+          )}
         </TabsList>
         </div>
 
@@ -771,55 +768,12 @@ export default function PatientDetails() {
           </div>
         </TabsContent>
 
-        {/* Billing Tab */}
-        <TabsContent value="billing" className="mt-4">
-          <Panel title="Payments" count={isLoadingPayments ? undefined : patientPayments.length} flush>
-              {isLoadingPayments ? (
-                <div className="space-y-2 p-4">
-                  {[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full" />)}
-                </div>
-              ) : patientPayments.length === 0 ? (
-                <EmptyState icon={CreditCard} title="No payment records yet" description="Payments made by this patient show up here." />
-              ) : (
-                <div>
-                  {patientPayments.map((payment: any) => (
-                    <div key={payment._id} className="flex items-start justify-between gap-3 border-b px-4 py-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant="neutral" className="capitalize">
-                            {payment.paymentMethod?.replace(/_/g, ' ')}
-                          </Badge>
-                          <Badge variant="neutral" className="capitalize">
-                            {payment.paymentType}
-                          </Badge>
-                          {payment.orderId && (
-                            <span className="text-xs text-muted-foreground">Order: {payment.orderId.orderNumber || '-'}</span>
-                          )}
-                          {payment.treatmentPlanId && (
-                            <span className="text-xs text-muted-foreground">Plan: {payment.treatmentPlanId.planNumber || '-'}</span>
-                          )}
-                        </div>
-                        <p className="mt-1 text-xs text-muted-foreground tabular-nums">{formatDateTimeSafe(payment.createdAt)}</p>
-                        {payment.notes && (
-                          <p className="mt-0.5 text-xs text-muted-foreground">{payment.notes}</p>
-                        )}
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <p className="font-semibold tabular-nums">Le {payment.amount.toLocaleString()}</p>
-                        {payment.receivedBy && (
-                          <p className="text-xs text-muted-foreground">by {payment.receivedBy.fullName || '-'}</p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                  <div className="flex justify-between px-4 py-3 text-sm font-semibold tabular-nums">
-                    <span>Total payments</span>
-                    <span>Le {patientPayments.reduce((sum: number, p: any) => sum + (p.amount || 0), 0).toLocaleString()}</span>
-                  </div>
-                </div>
-              )}
-          </Panel>
-        </TabsContent>
+        {/* Transactions Tab: every charge, payment, refund and wallet movement */}
+        {canSeeMoney && (
+          <TabsContent value="billing" className="mt-4">
+            <PatientTransactionsPanel patientId={id || ''} />
+          </TabsContent>
+        )}
       </Tabs>
       </div>
     </RoleLayout>

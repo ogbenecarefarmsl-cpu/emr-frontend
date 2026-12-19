@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
-import { useOrders, useUpdateOrder } from '@/hooks/useOrders';
+import { useOrders } from '@/hooks/useOrders';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
-import { Search, Printer, Loader2, FileText, Eye, PrinterIcon, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+import { Search, Printer, Loader2, FileText, Eye, PrinterIcon, ChevronLeft, ChevronRight } from 'lucide-react';
 import { format } from 'date-fns';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, Panel } from '@/components/dashboard/DashboardKit';
@@ -20,12 +20,9 @@ const ITEMS_PER_PAGE = 10;
 export default function CompletedOrdersPage() {
   const { profile, primaryRole } = useAuth();
   const navigate = useNavigate();
-  const updateOrder = useUpdateOrder();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
   const [currentPage, setCurrentPage] = useState(1);
-  const [undoOrderId, setUndoOrderId] = useState<string | null>(null);
-  const [undoOrderNumber, setUndoOrderNumber] = useState<string>('');
   
   // Fetch orders with status 'completed' or 'processing' (orders with results)
   const { data: completedOrders, isLoading: loadingCompleted } = useOrders('completed');
@@ -80,28 +77,6 @@ export default function CompletedOrdersPage() {
       ? `/reception/reports/${orderId}` 
       : `/lab/reports/${orderId}`;
     navigate(reportPath);
-  };
-
-  // Undo completed order - move back to processing
-  const handleUndoComplete = async () => {
-    if (!undoOrderId) return;
-    
-    try {
-      await updateOrder.mutateAsync({
-        id: undoOrderId,
-        updates: { status: 'processing' },
-      });
-      toast.success(`Order ${undoOrderNumber} moved back to processing`);
-      setUndoOrderId(null);
-      setUndoOrderNumber('');
-    } catch (error: any) {
-      toast.error((error as any)?.response?.data?.message || 'Failed to undo completion');
-    }
-  };
-
-  const openUndoDialog = (orderId: string, orderNumber: string) => {
-    setUndoOrderId(orderId);
-    setUndoOrderNumber(orderNumber);
   };
 
   const handleSelectOrder = (orderId: string, checked: boolean) => {
@@ -273,17 +248,6 @@ export default function CompletedOrdersPage() {
                             >
                               <Eye className="h-4 w-4" />
                             </Button>
-                            {order.status === 'completed' && primaryRole !== 'receptionist' && (
-                              <Button
-                                variant="ghost"
-                                onClick={() => openUndoDialog(orderId, orderNumber)}
-                                title="Undo completion - move back to processing"
-                                className="h-10 gap-1.5 text-warning hover:text-warning"
-                              >
-                                <RotateCcw className="h-4 w-4" aria-hidden />
-                                Undo
-                              </Button>
-                            )}
                           </div>
                         </td>
                       </tr>
@@ -365,44 +329,6 @@ export default function CompletedOrdersPage() {
         </section>
       </div>
 
-      {/* Undo Confirmation Dialog */}
-      <Dialog open={!!undoOrderId} onOpenChange={() => setUndoOrderId(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="text-lg">Undo completion?</DialogTitle>
-            <DialogDescription>
-              Move order <span className="font-semibold text-foreground">{undoOrderNumber}</span> back to processing?
-              You can then re-enter or change results.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              className="h-10"
-              onClick={() => setUndoOrderId(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleUndoComplete}
-              disabled={updateOrder.isPending}
-              className="h-10 gap-2"
-            >
-              {updateOrder.isPending ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                  Undoing…
-                </>
-              ) : (
-                <>
-                  <RotateCcw className="h-4 w-4" aria-hidden />
-                  Undo completion
-                </>
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </RoleLayout>
   );
 }

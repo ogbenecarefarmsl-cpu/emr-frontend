@@ -153,9 +153,22 @@ api.interceptors.response.use(
     if (!config) return Promise.reject(error);
 
     const retryCount = config._retryCount || 0;
+    // Never re-send non-idempotent writes: a POST/PATCH/PUT/DELETE that timed out
+    // may already have been applied server-side (duplicate expenses, notes, payments).
+    // Only safe methods, or writes that carry an explicit idempotency key header, retry.
+    const method = (config.method || 'get').toLowerCase();
+    const headers: any = config.headers || {};
+    const hasIdempotencyKey = Boolean(
+      (typeof headers.get === 'function' &&
+        (headers.get('Idempotency-Key') || headers.get('X-Idempotency-Key'))) ||
+        headers['Idempotency-Key'] ||
+        headers['X-Idempotency-Key'],
+    );
+    const isSafeMethod = method === 'get' || method === 'head' || method === 'options';
     const isRetryable =
-      RETRY_CONFIG.retryableCodes.includes(error.code || '') ||
-      RETRY_CONFIG.retryableStatuses.includes(error.response?.status || 0);
+      (isSafeMethod || hasIdempotencyKey) &&
+      (RETRY_CONFIG.retryableCodes.includes(error.code || '') ||
+        RETRY_CONFIG.retryableStatuses.includes(error.response?.status || 0));
 
     if (isRetryable && retryCount < RETRY_CONFIG.maxRetries) {
       config._retryCount = retryCount + 1;
@@ -199,6 +212,14 @@ export const authAPI = {
       setTokens(accessToken, tokenToPersist);
     }
     return response.data;
+  },
+
+  /** Switch the active branch: the server issues new tokens scoped to that branch. */
+  selectBranch: async (branchId: string) => {
+    const response = await api.post('/auth/select-branch', { branchId });
+    const { accessToken, refreshToken, user } = response.data;
+    setTokens(accessToken, refreshToken);
+    return { user, accessToken, refreshToken };
   },
 
   enterDoctorMode: async (branchId: string) => {
@@ -268,6 +289,12 @@ export const patientsAPI = {
 
   getWallet: async (id: string) => {
     const response = await api.get(`/patients/${id}/wallet`);
+    return response.data;
+  },
+
+  /** Every charge, payment, refund, adjustment and wallet movement for one patient. */
+  getTransactions: async (id: string) => {
+    const response = await api.get(`/patients/${id}/transactions`);
     return response.data;
   },
 
@@ -1091,7 +1118,7 @@ export const visitsAPI = {
     return response.data;
   },
 
-  addRapidTestResult: async (id: string, data: { testType: 'malaria' | 'typhoid'; result: 'positive' | 'negative'; parasiteCount?: number; antigen?: string; notes?: string }) => {
+  addRapidTestResult: async (id: string, data: { testType: string; result: string; value?: number; unit?: 'mg/dL' | 'mmol/L'; parasiteCount?: number; antigen?: string; notes?: string }) => {
     const response = await api.patch(`/visits/${id}/rapid-test-result`, data);
     return response.data;
   },
@@ -1237,20 +1264,20 @@ export const adminAPI = {
     const response = await api.get('/admin/dashboard', { params: { ...(date ? { date } : {}), ...(branchId ? { branchId } : {}) } });
     return response.data;
   },
-  getManagementKpis: async (startDate?: string, endDate?: string) => {
-    const response = await api.get('/admin/management-kpis', { params: { startDate, endDate } });
+  getManagementKpis: async (startDate?: string, endDate?: string, branchId?: string) => {
+    const response = await api.get('/admin/management-kpis', { params: { startDate, endDate, ...(branchId ? { branchId } : {}) } });
     return response.data;
   },
-  getRevenueReport: async (startDate: string, endDate: string) => {
-    const response = await api.get('/admin/revenue', { params: { startDate, endDate } });
+  getRevenueReport: async (startDate: string, endDate: string, branchId?: string) => {
+    const response = await api.get('/admin/revenue', { params: { startDate, endDate, ...(branchId ? { branchId } : {}) } });
     return response.data;
   },
-  getStaffReport: async (startDate?: string, endDate?: string) => {
-    const response = await api.get('/admin/staff-report', { params: { startDate, endDate } });
+  getStaffReport: async (startDate?: string, endDate?: string, branchId?: string) => {
+    const response = await api.get('/admin/staff-report', { params: { startDate, endDate, ...(branchId ? { branchId } : {}) } });
     return response.data;
   },
-  getPatientStats: async (startDate?: string, endDate?: string) => {
-    const response = await api.get('/admin/patient-stats', { params: { startDate, endDate } });
+  getPatientStats: async (startDate?: string, endDate?: string, branchId?: string) => {
+    const response = await api.get('/admin/patient-stats', { params: { startDate, endDate, ...(branchId ? { branchId } : {}) } });
     return response.data;
   },
   clearTestDataPreview: async () => {
@@ -1279,6 +1306,28 @@ export const adminAPI = {
   },
   getBackupDownloadUrl: (id: string) => {
     return `${API_BASE_URL}/admin/backup/${id}/download`;
+  },
+  /**
+   * Download a backup archive through the authenticated axios client (a plain
+   * <a href> carries no Authorization header and always 401s).
+   */
+  downloadBackup: async (id: string, filename?: string) => {
+    const response = await api.get(`/admin/backup/${encodeURIComponent(id)}/download`, {
+      responseType: 'blob',
+      timeout: 10 * 60 * 1000,
+    });
+    const blob = response.data as Blob;
+    const url = window.URL.createObjectURL(blob);
+    try {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename || `${id}.tar.gz`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      setTimeout(() => window.URL.revokeObjectURL(url), 10_000);
+    }
   },
 };
 
@@ -1393,7 +1442,7 @@ export const admissionsAPI = {
     return response.data;
   },
   // Oxygen therapy
-  startOxygen: async (id: string, data: { litersPerMinute: number; hoursPerDay: number; days: number; ratePerHour?: number; notes?: string }) => {
+  startOxygen: async (id: string, data: { litersPerMinute: number; hoursPerDay: number; days?: number; ratePerHour?: number; notes?: string }) => {
     const response = await api.post(`/admissions/${id}/oxygen`, data);
     return response.data;
   },

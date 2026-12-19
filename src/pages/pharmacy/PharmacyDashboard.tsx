@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { allergyMatch, checkInteractions as checkDrugInteractions, patientAllergyList } from '@/lib/drugSafety';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { RoleLayout } from '@/components/layout/RoleLayout';
@@ -48,26 +49,49 @@ const getId = (v: any) => v?._id || v?.id || v;
 const patientName = (p: any) =>
   p ? `${p.firstName || ''} ${p.lastName || ''}`.trim() || 'Unknown Patient' : 'Unknown Patient';
 
+/** Stock at or below this is "low" when the item has no reorder level of its own. */
+const DEFAULT_LOW_STOCK_THRESHOLD = 10;
+
+const errorMessage = (error: any, fallback: string) => {
+  const msg = error?.response?.data?.message || error?.message || fallback;
+  return Array.isArray(msg) ? msg.join(', ') : String(msg);
+};
+
 export default function PharmacyDashboard() {
-  const { profile } = useAuth();
+  const { profile, primaryRole } = useAuth();
+  const canCollectPayment = primaryRole === 'receptionist' || primaryRole === 'admin';
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
-  const [selected, setSelected] = useState<any>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [dispensingNotes, setDispensingNotes] = useState('');
 
-  const {
-    data: prescriptions = [],
-    isLoading,
-    refetch: refetchPrescriptions,
-    isFetching,
-  } = useQuery({
-    queryKey: ['prescriptions', 'pharmacy'],
-    queryFn: () => prescriptionService.findAll(),
+  // Three small server-filtered queues instead of the whole prescription history.
+  const readyQuery = useQuery({
+    queryKey: ['prescriptions', 'pharmacy', 'ready'],
+    queryFn: () => prescriptionService.findPendingDispense(),
     refetchInterval: 15000,
     staleTime: 10000,
   });
+  const unpaidQuery = useQuery({
+    queryKey: ['prescriptions', 'pharmacy', 'unpaid'],
+    queryFn: () => prescriptionService.findPendingPayment(),
+    refetchInterval: 30000,
+    staleTime: 15000,
+  });
+  const dispensedQuery = useQuery({
+    queryKey: ['prescriptions', 'pharmacy', 'dispensed-today'],
+    queryFn: () => prescriptionService.findDispensedToday(),
+    refetchInterval: 30000,
+    staleTime: 15000,
+  });
+  const isFetching = readyQuery.isFetching || unpaidQuery.isFetching || dispensedQuery.isFetching;
+  const refetchPrescriptions = () => {
+    readyQuery.refetch();
+    unpaidQuery.refetch();
+    dispensedQuery.refetch();
+  };
 
   // Pull live CAF tenant + fallback medication catalog for real stock checks
   const {
@@ -99,51 +123,87 @@ export default function PharmacyDashboard() {
     return { byId, byName };
   }, [cafCatalog]);
 
-  const lowStockItems = useMemo(() => {
-    return cafCatalog.filter((m: any) => {
-      const stock = Number(m.stockQuantity ?? 0);
-      const threshold = typeof m.reorderLevel === 'number' && m.reorderLevel > 0 ? m.reorderLevel : 10;
-      return stock > 0 && stock <= threshold;
-    });
+  // Active items only, one entry per product: a local copy of a CAF product
+  // (same cafProductId, or same name) is not counted twice.
+  const stockItems = useMemo(() => {
+    const seen = new Set<string>();
+    const out: any[] = [];
+    // CAF entries come first in the list, so they win over local copies.
+    for (const m of cafCatalog as any[]) {
+      if (m?.isActive === false) continue;
+      const keys = [m.cafProductId, m.isCafSourced || m.__cafProduct ? m._id : null, String(m.name || '').toLowerCase().trim()]
+        .filter(Boolean)
+        .map(String);
+      if (keys.some((k) => seen.has(k))) continue;
+      keys.forEach((k) => seen.add(k));
+      out.push(m);
+    }
+    return out;
   }, [cafCatalog]);
 
-  const outOfStockItems = useMemo(() => {
-    return cafCatalog.filter((m: any) => Number(m.stockQuantity ?? 0) <= 0);
-  }, [cafCatalog]);
+  const thresholdFor = (m: any) =>
+    typeof m.reorderLevel === 'number' && m.reorderLevel > 0 ? m.reorderLevel : DEFAULT_LOW_STOCK_THRESHOLD;
+
+  const lowStockItems = useMemo(
+    () => stockItems.filter((m: any) => {
+      const stock = Number(m.stockQuantity ?? 0);
+      return stock > 0 && stock <= thresholdFor(m);
+    }),
+    [stockItems],
+  );
+
+  const outOfStockItems = useMemo(
+    () => stockItems.filter((m: any) => Number(m.stockQuantity ?? 0) <= 0),
+    [stockItems],
+  );
 
   const dispense = useMutation({
-    mutationFn: (id: string) => prescriptionService.dispense(id, dispensingNotes.trim() || undefined),
+    // No item overrides: the server dispenses exactly what was billed (same product,
+    // pack and quantity), so a quick dispense never creates a payment adjustment.
+    mutationFn: (id: string) =>
+      prescriptionService.dispense(id, { dispensingNotes: dispensingNotes.trim() || undefined }),
     onSuccess: (updatedRx: any) => {
       const cafRef = updatedRx?.cafReceiptNumber ? ` (CAF #${updatedRx.cafReceiptNumber})` : '';
       toast.success(`Prescription dispensed & deducted in CAF${cafRef}.`);
-      setSelected(updatedRx || null);
+      setSelectedId(updatedRx ? getId(updatedRx) : null);
       setConfirmOpen(false);
       setDispensingNotes('');
       queryClient.invalidateQueries({ queryKey: ['prescriptions'] });
       queryClient.invalidateQueries({ queryKey: ['medications'] });
+      queryClient.invalidateQueries({ queryKey: ['payments'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['payment-stats'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['daily-income'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['revenue'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['tills'], exact: false });
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.message || 'Failed to dispense prescription');
+      toast.error(errorMessage(err, 'Failed to dispense prescription'));
+      // The queue may have moved on (someone else dispensed / it was cancelled).
+      refetchPrescriptions();
     },
   });
 
-  // Filter prescriptions into buckets
+  // Server-filtered buckets (re-checked here so a stale row never shows in the wrong queue)
   const paidWaiting = useMemo(
-    () => prescriptions.filter((rx: any) => rx.status === PrescriptionStatusEnum.PENDING && rx.isPaid),
-    [prescriptions],
+    () => (readyQuery.data || []).filter((rx: any) => rx.status === PrescriptionStatusEnum.PENDING && rx.isPaid),
+    [readyQuery.data],
   );
   const unpaid = useMemo(
-    () => prescriptions.filter((rx: any) => rx.status === PrescriptionStatusEnum.PENDING && !rx.isPaid),
-    [prescriptions],
+    () => (unpaidQuery.data || []).filter((rx: any) => rx.status === PrescriptionStatusEnum.PENDING && !rx.isPaid),
+    [unpaidQuery.data],
   );
-  const dispensedToday = useMemo(
-    () =>
-      prescriptions.filter((rx: any) => {
-        if (rx.status !== PrescriptionStatusEnum.DISPENSED || !rx.dispensedAt) return false;
-        return new Date(rx.dispensedAt).toDateString() === new Date().toDateString();
-      }),
-    [prescriptions],
-  );
+  // "Dispensed today" is by dispensedAt and keeps prescriptions that have moved on
+  // to administering/completed.
+  const dispensedToday = dispensedQuery.data || [];
+
+  // The detail pane always shows the latest polled copy of the selected prescription.
+  const selected = useMemo(() => {
+    if (!selectedId) return null;
+    return (
+      [...paidWaiting, ...unpaid, ...dispensedToday].find((rx: any) => getId(rx) === selectedId) || null
+    );
+  }, [selectedId, paidWaiting, unpaid, dispensedToday]);
+  const selectedGone = Boolean(selectedId && !selected && !readyQuery.isLoading && !unpaidQuery.isLoading && !dispensedQuery.isLoading);
 
   const filter = (list: any[]) => {
     if (!searchTerm) return list;
@@ -159,38 +219,8 @@ export default function PharmacyDashboard() {
   const filteredUnpaid = filter(unpaid);
   const filteredDispensed = filter(dispensedToday);
 
-  const KNOWN_INTERACTIONS: Record<string, string> = {
-    'warfarin,aspirin': 'Increased bleeding risk — monitor INR closely',
-    'warfarin,ibuprofen': 'Increased bleeding risk — avoid NSAIDs',
-    'metformin,contrast': 'Risk of lactic acidosis — hold metformin 48h',
-    'lisinopril,potassium': 'Hyperkalemia risk — monitor K+ levels',
-    'simvastatin,erythromycin': 'Rhabdomyolysis risk — avoid combination',
-    'ciprofloxacin,theophylline': 'Increased theophylline levels — reduce dose',
-    'methotrexate,nsaids': 'Methotrexate toxicity — avoid NSAIDs',
-    'digoxin,amiodarone': 'Digoxin toxicity — reduce digoxin by 50%',
-    'lithium,ibuprofen': 'Lithium toxicity — avoid NSAIDs',
-    'ssri,maoi': 'Serotonin syndrome — contraindicated',
-    'metronidazole,alcohol': 'Disulfiram-like reaction — avoid alcohol',
-    'sildenafil,nitrates': 'Severe hypotension — contraindicated',
-  };
-
-  const checkInteractions = (items: any[]) => {
-    if (!items || items.length < 2) return [];
-    const names = items.map((i: any) => (i.medicationName || '').toLowerCase().trim());
-    const interactions: string[] = [];
-    for (let i = 0; i < names.length; i++) {
-      for (let j = i + 1; j < names.length; j++) {
-        const keyA = `${names[i]},${names[j]}`;
-        const keyB = `${names[j]},${names[i]}`;
-        for (const [knownKey, warning] of Object.entries(KNOWN_INTERACTIONS)) {
-          if (keyA.includes(knownKey) || keyB.includes(knownKey)) {
-            interactions.push(warning);
-          }
-        }
-      }
-    }
-    return [...new Set(interactions)];
-  };
+  const checkInteractions = (items: any[]) =>
+    checkDrugInteractions((items || []).map((i: any) => `${i.medicationName || ''} ${i.genericName || ''}`));
 
   const stockAlertCount = lowStockItems.length + outOfStockItems.length;
   const cafSkuCount = cafStatus?.cafProductCount ?? cafCatalog.length;
@@ -221,7 +251,7 @@ export default function PharmacyDashboard() {
             value={stockAlertCount}
             icon={AlertTriangle}
             tone={stockAlertCount > 0 ? 'critical' : 'default'}
-            hint={`${lowStockItems.length} low · ${outOfStockItems.length} out`}
+            hint={`${lowStockItems.length} at/below reorder level · ${outOfStockItems.length} out`}
             onClick={() => navigate('/pharmacy/inventory')}
           />
         </StatGrid>
@@ -328,11 +358,10 @@ export default function PharmacyDashboard() {
                 {/* Paid waiting list */}
                 <TabsContent value="paid" className="mt-0">
                   <ScrollArea className="max-h-[calc(100vh-320px)] min-h-[380px]">
-                    {isLoading ? (
-                      <div className="flex flex-col items-center justify-center gap-2 py-12">
-                        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                        <p className="text-xs text-muted-foreground">Loading queue…</p>
-                      </div>
+                    {readyQuery.isLoading ? (
+                      <QueueLoading />
+                    ) : readyQuery.isError ? (
+                      <QueueError error={readyQuery.error} onRetry={() => readyQuery.refetch()} />
                     ) : filteredPaid.length === 0 ? (
                       <EmptyState
                         icon={ClipboardList}
@@ -346,7 +375,7 @@ export default function PharmacyDashboard() {
                             key={getId(rx)}
                             rx={rx}
                             selected={selected && getId(selected) === getId(rx)}
-                            onClick={() => setSelected(rx)}
+                            onClick={() => setSelectedId(getId(rx))}
                             badge={<Badge variant="success">Paid</Badge>}
                           />
                         ))}
@@ -358,7 +387,11 @@ export default function PharmacyDashboard() {
                 {/* Unpaid list */}
                 <TabsContent value="unpaid" className="mt-0">
                   <ScrollArea className="max-h-[calc(100vh-320px)] min-h-[380px]">
-                    {filteredUnpaid.length === 0 ? (
+                    {unpaidQuery.isLoading ? (
+                      <QueueLoading />
+                    ) : unpaidQuery.isError ? (
+                      <QueueError error={unpaidQuery.error} onRetry={() => unpaidQuery.refetch()} />
+                    ) : filteredUnpaid.length === 0 ? (
                       <EmptyState
                         icon={CreditCard}
                         title="No unpaid prescriptions"
@@ -371,7 +404,7 @@ export default function PharmacyDashboard() {
                             key={getId(rx)}
                             rx={rx}
                             selected={selected && getId(selected) === getId(rx)}
-                            onClick={() => setSelected(rx)}
+                            onClick={() => setSelectedId(getId(rx))}
                             badge={
                               <Badge variant="warning" className="gap-1">
                                 <Clock className="h-3 w-3" />
@@ -388,7 +421,11 @@ export default function PharmacyDashboard() {
                 {/* Done today */}
                 <TabsContent value="done" className="mt-0">
                   <ScrollArea className="max-h-[calc(100vh-320px)] min-h-[380px]">
-                    {filteredDispensed.length === 0 ? (
+                    {dispensedQuery.isLoading ? (
+                      <QueueLoading />
+                    ) : dispensedQuery.isError ? (
+                      <QueueError error={dispensedQuery.error} onRetry={() => dispensedQuery.refetch()} />
+                    ) : filteredDispensed.length === 0 ? (
                       <EmptyState
                         icon={CheckCircle}
                         title="Nothing dispensed yet today"
@@ -401,7 +438,7 @@ export default function PharmacyDashboard() {
                             key={getId(rx)}
                             rx={rx}
                             selected={selected && getId(selected) === getId(rx)}
-                            onClick={() => setSelected(rx)}
+                            onClick={() => setSelectedId(getId(rx))}
                             badge={
                               <Badge variant="neutral" className="font-mono">
                                 {rx.cafReceiptNumber ? `#${rx.cafReceiptNumber}` : 'Dispensed'}
@@ -419,7 +456,7 @@ export default function PharmacyDashboard() {
             {/* Low stock */}
             {lowStockItems.length > 0 && (
               <Panel
-                title="Low stock"
+                title="At or below reorder level"
                 count={lowStockItems.length}
                 flush
                 actions={
@@ -432,6 +469,7 @@ export default function PharmacyDashboard() {
                   <ListRow
                     key={m._id}
                     title={m.name}
+                    meta={`Reorder at ${thresholdFor(m)}${typeof m.reorderLevel === 'number' && m.reorderLevel > 0 ? '' : ' (default)'}`}
                     trailing={
                       <Badge variant="warning" className="tabular-nums">
                         {m.stockQuantity} {m.unit || 'left'}
@@ -451,9 +489,19 @@ export default function PharmacyDashboard() {
                 catalogLookup={catalogLookup}
                 onDispense={() => setConfirmOpen(true)}
                 onAdvancedDispense={() => navigate(`/reception/dispense/${getId(selected)}`)}
+                onReprint={() => navigate(`/reception/prescription-receipt/${getId(selected)}`)}
+                canCollectPayment={canCollectPayment}
                 isPending={dispense.isPending}
                 interactions={checkInteractions(selected.items || [])}
               />
+            ) : selectedGone ? (
+              <div className="flex min-h-[460px] items-center justify-center rounded-lg border bg-card">
+                <EmptyState
+                  icon={AlertTriangle}
+                  title="No longer in the queue"
+                  description="This prescription was cancelled, edited or moved on since you opened it. Pick another from the list."
+                />
+              </div>
             ) : (
               <div className="flex min-h-[460px] items-center justify-center rounded-lg border bg-card">
                 <EmptyState
@@ -522,8 +570,8 @@ export default function PharmacyDashboard() {
             <Button
               size="sm"
               className="gap-1.5"
-              onClick={() => dispense.mutate(getId(selected))}
-              disabled={dispense.isPending}
+              onClick={() => selected && dispense.mutate(getId(selected))}
+              disabled={dispense.isPending || !selected || !(selected.status === 'pending' && selected.isPaid)}
             >
               {dispense.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
               Dispense and deduct stock
@@ -536,6 +584,30 @@ export default function PharmacyDashboard() {
 }
 
 // ──────────── Helper Components ────────────
+
+function QueueLoading() {
+  return (
+    <div className="flex flex-col items-center justify-center gap-2 py-12">
+      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+      <p className="text-xs text-muted-foreground">Loading queue…</p>
+    </div>
+  );
+}
+
+function QueueError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <EmptyState
+      icon={AlertTriangle}
+      title="Could not load this list"
+      description={errorMessage(error, 'Check the connection and try again.')}
+      action={
+        <Button variant="outline" size="sm" onClick={onRetry}>
+          Try again
+        </Button>
+      }
+    />
+  );
+}
 
 function PrescriptionRow({
   rx, selected, onClick, badge,
@@ -575,6 +647,8 @@ function PrescriptionDetail({
   catalogLookup,
   onDispense,
   onAdvancedDispense,
+  onReprint,
+  canCollectPayment,
   isPending,
   interactions,
 }: {
@@ -582,15 +656,22 @@ function PrescriptionDetail({
   catalogLookup: { byId: Map<string, any>; byName: Map<string, any> };
   onDispense: () => void;
   onAdvancedDispense: () => void;
+  onReprint: () => void;
+  canCollectPayment: boolean;
   isPending: boolean;
   interactions: string[];
 }) {
-  const isDispensed = rx.status === 'dispensed';
+  const isDispensed = ['dispensed', 'administering', 'completed'].includes(rx.status);
   const isUnpaid = rx.status === 'pending' && !rx.isPaid;
   const canDispense = rx.status === 'pending' && rx.isPaid;
   const patient = rx.patientId;
   const total = rx.actualTotalAmount || rx.totalAmount || rx.items?.reduce((s: number, i: any) => s + (i.quantity * (i.unitPrice || 0)), 0) || 0;
-  const patientAllergies = patient?.allergies || patient?.allergyDetails || [];
+  const patientAllergies = patientAllergyList(patient);
+  const allergyHits = patientAllergies.length
+    ? (rx.items || [])
+        .map((i: any) => ({ name: i.medicationName, allergy: allergyMatch(patientAllergies, `${i.medicationName || ''} ${i.genericName || ''}`) }))
+        .filter((h: { allergy?: string }) => h.allergy)
+    : [];
 
   return (
     <section className="overflow-hidden rounded-lg border bg-card">
@@ -651,7 +732,16 @@ function PrescriptionDetail({
             <ShieldAlert className="h-4 w-4" />
             <AlertTitle className="text-sm font-semibold text-critical">Allergies</AlertTitle>
             <AlertDescription className="mt-0.5 text-sm text-foreground">
-              {Array.isArray(patientAllergies) ? patientAllergies.join(', ') : patientAllergies}
+              {patientAllergies.join(', ')}
+              {allergyHits.length > 0 && (
+                <ul className="mt-1 list-inside list-disc font-semibold text-critical">
+                  {allergyHits.map((h: { name: string; allergy?: string }, i: number) => (
+                    <li key={i}>
+                      {h.name} may contain or be related to {h.allergy} — check with the prescriber before dispensing
+                    </li>
+                  ))}
+                </ul>
+              )}
             </AlertDescription>
           </Alert>
         )}
@@ -783,17 +873,12 @@ function PrescriptionDetail({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1"
-              onClick={() => {
-                toast.success(`Printing label for prescription ${rx.prescriptionNumber}`);
-              }}
-            >
-              <Printer className="h-3.5 w-3.5" />
-              Print label
-            </Button>
+            {isDispensed && (
+              <Button variant="outline" size="sm" className="gap-1" onClick={onReprint}>
+                <Printer className="h-3.5 w-3.5" />
+                Reprint receipt
+              </Button>
+            )}
 
             {canDispense && (
               <>
@@ -808,7 +893,13 @@ function PrescriptionDetail({
               </>
             )}
 
-            {isUnpaid && <Badge variant="warning">Pay at reception first</Badge>}
+            {isUnpaid && canCollectPayment && (
+              <Button size="sm" className="gap-1.5" onClick={onAdvancedDispense}>
+                <CreditCard className="h-4 w-4" />
+                Dispense and collect payment
+              </Button>
+            )}
+            {isUnpaid && !canCollectPayment && <Badge variant="warning">Pay at reception first</Badge>}
 
             {isDispensed && (
               <Badge variant="success" className="gap-1.5">

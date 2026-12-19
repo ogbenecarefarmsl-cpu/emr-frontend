@@ -1,5 +1,6 @@
 import { patientsAPI, getAccessToken } from '@/services/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import type { PatientStatement } from '@/types/patientStatement';
 
 interface Patient {
   id: string;
@@ -299,6 +300,15 @@ export function usePatientWallet(id: string) {
       return response;
     },
     enabled: isValidResourceId(id),
+    staleTime: 30 * 1000,
+  });
+}
+
+export function usePatientTransactions(id: string, enabled = true) {
+  return useQuery({
+    queryKey: ['patients', id, 'transactions'],
+    queryFn: () => patientsAPI.getTransactions(id) as Promise<PatientStatement>,
+    enabled: enabled && isValidResourceId(id),
     staleTime: 30 * 1000,
   });
 }

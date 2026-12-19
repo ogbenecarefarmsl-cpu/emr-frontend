@@ -133,9 +133,12 @@ export function pointsTone(points: number): 'critical' | 'warning' | null {
 }
 
 /** Hours between inpatient observations for this clinic: >= 7 hourly, 5–6 every 2 h, otherwise every 4 h. */
-export function observationIntervalHours(total: number): number {
-  if (total >= 7) return 1;
-  if (total >= 5) return 2;
+/**
+ * Minimum observation frequency (RCP NEWS2): total 5+ or any single parameter scoring 3
+ * needs at least hourly observations (7+ is continuous monitoring, shown as 1 h here).
+ */
+export function observationIntervalHours(total: number, anySingleThree = false): number {
+  if (total >= 5 || anySingleThree) return 1;
   return 4;
 }
 

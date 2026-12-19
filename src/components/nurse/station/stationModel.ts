@@ -276,7 +276,7 @@ export function bedsFrom(admissions: AnyRec[], doses: DoseTask[], now: number, s
       const latest = obs.length ? obs[obs.length - 1] : null;
       const age = patientAgeYears(patient, now);
       const child = age !== null && age < 16;
-      const intervalHours = child ? 4 : observationIntervalHours(latest?.news.total ?? 0);
+      const intervalHours = child ? 4 : observationIntervalHours(latest?.news.total ?? 0, latest?.news.anySingleThree ?? false);
       const admittedAt = toTime(a.admittedAt ?? a.createdAt);
       const obsDueAt = latest ? latest.at + intervalHours * HOUR : Number.isFinite(admittedAt) ? admittedAt : now;
       const escalation = (a.nursingNotes ?? [])

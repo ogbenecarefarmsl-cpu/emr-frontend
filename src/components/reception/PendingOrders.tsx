@@ -107,8 +107,10 @@ export function PendingOrders() {
       await markPaid.mutateAsync({ orderId, paymentMethod });
       toast.success('Payment confirmed');
       refetch();
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to confirm payment');
+      // The payment is now counted on this cashier's till.
+      queryClient.invalidateQueries({ queryKey: ['tills'] });
+    } catch {
+      // useMarkOrderPaid already shows the error toast.
     }
   };
 
@@ -293,6 +295,9 @@ export function PendingOrders() {
             ? `${patient.firstName} ${patient.lastName}`
             : 'Unknown Patient';
           const total = Number(item.total || 0);
+          // What the patient still owes (after insurance / partial payments): this is what
+          // "Collect payment" charges, so it is what we show.
+          const due = Math.max(0, Math.round((total - Number(item.amountPaid || 0)) * 100) / 100);
           const isInsurancePatient = !!item.visitId?.insurance?.programCode;
           const insuranceKey = item.visitId?.insurance?.memberNumber && item.visitId?.insurance?.programCode
             ? `${String(item.visitId.insurance.programCode).toUpperCase()}::${item.visitId.insurance.memberNumber}`
@@ -332,8 +337,11 @@ export function PendingOrders() {
               <div className="flex items-center gap-3">
                 <div className="text-right">
                   <p className="text-sm font-semibold tabular-nums text-foreground">
-                    Le {total.toLocaleString()}
+                    Le {due.toLocaleString()}
                   </p>
+                  {due !== total && (
+                    <p className="text-xs tabular-nums text-muted-foreground">of Le {total.toLocaleString()}</p>
+                  )}
                   <p className="text-xs tabular-nums text-muted-foreground">
                     {new Date(item.createdAt).toLocaleTimeString([], {
                       hour: '2-digit',

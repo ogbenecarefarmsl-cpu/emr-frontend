@@ -25,6 +25,8 @@ import {
   type MedicationLike,
 } from '@/lib/medicationIntelligence';
 import { getVisitPatient } from '@/lib/visitStatus';
+import { allergyMatch as matchDrugAllergy } from '@/lib/drugSafety';
+import { patientAllergyList } from '@/lib/drugSafety';
 import { visitKey, visitPatientName, type AnyVisit } from './encounterUtils';
 
 export type OrderKind = 'prescription' | 'lab' | 'rdt' | 'plan' | 'referral' | 'admission';
@@ -40,21 +42,8 @@ interface OrderComposerProps {
   diagnosis: string;
 }
 
-const ALLERGY_FAMILIES: Record<string, string[]> = {
-  penicillin: ['amoxicillin', 'ampicillin', 'penicillin', 'augmentin', 'cloxacillin'],
-  sulfa: ['sulfamethoxazole', 'trimethoprim', 'bactrim', 'sulfa', 'septrin'],
-  aspirin: ['aspirin', 'acetylsalicylic'],
-  nsaid: ['ibuprofen', 'diclofenac', 'naproxen', 'ketoprofen'],
-};
-
 function allergyMatch(allergies: string[], med: AnyVisit): string | undefined {
-  const text = `${med.name ?? ''} ${med.genericName ?? ''}`.toLowerCase();
-  return allergies.find((a) => {
-    const allergen = a.toLowerCase().trim();
-    if (!allergen) return false;
-    if (text.includes(allergen)) return true;
-    return Object.entries(ALLERGY_FAMILIES).some(([root, related]) => allergen.includes(root) && related.some((r) => text.includes(r)));
-  });
+  return matchDrugAllergy(allergies, `${med.name ?? ''} ${med.genericName ?? ''}`);
 }
 
 function buildItem(med: MedicationLike, pharmacistNote = ''): PrescriptionModalItem {
@@ -95,7 +84,7 @@ export function OrderComposer({ visit, kind, onClose, onEncounterClosed, onPlanS
   const visitId = visitKey(visit);
   const patient = getVisitPatient(visit);
   const patientMongoId = String((patient as AnyVisit | null)?._id ?? visit.patientId ?? '');
-  const allergies = (patient?.allergies ?? []).filter(Boolean);
+  const allergies = patientAllergyList(patient);
 
   const [selectedTests, setSelectedTests] = useState<TestItem[]>([]);
   const [selectedRdts, setSelectedRdts] = useState<SelectedRdtsState>({});
@@ -348,6 +337,9 @@ export function OrderComposer({ visit, kind, onClose, onEncounterClosed, onPlanS
           <div className="flex-1 overflow-y-auto px-6 py-4">
             <TreatmentPlanBuilder
               preselectedVisitId={visitId}
+              preselectedPatientId={patientMongoId || undefined}
+              preselectedPatientName={visitPatientName(visit)}
+              preselectedPatientCode={(patient as AnyVisit | null)?.patientId}
               inline
               onPlanCreated={(plan) => {
                 queryClient.invalidateQueries({ queryKey: ['visits'] });

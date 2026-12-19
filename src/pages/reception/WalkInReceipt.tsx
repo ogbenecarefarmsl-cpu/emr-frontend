@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Panel } from '@/components/dashboard/DashboardKit';
@@ -56,6 +56,13 @@ const makeKey = () =>
 
 const formatCurrency = (value: number) => `Le ${Number(value || 0).toLocaleString()}`;
 
+/**
+ * Price of one catalogue unit as the server charges it for a walk-in sale
+ * (`retailUnitPrice` from GET /medications, same rule as the walk-in service).
+ * Falls back to unitPrice only for an older backend that does not send it.
+ */
+const walkInPrice = (med: any) => Number(med?.retailUnitPrice ?? med?.unitPrice) || 0;
+
 export default function WalkInReceipt() {
   const navigate = useNavigate();
   const { profile, primaryRole } = useAuth();
@@ -63,6 +70,7 @@ export default function WalkInReceipt() {
     ? primaryRole
     : 'receptionist') as UserRole;
   const { data: branch } = useMyBranch();
+  const queryClient = useQueryClient();
 
   const [search, setSearch] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -81,7 +89,7 @@ export default function WalkInReceipt() {
 
   const catalog = useMemo(() => {
     return (medications as any[])
-      .filter((med) => med?.isCafSourced || med?.__cafProduct)
+      .filter((med) => (med?.isCafSourced || med?.__cafProduct) && med?.isActive !== false)
       .filter((med) => Number(med.stockQuantity) > 0)
       .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
   }, [medications]);
@@ -105,7 +113,7 @@ export default function WalkInReceipt() {
 
   const addProduct = (med: any) => {
     const stock = Number(med.stockQuantity) || 0;
-    const unitPrice = Number(med.unitPrice) || 0;
+    const unitPrice = walkInPrice(med);
     if (!(unitPrice > 0)) {
       toast.error(`${med.name} has no CAF price. Set a price in CAF first.`);
       return;
@@ -190,6 +198,26 @@ export default function WalkInReceipt() {
     return ok;
   };
 
+  // The receipt prints the SERVER's line totals (what CAF charged), plus an explicit
+  // adjustment line when CAF's total differs, so the lines always add up to the total.
+  const receiptItems = (sale: WalkInSaleResult, fallbackLines: CartLine[]) => {
+    const items = sale.items?.length
+      ? sale.items.map((item) => ({
+          description: `${item.name} × ${item.quantity} ${item.unit}`,
+          amount: Number(item.lineTotal) || 0,
+        }))
+      : fallbackLines.map((line) => ({
+          description: `${line.name} × ${line.quantity} ${line.unit}`,
+          amount: line.unitPrice * line.quantity,
+        }));
+    const linesTotal = items.reduce((sum, item) => sum + item.amount, 0);
+    const adjustment = Math.round((Number(sale.total || 0) - linesTotal) * 100) / 100;
+    if (Math.abs(adjustment) >= 0.01) {
+      items.push({ description: 'Price adjustment (CAF)', amount: adjustment });
+    }
+    return items;
+  };
+
   const printReceipt = async (
     sale: WalkInSaleResult,
     lines: CartLine[],
@@ -204,10 +232,7 @@ export default function WalkInReceipt() {
           paymentMethod: method,
           cashier: profile?.fullName || 'Cashier',
           receiptNumber: sale.receiptNumber,
-          items: lines.map((line) => ({
-            description: `${line.name} × ${line.quantity} ${line.unit}`,
-            amount: line.unitPrice * line.quantity,
-          })),
+          items: receiptItems(sale, lines),
           total: sale.total,
         },
         branch,
@@ -247,15 +272,26 @@ export default function WalkInReceipt() {
       setCustomerName('');
       setIdempotencyKey(makeKey());
       setPrinted(false);
+      queryClient.invalidateQueries({ queryKey: ['medications'] });
+      queryClient.invalidateQueries({ queryKey: ['payments'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['payment-stats'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['daily-income'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['revenue'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['tills'], exact: false });
       toast.success(
         sale.receiptNumber
           ? `Sale completed · CAF receipt ${sale.receiptNumber}`
           : 'Sale completed',
       );
+      const cartTotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+      if (Math.abs(Number(sale.total || 0) - cartTotal) >= 0.01) {
+        toast.warning(`CAF charged ${formatCurrency(sale.total)} (cart showed ${formatCurrency(cartTotal)}). Collect ${formatCurrency(sale.total)}.`);
+      }
       await printReceipt(sale, lines, name, method);
     },
     onError: (error: any) => {
-      toast.error(error?.response?.data?.message || 'Walk-in sale failed. Nothing was charged.');
+      const msg = error?.response?.data?.message;
+      toast.error((Array.isArray(msg) ? msg.join(', ') : msg) || 'Walk-in sale failed. Nothing was charged.');
     },
   });
 
@@ -306,7 +342,7 @@ export default function WalkInReceipt() {
                 </div>
               )}
               {filtered.map((med: any) => {
-                const unitPrice = Number(med.unitPrice) || 0;
+                const unitPrice = walkInPrice(med);
                 const stock = Number(med.stockQuantity) || 0;
                 const unit = med.baseUnit || med.unit || 'unit';
                 const inCart = cart.find((line) => line.productId === med._id)?.quantity || 0;
@@ -342,7 +378,7 @@ export default function WalkInReceipt() {
               })}
             </div>
 
-            {!isLoading && catalog.some((med: any) => !(Number(med.unitPrice) > 0)) && (
+            {!isLoading && catalog.some((med: any) => !(walkInPrice(med) > 0)) && (
               <p className="flex items-start gap-1.5 text-[11px] text-amber-700">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 Some products have no CAF price. They cannot be sold until a price is set in CAF.

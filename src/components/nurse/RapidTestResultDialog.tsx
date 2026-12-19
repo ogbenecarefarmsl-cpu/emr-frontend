@@ -43,6 +43,19 @@ export const BED_SIDE_TEST_OPTIONS = [
   { value: 'syphilis_rdt', label: 'Syphilis (VDRL / RPR Rapid)' },
 ];
 
+/** Low / normal / high for a random blood glucose, using cut-offs for the chosen unit. */
+function classifyGlucose(value: number, unit: 'mg/dL' | 'mmol/L'): 'low' | 'normal' | 'high' {
+  const [low, high] = unit === 'mmol/L' ? [3.9, 11.1] : [70, 200];
+  if (value <= low) return 'low';
+  if (value >= high) return 'high';
+  return 'normal';
+}
+
+function isAbnormalReading(result: string): boolean {
+  const r = (result || '').toLowerCase();
+  return r === 'positive' || r.includes('(low)') || r.includes('(high)');
+}
+
 export function RapidTestResultDialog({ visit, open, onOpenChange }: RapidTestResultDialogProps) {
   const qc = useQueryClient();
   const addResult = useAddRapidTestResult();
@@ -50,10 +63,11 @@ export function RapidTestResultDialog({ visit, open, onOpenChange }: RapidTestRe
   const requested = (visit?.rapidTestsRequested || []) as string[];
   const defaultTestType: string = requested[0] || 'malaria';
   const [testType, setTestType] = useState<string>(defaultTestType);
-  const [result, setResult] = useState<'positive' | 'negative'>('negative');
+  // No default: a nurse must actively choose positive or negative.
+  const [result, setResult] = useState<'positive' | 'negative' | ''>('');
   const [parasiteCount, setParasiteCount] = useState('');
   const [glucoseValue, setGlucoseValue] = useState('');
-  const [glucoseUnit, setGlucoseUnit] = useState<'mg/dL' | 'mmol/L'>('mg/dL');
+  const [glucoseUnit, setGlucoseUnit] = useState<'mg/dL' | 'mmol/L'>('mmol/L');
   const [antigen, setAntigen] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -61,7 +75,7 @@ export function RapidTestResultDialog({ visit, open, onOpenChange }: RapidTestRe
     if (open && visit) {
       const req = (visit.rapidTestsRequested || []) as string[];
       setTestType(req[0] || 'malaria');
-      setResult('negative');
+      setResult('');
       setParasiteCount('');
       setGlucoseValue('');
       setAntigen('');
@@ -81,19 +95,22 @@ export function RapidTestResultDialog({ visit, open, onOpenChange }: RapidTestRe
       toast.error('Enter blood glucose value');
       return;
     }
+    if (testType !== 'blood_glucose' && !result) {
+      toast.error('Choose positive or negative');
+      return;
+    }
     try {
-      const fullNotes = [
-        testType === 'blood_glucose' && glucoseValue ? `Glucose: ${glucoseValue} ${glucoseUnit}` : '',
-        notes,
-      ].filter(Boolean).join('; ');
+      const fullNotes = notes.trim();
+      const glucose = testType === 'blood_glucose' ? Number(glucoseValue) : NaN;
+      const glucoseBand = Number.isFinite(glucose) ? classifyGlucose(glucose, glucoseUnit) : null;
 
       await addResult.mutateAsync({
         visitId: visit._id,
         data: {
           testType,
-          result: testType === 'blood_glucose' 
-            ? (Number(glucoseValue) >= 200 || Number(glucoseValue) <= 70 ? 'positive' : 'negative')
-            : result,
+          result: glucoseBand ? `${glucose} ${glucoseUnit} (${glucoseBand})` : result,
+          value: glucoseBand ? glucose : undefined,
+          unit: glucoseBand ? glucoseUnit : undefined,
           parasiteCount: testType === 'malaria' && parasiteCount ? Number(parasiteCount) : undefined,
           antigen: antigen || undefined,
           notes: fullNotes || undefined,
@@ -101,6 +118,7 @@ export function RapidTestResultDialog({ visit, open, onOpenChange }: RapidTestRe
       });
       toast.success(`Rapid test recorded successfully`);
       qc.invalidateQueries({ queryKey: ['visits'] });
+      setResult('');
       setParasiteCount('');
       setGlucoseValue('');
       setAntigen('');
@@ -130,7 +148,7 @@ export function RapidTestResultDialog({ visit, open, onOpenChange }: RapidTestRe
               <div key={i} className="text-xs flex items-center justify-between gap-2">
                 <div>
                   <span className="font-medium capitalize">{r.testType.replace(/_/g, ' ')}</span> -{' '}
-                  <span className={r.result === 'positive' ? 'text-red-600 font-semibold' : 'text-emerald-600 font-semibold'}>
+                  <span className={isAbnormalReading(r.result) ? 'text-red-600 font-semibold' : 'text-emerald-600 font-semibold'}>
                     {r.result}
                   </span>
                   {r.parasiteCount != null && <span className="text-muted-foreground"> - {r.parasiteCount}/µL</span>}
@@ -230,7 +248,7 @@ export function RapidTestResultDialog({ visit, open, onOpenChange }: RapidTestRe
                   step="0.1"
                   value={glucoseValue}
                   onChange={(e) => setGlucoseValue(e.target.value)}
-                  placeholder="e.g., 110"
+                  placeholder={glucoseUnit === 'mmol/L' ? 'e.g., 5.6' : 'e.g., 100'}
                   className="flex-1 bg-white"
                 />
                 <Select value={glucoseUnit} onValueChange={(v) => setGlucoseUnit(v as any)}>
@@ -242,8 +260,17 @@ export function RapidTestResultDialog({ visit, open, onOpenChange }: RapidTestRe
                 </Select>
               </div>
               <p className="text-[11px] text-slate-500">
-                Normal fasting: 70–100 mg/dL · Postprandial: &lt;140 mg/dL · Random &gt;200 indicates hyperglycemia
+                {glucoseUnit === 'mmol/L'
+                  ? 'Low ≤ 3.9 mmol/L · Random ≥ 11.1 mmol/L is high'
+                  : 'Low ≤ 70 mg/dL · Random ≥ 200 mg/dL is high'}
               </p>
+              {glucoseValue && Number.isFinite(Number(glucoseValue)) && (
+                <p className={cn('text-xs font-semibold', classifyGlucose(Number(glucoseValue), glucoseUnit) === 'normal' ? 'text-emerald-700' : 'text-red-700')}>
+                  {classifyGlucose(Number(glucoseValue), glucoseUnit) === 'low' && 'Low — hypoglycaemia, treat and recheck'}
+                  {classifyGlucose(Number(glucoseValue), glucoseUnit) === 'high' && 'High — hyperglycaemia, inform the doctor'}
+                  {classifyGlucose(Number(glucoseValue), glucoseUnit) === 'normal' && 'Within normal range'}
+                </p>
+              )}
             </div>
           )}
 

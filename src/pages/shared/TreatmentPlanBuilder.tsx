@@ -71,13 +71,15 @@ interface TreatmentPlanBuilderProps {
   preselectedPatientId?: string;
   /** Pre-selected patient name for display */
   preselectedPatientName?: string;
+  /** Pre-selected patient code (e.g. PT-0042) for display */
+  preselectedPatientCode?: string;
   /** Called after plan is created successfully, with the items and notes */
   onPlanCreated?: (plan?: { items: CreateTreatmentPlanItemInput[]; notes?: string }) => void;
   /** Show as inline form (no Card wrapper) */
   inline?: boolean;
 }
 
-export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId, preselectedPatientName, onPlanCreated, inline }: TreatmentPlanBuilderProps) {
+export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId, preselectedPatientName, preselectedPatientCode, onPlanCreated, inline }: TreatmentPlanBuilderProps) {
   const { profile } = useAuth();
   const queryClient = useQueryClient();
   const [visitId, setVisitId] = useState(preselectedVisitId || '');
@@ -103,7 +105,8 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
   const [otherForm, setOtherForm] = useState({ description: '', amount: 0, notes: '' });
   const [sendConfirmOpen, setSendConfirmOpen] = useState(false);
 
-  // Fetch visits (only when no preselected patient)
+  // Fetch visits only for the visit picker. Callers that know the visit pass the patient id too,
+  // so the builder never loads every branch visit just to find one patient.
   const { data: visits = [], isLoading: visitsLoading } = useQuery({
     queryKey: ['visits', 'tp-candidates'],
     queryFn: () => visitsAPI.getAll({ limit: 200 }),
@@ -447,9 +450,9 @@ export function TreatmentPlanBuilder({ preselectedVisitId, preselectedPatientId,
       {(selectedVisit || preselectedPatientId) && (
         <div className="flex items-center gap-2 p-2 bg-muted rounded text-sm">
           <span className="font-medium">{preselectedPatientName || patientName(selectedVisit)}</span>
-          {selectedVisit && (
+          {(selectedVisit || preselectedPatientCode) && (
             <Badge variant="outline" className="text-xs">
-              {(selectedVisit as any).patientId?.patientId || (selectedVisit as any).patient?.patientId}
+              {preselectedPatientCode || (selectedVisit as any).patientId?.patientId || (selectedVisit as any).patient?.patientId}
             </Badge>
           )}
         </div>

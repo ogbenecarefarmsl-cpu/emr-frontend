@@ -18,6 +18,8 @@ export interface WalkInSaleResult {
   customerName?: string;
   paymentMethod: string;
   total: number;
+  /** CAF total minus the sum of line totals (0 when they agree); print it as its own line. */
+  priceAdjustment?: number;
   receiptNumber?: string;
   cafSaleId?: string;
   items: Array<{

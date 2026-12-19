@@ -31,6 +31,9 @@ interface DoctorQueueHubProps {
   onAcceptVisit: (visit: any) => void;
   onAcceptNext: () => void;
   acceptPending?: boolean;
+  /** Accept a referral sent to this doctor (PATCH /visits/:id/accept-referral) */
+  onAcceptReferral?: (visit: any) => void;
+  acceptReferralPending?: boolean;
 }
 
 type QueueTab = 'waiting' | 'results' | 'active';
@@ -40,10 +43,13 @@ export function DoctorQueueHub({
   waitingQueue = [],
   resultsReady = [],
   activePatients = [],
+  incomingReferrals = [],
   onSelectVisit,
   onAcceptVisit,
   onAcceptNext,
   acceptPending,
+  onAcceptReferral,
+  acceptReferralPending,
 }: DoctorQueueHubProps) {
   const [activeTab, setActiveTab] = useState<QueueTab>(
     waitingQueue.length > 0 ? 'waiting' : resultsReady.length > 0 ? 'results' : 'active',
@@ -389,6 +395,31 @@ export function DoctorQueueHub({
             </div>
           )}
         </Panel>
+
+        {incomingReferrals.length > 0 && (
+          <Panel title={`Referred to you (${incomingReferrals.length})`}>
+            <div className="divide-y">
+              {incomingReferrals.map((visit: any) => (
+                <div key={visit._id || visit.id} className="flex flex-wrap items-center gap-3 py-3">
+                  <div className="min-w-0 flex-1 basis-60">
+                    <p className="truncate text-sm font-medium text-foreground">{patientDisplayName(visit)}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {[visit.referralReason || 'No reason given', visit.doctorId?.fullName && `from Dr ${visit.doctorId.fullName}`].filter(Boolean).join(' · ')}
+                    </p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => onSelectVisit(visit, 'timeline')}>
+                    View
+                  </Button>
+                  {onAcceptReferral && (
+                    <Button size="sm" onClick={() => onAcceptReferral(visit)} disabled={acceptReferralPending}>
+                      Accept referral
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </Panel>
+        )}
       </div>
     </div>
   );

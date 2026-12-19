@@ -1,5 +1,7 @@
 export enum PrescriptionStatusEnum {
   PENDING = 'pending',
+  /** Claimed by a dispenser; released back to pending if the dispense fails. */
+  DISPENSING = 'dispensing',
   DISPENSED = 'dispensed',
   ADMINISTERING = 'administering',
   COMPLETED = 'completed',

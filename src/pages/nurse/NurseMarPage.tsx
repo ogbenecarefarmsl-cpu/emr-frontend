@@ -38,7 +38,9 @@ export default function NurseMarPage() {
 
   const dueNow = marWorklist.filter((rx: any) => rx.nextDueAt && new Date(rx.nextDueAt) <= new Date());
   const upcoming = marWorklist.filter((rx: any) => rx.nextDueAt && new Date(rx.nextDueAt) > new Date());
-  const completed = marWorklist.filter((rx: any) => rx.status === 'completed');
+  // The MAR worklist only returns courses still being given, so a "Completed" list could never
+  // fill. Instead, show any course with no next due time so it is never silently hidden.
+  const noDueTime = marWorklist.filter((rx: any) => !rx.nextDueAt);
 
   const open = (rx: any) => {
     setSelectedPrescription(rx);
@@ -48,7 +50,7 @@ export default function NurseMarPage() {
   const sections = [
     { key: 'due', title: 'Due now', icon: AlertCircle, list: dueNow },
     { key: 'upcoming', title: 'Upcoming', icon: Clock, list: upcoming },
-    { key: 'completed', title: 'Completed', icon: Check, list: completed },
+    { key: 'no-due-time', title: 'No due time set (as needed or check the order)', icon: Check, list: noDueTime },
   ].filter((section) => section.list.length > 0);
 
   return (
@@ -62,7 +64,7 @@ export default function NurseMarPage() {
         <StatGrid className="grid-cols-3 md:grid-cols-3 xl:grid-cols-3">
           <StatTile label="Due now" value={dueNow.length} tone={dueNow.length > 0 ? 'critical' : 'default'} />
           <StatTile label="Upcoming" value={upcoming.length} />
-          <StatTile label="Completed" value={completed.length} />
+          <StatTile label="No due time" value={noDueTime.length} />
         </StatGrid>
 
         {isLoading ? (

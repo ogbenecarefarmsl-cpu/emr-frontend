@@ -20,7 +20,10 @@ import { cn } from '@/lib/utils';
 import { getPatientAgeDisplay } from '@/utils/orderHelpers';
 
 interface UnmatchedResult {
-  index?: number;
+  /** Server queue index (stable for the backend's lifetime). */
+  index: number;
+  /** Persistent id; sent with the index so a stale index never hits the wrong entry. */
+  id?: string;
   machineId: string;
   machineName: string;
   protocol: string;
@@ -40,6 +43,7 @@ interface UnmatchedResult {
 export default function MatchResults() {
   const { profile } = useAuth();
   const queryClient = useQueryClient();
+  // Server-side queue index of the selected entry (never the list position)
   const [selectedResult, setSelectedResult] = useState<number | null>(null);
   const [sampleId, setSampleId] = useState('');
   const [orderSearch, setOrderSearch] = useState('');
@@ -54,25 +58,49 @@ export default function MatchResults() {
     refetchInterval: 5000, // Poll every 5 seconds for new results
   });
 
-  // Search for order by sample ID
+  // Find the order by EXACT specimen ID (SMP-...) or EXACT order number.
+  // A partial match could attach analyzer results to the wrong patient.
   const { data: searchedOrder, isLoading: searchLoading } = useQuery({
     queryKey: ['order-search', orderSearch],
     queryFn: async () => {
-      if (!orderSearch) return null;
-      const response = await api.get(`/orders?search=${orderSearch}`);
-      return response.data?.data?.[0] || null;
+      const term = orderSearch.trim();
+      if (!term) return null;
+
+      // 1) Specimen ID -> its order
+      try {
+        const sampleRes = await api.get(`/samples/by-sample-id/${encodeURIComponent(term)}`);
+        const sampleOrderId = sampleRes.data?.orderId?._id || sampleRes.data?.orderId;
+        if (sampleOrderId) {
+          const orderRes = await api.get(`/orders/${sampleOrderId}`);
+          if (orderRes.data) return orderRes.data;
+        }
+      } catch {
+        // not a specimen ID; fall through to order number
+      }
+
+      // 2) Exact order number (search is a regex server-side: escape + anchor, then re-check)
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const response = await api.get('/orders', { params: { search: `^${escaped}$`, limit: 5 } });
+      const rows: any[] = response.data?.data || [];
+      const exact = rows.filter((o) => String(o.orderNumber || '').toLowerCase() === term.toLowerCase());
+      return exact.length === 1 ? exact[0] : null;
     },
-    enabled: orderSearch.length > 0,
+    enabled: orderSearch.trim().length > 0,
   });
 
   // Match result mutation
   const matchMutation = useMutation({
-    mutationFn: async ({ resultIndex, orderId }: { resultIndex: number; orderId: string }) => {
-      const response = await api.post('/hl7/match-result', { resultIndex, orderId });
+    mutationFn: async ({ resultIndex, resultId, orderId }: { resultIndex: number; resultId?: string; orderId: string }) => {
+      const response = await api.post('/hl7/match-result', { resultIndex, resultId, orderId });
+      if (response.data && response.data.success === false) {
+        throw Object.assign(new Error(response.data.message || 'Match failed'), {
+          response: { data: { message: response.data.message } },
+        });
+      }
       return response.data;
     },
     onSuccess: () => {
-      toast.success('Results matched successfully!');
+      toast.success('Results attached to the order. Verify them before release.');
       queryClient.invalidateQueries({ queryKey: ['unmatched-results'] });
       queryClient.invalidateQueries({ queryKey: ['orders'] });
       setSelectedResult(null);
@@ -86,8 +114,10 @@ export default function MatchResults() {
 
   // Reject result mutation
   const rejectMutation = useMutation({
-    mutationFn: async (resultIndex: number) => {
-      const response = await api.post(`/hl7/reject-result/${resultIndex}`);
+    mutationFn: async ({ resultIndex, resultId }: { resultIndex: number; resultId?: string }) => {
+      const response = await api.post(`/hl7/reject-result/${resultIndex}`, undefined, {
+        params: resultId ? { resultId } : undefined,
+      });
       return response.data;
     },
     onSuccess: () => {
@@ -104,26 +134,33 @@ export default function MatchResults() {
     setOrderSearch(sampleId);
   };
 
+  const selectedResultData =
+    selectedResult !== null ? unmatchedResults.find((r) => r.index === selectedResult) ?? null : null;
+
   const handleMatch = () => {
-    if (selectedResult === null || !searchedOrder) {
+    if (!selectedResultData || !searchedOrder) {
       toast.error('Please select a result and search for an order');
+      return;
+    }
+    const orderId = searchedOrder._id || searchedOrder.id;
+    if (!orderId) {
+      toast.error('Order has no id');
       return;
     }
 
     matchMutation.mutate({
-      resultIndex: selectedResultData?.index ?? selectedResult,
-      orderId: searchedOrder.id,
+      resultIndex: selectedResultData.index,
+      resultId: selectedResultData.id,
+      orderId,
     });
   };
 
-  const handleReject = (index: number) => {
+  const handleReject = () => {
+    if (!selectedResultData) return;
     if (confirm('Are you sure you want to reject this result? This cannot be undone.')) {
-      const targetIndex = unmatchedResults[index]?.index ?? index;
-      rejectMutation.mutate(targetIndex);
+      rejectMutation.mutate({ resultIndex: selectedResultData.index, resultId: selectedResultData.id });
     }
   };
-
-  const selectedResultData = selectedResult !== null ? unmatchedResults[selectedResult] : null;
 
   return (
     <RoleLayout
@@ -158,13 +195,13 @@ export default function MatchResults() {
               </div>
             ) : (
               <div className="space-y-3 max-h-[600px] overflow-y-auto">
-                {unmatchedResults.map((result, index) => (
+                {unmatchedResults.map((result) => (
                   <button
-                    key={index}
-                    onClick={() => setSelectedResult(index)}
+                    key={result.id || result.index}
+                    onClick={() => setSelectedResult(result.index)}
                     className={cn(
                       'w-full text-left p-4 rounded-lg border transition-colors',
-                      selectedResult === index
+                      selectedResult === result.index
                         ? 'bg-primary/10 border-primary'
                         : 'hover:bg-muted/50'
                     )}
@@ -235,11 +272,11 @@ export default function MatchResults() {
                 {/* Sample ID Search */}
                 <div>
                   <label className="text-sm font-medium mb-2 block">
-                    Enter Sample ID
+                    Specimen ID or order number (exact)
                   </label>
                   <div className="flex gap-2">
                     <Input
-                      placeholder="LAB-YYYYMMDD-####"
+                      placeholder="SMP-YYYYMMDD-#### or order number"
                       value={sampleId}
                       onChange={(e) => setSampleId(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
@@ -251,32 +288,39 @@ export default function MatchResults() {
                 </div>
 
                 {/* Order Details */}
-                {searchedOrder && (
-                  <div className="bg-status-normal/10 border border-status-normal rounded-lg p-4">
-                    <div className="flex items-start gap-3">
-                      <CheckCircle className="w-5 h-5 text-status-normal flex-shrink-0 mt-0.5" />
-                      <div className="flex-1">
-                        <p className="font-medium">
-                          {searchedOrder.patients?.first_name} {searchedOrder.patients?.last_name}
-                        </p>
-                        <p className="text-sm text-muted-foreground">
-                          {searchedOrder.patients?.gender === 'M' ? 'Male' : 'Female'} • 
-                          Age: {getPatientAgeDisplay(searchedOrder.patients)}
-                        </p>
-                        <p className="text-sm text-muted-foreground mt-1">
-                          Order: {searchedOrder.order_number}
-                        </p>
-                        <div className="flex flex-wrap gap-1 mt-2">
-                          {searchedOrder.order_tests?.map((test: any, i: number) => (
-                            <Badge key={i} variant="outline" className="text-xs">
-                              {test.test_code}
-                            </Badge>
-                          ))}
+                {searchedOrder && (() => {
+                  const patient = typeof searchedOrder.patientId === 'object' ? searchedOrder.patientId : null;
+                  const tests: any[] = searchedOrder.order_tests || searchedOrder.tests || [];
+                  return (
+                    <div className="bg-status-normal/10 border border-status-normal rounded-lg p-4">
+                      <div className="flex items-start gap-3">
+                        <CheckCircle className="w-5 h-5 text-status-normal flex-shrink-0 mt-0.5" />
+                        <div className="flex-1">
+                          <p className="font-medium">
+                            {patient ? `${patient.firstName || ''} ${patient.lastName || ''}`.trim() : 'Unknown patient'}
+                            {patient?.patientId && (
+                              <span className="ml-2 font-mono text-xs text-muted-foreground">{patient.patientId}</span>
+                            )}
+                          </p>
+                          <p className="text-sm text-muted-foreground">
+                            {patient?.gender ? (String(patient.gender).toLowerCase().startsWith('m') ? 'Male' : 'Female') : 'Sex not recorded'} •
+                            Age: {getPatientAgeDisplay(patient)}
+                          </p>
+                          <p className="text-sm text-muted-foreground mt-1">
+                            Order: {searchedOrder.orderNumber} · {searchedOrder.status}
+                          </p>
+                          <div className="flex flex-wrap gap-1 mt-2">
+                            {tests.map((test: any, i: number) => (
+                              <Badge key={i} variant="outline" className="text-xs">
+                                {test.testCode || test.test_code}
+                              </Badge>
+                            ))}
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {orderSearch && !searchedOrder && !searchLoading && (
                   <div className="bg-destructive/10 border border-destructive rounded-lg p-4">
@@ -285,7 +329,7 @@ export default function MatchResults() {
                       <div>
                         <p className="font-medium">Order not found</p>
                         <p className="text-sm text-muted-foreground">
-                          No order found with Sample ID: {orderSearch}
+                          No single order matches specimen ID or order number "{orderSearch}" exactly
                         </p>
                       </div>
                     </div>
@@ -304,7 +348,7 @@ export default function MatchResults() {
                   </Button>
                   <Button
                     variant="destructive"
-                    onClick={() => handleReject(selectedResult)}
+                    onClick={handleReject}
                     disabled={rejectMutation.isPending}
                   >
                     <XCircle className="w-4 h-4 mr-2" />

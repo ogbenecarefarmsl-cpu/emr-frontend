@@ -6,6 +6,7 @@ import { EmptyState, ListRow, Panel, StatGrid, StatTile } from '@/components/das
 import { useBillingWorklist, useCurrentTill, useDoctorsLoad, useTodayAppointments } from '@/hooks/useBilling';
 import { doctorLoadMeta, formatLe } from './format';
 import { scheduledAppointments, type DeskTab } from './deskData';
+import { collectedThisShift } from './TillButton';
 
 interface DeskHomeProps {
   onTab: (tab: DeskTab) => void;
@@ -56,8 +57,16 @@ export function DeskHome({ onTab, onOpenTill }: DeskHomeProps) {
         />
         <StatTile
           label="Collected this shift"
-          value={shift.isLoading ? '…' : shift.data ? formatLe(shift.data.expected.total) : formatLe(0)}
-          hint={shift.data ? `Since ${format(new Date(shift.data.openedAt), 'HH:mm')} · ${shift.data.receiptCount} receipts` : 'Starts with your first payment'}
+          value={shift.isLoading ? '…' : shift.data ? formatLe(collectedThisShift(shift.data)) : formatLe(0)}
+          hint={
+            shift.data
+              ? [
+                  `Since ${format(new Date(shift.data.openedAt), 'HH:mm')} · ${shift.data.receiptCount} receipts`,
+                  shift.data.openingFloat > 0 ? `plus ${formatLe(shift.data.openingFloat)} float` : '',
+                  shift.data.expected.wallet > 0 ? `${formatLe(shift.data.expected.wallet)} from wallets` : '',
+                ].filter(Boolean).join(' · ')
+              : 'Starts with your first payment'
+          }
           onClick={onOpenTill}
         />
       </StatGrid>

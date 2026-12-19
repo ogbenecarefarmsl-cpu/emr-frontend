@@ -221,6 +221,47 @@ export function DoctorPrescriptionModal({
                             />
                           </div>
 
+                          {/* Structured regimen: this drives the dispensed quantity, the pharmacy label and the MAR schedule. */}
+                          <div className="mt-2 grid grid-cols-3 gap-2">
+                            <label className="space-y-1">
+                              <span className="block text-[10px] font-medium uppercase tracking-wide text-slate-500">Dose</span>
+                              <Input
+                                value={item.strengthPerDose ?? ''}
+                                onChange={(e) => onUpdateItem(index, 'strengthPerDose', e.target.value)}
+                                placeholder="e.g. 1 tab, 500mg"
+                                className="h-9 bg-white text-sm"
+                              />
+                            </label>
+                            <label className="space-y-1">
+                              <span className="block text-[10px] font-medium uppercase tracking-wide text-slate-500">How often</span>
+                              <Select value={String(item.dosesPerDay ?? 1)} onValueChange={(v) => onUpdateItem(index, 'dosesPerDay', Number(v))}>
+                                <SelectTrigger className="h-9 bg-white text-xs"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="1">Once a day (OD)</SelectItem>
+                                  <SelectItem value="2">Twice a day (BD)</SelectItem>
+                                  <SelectItem value="3">3 times a day (TDS)</SelectItem>
+                                  <SelectItem value="4">4 times a day (QDS)</SelectItem>
+                                  <SelectItem value="6">Every 4 hours (6×)</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </label>
+                            <label className="space-y-1">
+                              <span className="block text-[10px] font-medium uppercase tracking-wide text-slate-500">Days</span>
+                              <Input
+                                type="number"
+                                min={1}
+                                max={365}
+                                step={1}
+                                value={item.durationDays ?? 1}
+                                onChange={(e) => onUpdateItem(index, 'durationDays', Math.max(1, Math.floor(Number(e.target.value) || 1)))}
+                                className="h-9 bg-white text-sm tabular-nums"
+                              />
+                            </label>
+                          </div>
+                          <p className="mt-1 text-[10px] text-amber-700">
+                            Check dose, how often and days match the instructions — they set the quantity and the nurses' dose times.
+                          </p>
+
                           <div className="mt-2 flex flex-wrap items-end justify-between gap-3 rounded-lg border border-slate-200 bg-white px-2.5 py-2">
                             <div>
                               <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">

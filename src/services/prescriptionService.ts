@@ -40,12 +40,15 @@ export interface DispenseItemInput {
   manualSellUnitLabel?: string;
   manualPricePerSellUnit?: number;
   manualBaseUnitsPerSellUnit?: number;
+  /** True only when the user deliberately changed the charge unit. */
+  manualUnitOverride?: boolean;
   substituteMedicationId?: string;
   substituteNote?: string;
 }
 
 export interface DispenseInput {
-  items: DispenseItemInput[];
+  /** Omit (or leave empty) to dispense exactly what was billed. */
+  items?: DispenseItemInput[];
   dispensingNotes?: string;
   paymentMethod?: string;
 }
@@ -78,6 +81,12 @@ export const prescriptionService = {
 
   async findPendingDispense(): Promise<Prescription[]> {
     const response = await api.get('/prescriptions/pending-dispense');
+    return response.data;
+  },
+
+  /** Prescriptions dispensed today (by dispensedAt), including ones now being administered. */
+  async findDispensedToday(date?: string): Promise<Prescription[]> {
+    const response = await api.get('/prescriptions/dispensed-today', { params: date ? { date } : undefined });
     return response.data;
   },
 

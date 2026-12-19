@@ -43,6 +43,15 @@ interface DispenseLine {
   manualBaseUnitsPerSellUnit: number;
   /** True only once the receptionist edits the charge unit themselves */
   manualUnitOverride?: boolean;
+  /** True once the user typed a price; until then the catalogue price is used */
+  manualPriceEdited?: boolean;
+  /** True once the user changed anything on this line. Untouched lines are not sent,
+   *  so the server dispenses exactly what was billed (no adjustment row). */
+  touched?: boolean;
+  /** Removed from this dispense: sent as 0 units (nothing deducted or charged) */
+  removed?: boolean;
+  /** Per-unit price snapshot from prescribing (fallback when the catalogue has none) */
+  prescribedUnitPrice?: number;
   doctorInstruction?: string;
   pharmacistNote?: string;
   /** Substitute tracking */
@@ -71,17 +80,29 @@ const suggestManualUnit = (name = '', instruction = '') => {
   return 'unit';
 };
 
+/**
+ * Starting price for a line that has no catalogue product (legacy free-text items):
+ * the per-unit price recorded at prescribing, else an even share of the billed total.
+ * Catalogue lines never use this — they are priced from the catalogue.
+ */
 const getManualUnitPriceFallback = (prescription: Prescription, item: any) => {
+  const atPrescribe = Number(item.unitPriceAtPrescribe || 0);
+  if (atPrescribe > 0) return Math.round(atPrescribe * 100) / 100;
   const itemCount = Math.max(1, prescription.items?.length || 1);
-  const lineTotal = Number(item.lineTotalAtDispense || item.totalAmount || 0)
-    || Number(prescription.actualTotalAmount || prescription.totalAmount || 0) / itemCount;
+  const lineTotal = Number(prescription.totalAmount || 0) / itemCount;
   const sellUnits = Math.max(1, Number(item.quantity || 1));
   return Math.max(0, Math.round((lineTotal / sellUnits) * 100) / 100);
+};
+
+const errorText = (error: any, fallback: string) => {
+  const msg = error?.response?.data?.message || error?.message || fallback;
+  return Array.isArray(msg) ? msg.join(', ') : String(msg);
 };
 
 export default function ReceptionDispensePage() {
   const { user, profile, primaryRole } = useAuth();
   const activeRole = (primaryRole === 'pharmacist' || primaryRole === 'admin' ? primaryRole : 'receptionist') as UserRole;
+  const isPharmacist = primaryRole === 'pharmacist';
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { id } = useParams<{ id: string }>();
@@ -100,30 +121,66 @@ export default function ReceptionDispensePage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
+  /** 'original' = adjustments go back through the method the patient paid with. */
   const [paymentMethod, setPaymentMethod] = useState('cash');
+  /** Prescriptions already dispensed in this session (skipped on retry). */
+  const [doneIds, setDoneIds] = useState<string[]>([]);
 
-  // Fetch one or more paid prescriptions for the same patient.
-  const { data: rxBundle = [], isLoading: rxLoading, error: rxError } = useQuery<Prescription[]>({
+  // Load just the prescriptions being dispensed, by id.
+  const { data: loadedBundle = [], isLoading: rxLoading, error: rxError } = useQuery<Prescription[]>({
     queryKey: ['prescription-dispense-bundle', rxIds],
     queryFn: async () => {
-      const list = await prescriptionService.findAll();
-      const found = rxIds
-        .map((rxId) => list.find((p: any) => p._id === rxId))
-        .filter(Boolean) as Prescription[];
+      const results = await Promise.allSettled(rxIds.map((rxId) => prescriptionService.findById(rxId)));
+      const found = results
+        .filter((r): r is PromiseFulfilledResult<Prescription> => r.status === 'fulfilled' && !!r.value)
+        .map((r) => r.value);
       if (found.length === 0) throw new Error('Prescription not found');
       return found;
     },
     enabled: rxIds.length > 0,
   });
 
-  const rx = rxBundle[0] || null;
+  // Only pending prescriptions can be dispensed; the others are listed as skipped.
+  const pendingLoaded = useMemo(
+    () => loadedBundle.filter((p: any) => p.status === 'pending'),
+    [loadedBundle],
+  );
+  const rxBundle = useMemo(
+    () => pendingLoaded.filter((p: any) => !doneIds.includes(p._id)),
+    [pendingLoaded, doneIds],
+  );
+  const skippedBundle = useMemo(
+    () => loadedBundle.filter((p: any) => p.status !== 'pending' && !doneIds.includes(p._id)),
+    [loadedBundle, doneIds],
+  );
+  const allPaid = rxBundle.length > 0 && rxBundle.every((p) => p.isPaid);
+  const unpaidInBundle = rxBundle.filter((p) => !p.isPaid);
+  // Pharmacists may not dispense unpaid prescriptions (the server enforces this too).
+  const blockedUnpaid = isPharmacist && unpaidInBundle.length > 0;
+
+  // Already-paid bundles default to "same method as the original payment" so a
+  // difference is never booked as cash when the patient paid by wallet / mobile money.
+  useEffect(() => {
+    setPaymentMethod(allPaid ? 'original' : 'cash');
+  }, [allPaid]);
+
+  const paymentMethodFor = (prescription: Prescription): string | undefined => {
+    if (paymentMethod === 'original') return prescription.isPaid ? undefined : 'cash';
+    return paymentMethod;
+  };
+
+  const rx = rxBundle[0] || loadedBundle[0] || null;
   const prescribedTotal = rxBundle.reduce((sum, prescription) => sum + (prescription.totalAmount || 0), 0);
 
   // Init lines when prescription loads
   useEffect(() => {
-    if (rxBundle.length === 0) return;
-    setPrescriptions(rxBundle);
-    const initialLines: DispenseLine[] = rxBundle.flatMap((prescription) =>
+    if (pendingLoaded.length === 0) {
+      setPrescriptions([]);
+      setLines([]);
+      return;
+    }
+    setPrescriptions(pendingLoaded);
+    const initialLines: DispenseLine[] = pendingLoaded.flatMap((prescription) =>
       (prescription.items || []).map((item: any, idx: number) => {
         const medId = typeof item.medicationId === 'object'
           ? (item.medicationId?._id || item.medicationId?.id)
@@ -148,6 +205,9 @@ export default function ReceptionDispensePage() {
           manualPricePerSellUnit: fallbackUnitPrice,
           manualBaseUnitsPerSellUnit: 1,
           manualUnitOverride: false,
+          manualPriceEdited: false,
+          touched: false,
+          prescribedUnitPrice: Number(item.unitPriceAtPrescribe || 0) || undefined,
           doctorInstruction: instruction,
           pharmacistNote: item.pharmacistNote || '',
           isSubstitute: false,
@@ -157,7 +217,7 @@ export default function ReceptionDispensePage() {
     setLines(initialLines);
     // Hydrate each line's medication data
     initialLines.forEach((l) => hydrateLine(l));
-  }, [rxBundle]);
+  }, [pendingLoaded]);
 
   // Hydrate a single line with medication details (stock, packs, price)
   const hydrateLine = async (line: DispenseLine) => {
@@ -194,7 +254,12 @@ export default function ReceptionDispensePage() {
   const computeLineTotals = (line: DispenseLine): DispenseLine => {
     const med = line.medication;
     let baseUnits = line.sellUnits;
-    let pricePerSellUnit = line.manualPricePerSellUnit || med?.unitPrice || 0;
+    // A typed price wins; otherwise catalogue lines use the catalogue price (the
+    // same one the server bills) and only non-catalogue lines use the fallback.
+    const cataloguePrice = Number(med?.unitPrice || 0) || Number(line.prescribedUnitPrice || 0);
+    let pricePerSellUnit = line.manualPriceEdited || !med
+      ? Number(line.manualPricePerSellUnit || 0)
+      : cataloguePrice;
     if (line.dispenseMode === 'pack' && line.packSizeIndex != null && med?.packSizes?.[line.packSizeIndex]) {
       const pack = med.packSizes[line.packSizeIndex];
       baseUnits = line.sellUnits * getUnitsPerPack(pack);
@@ -215,40 +280,28 @@ export default function ReceptionDispensePage() {
     };
   };
 
+  /**
+   * Mirrors the server's billing rule (prescriptions.service billingPlanFor): the
+   * smallest priced pack combination covering the prescribed quantity, cheapest
+   * first, unless the product is sold individually. An untouched line therefore
+   * shows exactly what was billed.
+   */
   const recommendDispenseLine = (line: DispenseLine): DispenseLine => {
     const med = line.medication;
-    const packs = med?.packSizes || [];
     const needed = Math.max(1, Number(line.prescribedBaseUnits || 1));
-
-    if (!med || packs.length === 0 || med.sellMode === 'individual' || isSingleUseMedication(med)) {
-      return computeLineTotals({
-        ...line,
-        dispenseMode: 'individual',
-        packSizeIndex: undefined,
-        sellUnits: needed,
-      });
-    }
-
-    const exactIndex = packs.findIndex((pack) => getUnitsPerPack(pack) === needed);
-    if (exactIndex >= 0) {
-      return computeLineTotals({
-        ...line,
-        dispenseMode: 'pack',
-        packSizeIndex: exactIndex,
-        sellUnits: 1,
-      });
-    }
-
-    const candidates = packs
-      .map((pack, index) => ({ index, units: getUnitsPerPack(pack) }))
-      .filter((pack) => pack.units > 1)
-      .map((pack) => ({ ...pack, sellUnits: Math.ceil(needed / pack.units) }))
-      .map((pack) => ({ ...pack, baseUnits: pack.sellUnits * pack.units }))
-      .filter((pack) => pack.baseUnits >= needed)
-      .sort((a, b) => a.baseUnits - b.baseUnits || a.units - b.units);
+    const candidates = (med?.packSizes || [])
+      .map((pack, index) => ({
+        index,
+        units: Number(pack.unitsPerPack || (pack as any).quantityPerPack || 0) || 0,
+        price: Number(pack.sellingPrice || 0) || 0,
+      }))
+      .filter((pack) => pack.units > 0 && pack.price > 0)
+      .map((pack) => ({ ...pack, sellUnits: Math.max(1, Math.ceil(needed / pack.units)) }))
+      .map((pack) => ({ ...pack, covered: pack.sellUnits * pack.units, total: pack.sellUnits * pack.price }))
+      .sort((a, b) => a.covered - b.covered || a.total - b.total);
 
     const best = candidates[0];
-    if (!best) {
+    if (!med || med.sellMode === 'individual' || !best) {
       return computeLineTotals({
         ...line,
         dispenseMode: 'individual',
@@ -271,6 +324,7 @@ export default function ReceptionDispensePage() {
         if (l.lineId !== lineId) return l;
         return computeLineTotals({
           ...l,
+          touched: true,
           dispenseMode: mode,
           packSizeIndex: mode === 'pack' ? 0 : undefined,
         });
@@ -282,7 +336,7 @@ export default function ReceptionDispensePage() {
     setLines((current) =>
       current.map((l) => {
         if (l.lineId !== lineId) return l;
-        return computeLineTotals({ ...l, packSizeIndex: index });
+        return computeLineTotals({ ...l, touched: true, packSizeIndex: index });
       }),
     );
   };
@@ -291,7 +345,7 @@ export default function ReceptionDispensePage() {
     setLines((current) =>
       current.map((l) => {
         if (l.lineId !== lineId) return l;
-        return computeLineTotals({ ...l, sellUnits: Math.max(0, units) });
+        return computeLineTotals({ ...l, touched: true, sellUnits: Math.max(0, units) });
       }),
     );
   };
@@ -302,6 +356,8 @@ export default function ReceptionDispensePage() {
         if (l.lineId !== lineId) return l;
         const next = {
           ...l,
+          touched: true,
+          ...(field === 'manualPricePerSellUnit' ? { manualPriceEdited: true } : {}),
           [field]: field === 'manualSellUnitLabel' ? String(value) : Number(value),
           ...(field === 'manualSellUnitLabel' || field === 'manualBaseUnitsPerSellUnit'
             ? { manualUnitOverride: true }
@@ -312,8 +368,10 @@ export default function ReceptionDispensePage() {
     );
   };
 
+  // Removing a line dispenses 0 of it (nothing deducted or charged); it is still
+  // sent to the server, otherwise the server would dispense the billed quantity.
   const removeLine = (lineId: string) => {
-    setLines((current) => current.filter((l) => l.lineId !== lineId));
+    setLines((current) => current.map((l) => (l.lineId === lineId ? { ...l, removed: true, touched: true } : l)));
   };
 
   const startSubstitute = (lineId: string) => {
@@ -333,6 +391,8 @@ export default function ReceptionDispensePage() {
           medicationName: med.name,
           pricePerSellUnit: 0,
           lineTotal: 0,
+          manualPriceEdited: false,
+          touched: true,
           isSubstitute: true,
           medication: med,
         });
@@ -364,50 +424,91 @@ export default function ReceptionDispensePage() {
     return () => clearTimeout(timer);
   }, [searchTerm, substituteFor]);
 
+  const activeLines = useMemo(
+    () => lines.filter((l) => !l.removed && !doneIds.includes(l.prescriptionId)),
+    [lines, doneIds],
+  );
   const totalAmount = useMemo(
-    () => lines.reduce((sum, l) => sum + (l.lineTotal || 0), 0),
-    [lines],
+    () => activeLines.reduce((sum, l) => sum + (l.lineTotal || 0), 0),
+    [activeLines],
   );
 
-  const hasErrors = lines.some((l) => l.error || l.sellUnits <= 0);
-  const canSubmit = lines.length > 0 && !hasErrors;
+  const hasErrors = activeLines.some((l) => l.error || l.sellUnits <= 0);
+  const canSubmit = activeLines.length > 0 && !hasErrors && !blockedUnpaid;
+
+  // The bundle itself is not refetched: that would reset the lines being edited.
+  const invalidateAfterDispense = () => {
+    queryClient.invalidateQueries({ queryKey: ['prescriptions'] });
+    queryClient.invalidateQueries({ queryKey: ['prescription'] });
+    queryClient.invalidateQueries({ queryKey: ['visits'] });
+    queryClient.invalidateQueries({ queryKey: ['medications'] });
+    queryClient.invalidateQueries({ queryKey: ['payments'], exact: false });
+    queryClient.invalidateQueries({ queryKey: ['payment-stats'], exact: false });
+    queryClient.invalidateQueries({ queryKey: ['daily-income'], exact: false });
+    queryClient.invalidateQueries({ queryKey: ['revenue'], exact: false });
+    queryClient.invalidateQueries({ queryKey: ['tills'], exact: false });
+  };
+
+  const itemsFor = (prescriptionId: string) =>
+    lines
+      .filter((l) => l.prescriptionId === prescriptionId)
+      // Untouched catalogue lines are left out: the server then dispenses exactly
+      // what was billed. Non-catalogue lines always carry their manual price.
+      .filter((l) => l.touched || l.isSubstitute || l.removed || !l.medication)
+      .map((l) =>
+        l.removed
+          ? { medicationId: l.originalMedicationId, dispenseMode: 'individual' as const, sellUnits: 0, manualPricePerSellUnit: 0 }
+          : {
+              medicationId: l.originalMedicationId,
+              dispenseMode: l.dispenseMode,
+              packSizeIndex: l.packSizeIndex,
+              sellUnits: l.sellUnits,
+              manualSellUnitLabel: l.dispenseMode === 'individual' ? l.manualSellUnitLabel : undefined,
+              manualPricePerSellUnit:
+                l.dispenseMode === 'individual' && (l.manualPriceEdited || !l.medication) ? l.manualPricePerSellUnit : undefined,
+              manualBaseUnitsPerSellUnit: l.dispenseMode === 'individual' ? l.manualBaseUnitsPerSellUnit : undefined,
+              manualUnitOverride: l.dispenseMode === 'individual' ? !!l.manualUnitOverride : undefined,
+              ...(l.medicationId !== l.originalMedicationId ? { substituteMedicationId: l.medicationId } : {}),
+            },
+      );
 
   const handleConfirm = async () => {
     if (prescriptions.length === 0 || !canSubmit) return;
     setIsSubmitting(true);
+    const finished: Prescription[] = [];
+    // Skip any prescription already dispensed (by this screen on an earlier try, or elsewhere).
+    const toDispense = prescriptions.filter((p) => !doneIds.includes(p._id));
     try {
-      for (const prescription of prescriptions) {
-        const items = lines
-          .filter((l) => l.prescriptionId === prescription._id)
-          .map((l) => ({
-            medicationId: l.originalMedicationId,
-            dispenseMode: l.dispenseMode,
-            packSizeIndex: l.packSizeIndex,
-            sellUnits: l.sellUnits,
-            manualSellUnitLabel: l.dispenseMode === 'individual' ? l.manualSellUnitLabel : undefined,
-            manualPricePerSellUnit: l.dispenseMode === 'individual' ? l.manualPricePerSellUnit : undefined,
-            manualBaseUnitsPerSellUnit: l.dispenseMode === 'individual' ? l.manualBaseUnitsPerSellUnit : undefined,
-            manualUnitOverride: l.dispenseMode === 'individual' ? !!l.manualUnitOverride : undefined,
-            ...(l.medicationId !== l.originalMedicationId ? { substituteMedicationId: l.medicationId } : {}),
-          }));
+      for (const prescription of toDispense) {
+        const items = itemsFor(prescription._id);
         await prescriptionService.dispense(prescription._id, {
-          items,
-          dispensingNotes: `Dispensed at reception by ${profile?.fullName || user?.email || 'reception'}`,
-          paymentMethod,
+          ...(items.length > 0 ? { items } : {}),
+          dispensingNotes: `Dispensed by ${profile?.fullName || user?.email || 'staff'}`,
+          paymentMethod: paymentMethodFor(prescription),
         });
+        finished.push(prescription);
+        setDoneIds((current) => [...current, prescription._id]);
       }
       toast.success(
-        prescriptions.length === 1
-          ? `Prescription ${prescriptions[0].prescriptionNumber} dispensed.`
-          : `${prescriptions.length} prescriptions dispensed.`,
+        toDispense.length === 1
+          ? `Prescription ${toDispense[0].prescriptionNumber} dispensed.`
+          : `${toDispense.length} prescriptions dispensed.`,
       );
-      queryClient.invalidateQueries({ queryKey: ['prescriptions'] });
-      queryClient.invalidateQueries({ queryKey: ['prescription', id] });
-      queryClient.invalidateQueries({ queryKey: ['visits'] });
-      navigate(prescriptions.length === 1 ? `/reception/prescription-receipt/${prescriptions[0]._id}` : '/reception/dispensing');
+      invalidateAfterDispense();
+      const allDone = [...doneIds, ...finished.map((p) => p._id)];
+      if (allDone.length === 1) {
+        navigate(`/reception/prescription-receipt/${allDone[0]}`);
+      } else {
+        navigate(isPharmacist ? '/pharmacy' : '/reception/dispensing');
+      }
     } catch (error: any) {
-      const msg = error?.response?.data?.message || error?.message || 'Failed to dispense';
-      toast.error(Array.isArray(msg) ? msg.join(', ') : msg);
+      const msg = errorText(error, 'Failed to dispense');
+      toast.error(
+        finished.length > 0 || doneIds.length > 0
+          ? `${doneIds.length + finished.length} of ${loadedBundle.length} dispensed. The rest failed: ${msg}. Fix it and press Dispense again — finished ones are skipped.`
+          : msg,
+      );
+      invalidateAfterDispense();
     } finally {
       setIsSubmitting(false);
       setConfirmOpen(false);
@@ -478,8 +579,25 @@ export default function ReceptionDispensePage() {
           </div>
         </section>
 
+        {blockedUnpaid && (
+          <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+            <p>
+              {unpaidInBundle.map((p) => p.prescriptionNumber).join(', ')}{' '}
+              {unpaidInBundle.length === 1 ? 'is' : 'are'} not paid. Send the patient to reception to pay before dispensing.
+            </p>
+          </div>
+        )}
+        {(skippedBundle.length > 0 || doneIds.length > 0) && (
+          <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            {doneIds.length > 0 && `${doneIds.length} already dispensed on this screen. `}
+            {skippedBundle.length > 0 &&
+              `Skipped (not pending): ${skippedBundle.map((p: any) => `${p.prescriptionNumber} (${p.status})`).join(', ')}.`}
+          </p>
+        )}
+
         {/* Per-item dispense rows */}
-        {lines.length === 0 ? (
+        {activeLines.length === 0 ? (
           <div className="rounded-lg border bg-card">
             <EmptyState
               icon={Pill}
@@ -490,7 +608,7 @@ export default function ReceptionDispensePage() {
           </div>
         ) : (
           <div className="space-y-3">
-          {lines.map((line) => {
+          {activeLines.map((line) => {
             const med = line.medication;
             const packSizes = med?.packSizes || [];
             return (
@@ -661,7 +779,7 @@ export default function ReceptionDispensePage() {
         )}
 
         {/* Total + actions */}
-        {lines.length > 0 && (
+        {activeLines.length > 0 && (
           <section className="space-y-3 rounded-lg border bg-card p-4">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
@@ -674,12 +792,15 @@ export default function ReceptionDispensePage() {
                 )}
               </div>
               <div className="w-full space-y-1.5 sm:w-44">
-                <Label htmlFor="dispense-method" className="text-xs">Payment method</Label>
+                <Label htmlFor="dispense-method" className="text-xs">
+                  {allPaid ? 'Any difference paid / refunded by' : 'Payment method'}
+                </Label>
                 <Select value={paymentMethod} onValueChange={setPaymentMethod}>
                   <SelectTrigger id="dispense-method" className="h-10">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    {allPaid && <SelectItem value="original">Same as original payment</SelectItem>}
                     <SelectItem value="cash">Cash</SelectItem>
                     <SelectItem value="orange_money">Orange Money</SelectItem>
                     <SelectItem value="afrimoney">Afrimoney</SelectItem>
@@ -769,7 +890,7 @@ export default function ReceptionDispensePage() {
               <span className="font-semibold">{rx.patientId?.firstName} {rx.patientId?.lastName}</span>.
             </p>
             <div className="space-y-1 rounded-lg border p-3 text-sm tabular-nums">
-              {lines.map((l, idx) => (
+              {activeLines.map((l, idx) => (
                 <div key={idx} className="flex justify-between gap-3">
                   <span className="min-w-0">
                     {l.medicationName} <span className="text-muted-foreground">× {l.sellUnits}</span>
@@ -783,7 +904,9 @@ export default function ReceptionDispensePage() {
               </div>
               <div className="flex justify-between text-muted-foreground">
                 <span>Payment method</span>
-                <span className="capitalize">{paymentMethod.replace(/_/g, ' ')}</span>
+                <span className="capitalize">
+                  {paymentMethod === 'original' ? 'Same as original payment' : paymentMethod.replace(/_/g, ' ')}
+                </span>
               </div>
             </div>
             <p className="text-xs text-muted-foreground">

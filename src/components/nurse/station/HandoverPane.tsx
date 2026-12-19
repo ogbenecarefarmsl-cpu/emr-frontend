@@ -28,16 +28,30 @@ function draftSbar(bed: BedModel, worklist: AnyRec[], shiftStart: number, now: n
     .join(' ');
   const b = [`Day ${bed.day}`, bed.doctorName, bed.allergies.length ? `Allergy: ${bed.allergies.join(', ')}` : 'No known allergies'].join(' · ');
 
-  const given: string[] = [];
-  const notGiven: string[] = [];
+  // Everything charted this shift: the admission's own medication log is the full record
+  // (prescription doses given on the ward are copied into it by the server). Prescription
+  // logs from the worklist fill any gap, de-duplicated by medicine name and time.
+  type Charted = { name: string; at: number; refused: boolean; reason?: string };
+  const charted: Charted[] = [];
+  const seen = (name: string, at: number) =>
+    charted.some((c) => c.name.toLowerCase() === name.toLowerCase() && Math.abs(c.at - at) <= 2 * 60 * 1000);
+  const take = (entry: AnyRec) => {
+    const at = new Date(entry?.administeredAt).getTime();
+    const name = String(entry?.medicationName ?? '').trim();
+    if (!name || !Number.isFinite(at) || at < shiftStart || seen(name, at)) return;
+    charted.push({ name, at, refused: !!entry.refused || entry.given === false, reason: entry.refusalReason });
+  };
+  for (const entry of bed.admission?.medicationLog ?? []) take(entry);
   for (const rx of worklist) {
     if (idOf(rx.patientId) !== bed.patientKey) continue;
-    for (const entry of rx.administrationLog ?? []) {
-      const at = new Date(entry.administeredAt).getTime();
-      if (!Number.isFinite(at) || at < shiftStart) continue;
-      if (entry.refused || entry.given === false) notGiven.push(`${entry.medicationName} not given${entry.refusalReason ? ` (${String(entry.refusalReason).toLowerCase()})` : ''}`);
-      else given.push(`${entry.medicationName} ${hhmm(at)}`);
-    }
+    for (const entry of rx.administrationLog ?? []) take(entry);
+  }
+  charted.sort((x, y) => x.at - y.at);
+  const given: string[] = [];
+  const notGiven: string[] = [];
+  for (const c of charted) {
+    if (c.refused) notGiven.push(`${c.name} not given${c.reason ? ` (${String(c.reason).toLowerCase()})` : ''}`);
+    else given.push(`${c.name} ${hhmm(c.at)}`);
   }
   const obsThisShift = bed.obs.filter((o) => o.at >= shiftStart).length;
   const balance = bed.fluidsIn - bed.fluidsOut;
@@ -74,6 +88,8 @@ export function HandoverPane({
   const [extra, setExtra] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [tried, setTried] = useState(false);
+  // Beds whose handover already saved; a retry only re-sends the ones that failed.
+  const [savedBeds, setSavedBeds] = useState<Record<string, true>>({});
   const drafts = useMemo(() => beds.map((b) => ({ bed: b, sbar: draftSbar(b, worklist, shift.start, now) })), [beds, worklist, shift.start, now]);
 
   const save = async () => {
@@ -83,8 +99,9 @@ export function HandoverPane({
       return;
     }
     setSaving(true);
+    const pending = drafts.filter(({ bed }) => !savedBeds[bed.id]);
     const results = await Promise.allSettled(
-      drafts.map(({ bed, sbar }) =>
+      pending.map(({ bed, sbar }) =>
         admissionsAPI.addShiftHandover(bed.id, {
           shift: shift.name,
           conditionSummary: sbar.s,
@@ -101,9 +118,16 @@ export function HandoverPane({
     );
     setSaving(false);
     qc.invalidateQueries({ queryKey: ['admissions'] });
+    const nowSaved: Record<string, true> = {};
+    results.forEach((r, i) => {
+      if (r.status === 'fulfilled') nowSaved[pending[i].bed.id] = true;
+    });
+    setSavedBeds((prev) => ({ ...prev, ...nowSaved }));
     const failed = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
     if (failed.length) {
-      toast.error(`${failed.length} of ${drafts.length} handovers did not save. ${apiErrorMessage(failed[0].reason, '')}`.trim());
+      toast.error(
+        `${failed.length} of ${drafts.length} handovers did not save. Press Hand over again to retry only those. ${apiErrorMessage(failed[0].reason, '')}`.trim(),
+      );
       return;
     }
     toast.success(`Handed over ${drafts.length} patient${drafts.length === 1 ? '' : 's'} to ${to.trim()}.`);
@@ -123,7 +147,10 @@ export function HandoverPane({
             <h2 className="text-sm font-semibold">
               {bedLabelOf(bed.wardType, bed.bedNumber)} · {bed.name}
             </h2>
-            {bed.latest && !bed.child && <News2Badge result={bed.latest.news} />}
+            <span className="flex items-center gap-2">
+              {savedBeds[bed.id] && <span className="text-xs font-medium text-success">Handed over</span>}
+              {bed.latest && !bed.child && <News2Badge result={bed.latest.news} />}
+            </span>
           </div>
           <dl className="space-y-1.5 text-sm">
             <div>
@@ -172,7 +199,7 @@ export function HandoverPane({
           </div>
           <Button className="h-10" disabled={saving} onClick={save}>
             {saving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />}
-            Hand over
+            {Object.keys(savedBeds).length > 0 ? 'Retry the ones that failed' : 'Hand over'}
           </Button>
         </div>
       )}

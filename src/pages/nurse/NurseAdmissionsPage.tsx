@@ -54,6 +54,7 @@ export default function NurseAdmissionsPage() {
         <div className="lg:col-span-2">
           {selectedAdmissionId ? (
             <AdmissionWorkspace
+              key={selectedAdmissionId}
               admissionId={selectedAdmissionId}
               onClose={() => handleSelectAdmission(null)}
               onDischarged={() => handleSelectAdmission(null)}

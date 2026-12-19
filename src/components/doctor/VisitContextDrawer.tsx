@@ -395,9 +395,9 @@ export function VisitContextDrawer({
               ))}
               <div className="col-span-2">
                 <Label className="text-xs text-muted-foreground">Triage priority</Label>
-                <Select value={triageOverride || selectedVisit?.triagePriority || ''} onValueChange={setTriageOverride}>
+                <Select value={triageOverride || (selectedVisit as any)?.triageOverridePriority || ''} onValueChange={setTriageOverride}>
                   <SelectTrigger className="mt-1 h-8 text-xs">
-                    <SelectValue placeholder="Set priority" />
+                    <SelectValue placeholder={selectedVisit?.triagePriority ? `Nurse: ${selectedVisit.triagePriority}. Override…` : 'Set priority'} />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="esi_1_emergency">ESI 1 - Emergency</SelectItem>

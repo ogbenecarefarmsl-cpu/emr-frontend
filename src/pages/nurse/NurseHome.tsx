@@ -76,7 +76,8 @@ export default function NurseHome() {
     [dose, station.doses],
   );
 
-  const defaultDoctor = (visit: AnyRec) => idOf(visit?.doctorId) || station.doctors[0]?.id || '';
+  // Only keep a doctor already on the visit; otherwise the nurse must pick one.
+  const defaultDoctor = (visit: AnyRec) => idOf(visit?.doctorId) || '';
   const draftFor = (visit: AnyRec): TriageDraft => {
     const d = drafts[idOf(visit)] ?? emptyDraft();
     return d.doctorId ? d : { ...d, doctorId: defaultDoctor(visit) };
@@ -97,6 +98,8 @@ export default function NurseHome() {
         onDraft={(patch) => patchDraft(triageVisit, patch)}
         doctors={station.doctors}
         doctorsLoading={station.loading.doctors}
+        doctorsError={station.errors.doctors}
+        onRetryDoctors={station.refetchDoctors}
         now={station.now}
         onDone={(id) => {
           setDrafts(({ [id]: _drop, ...rest }) => rest);
@@ -113,7 +116,7 @@ export default function NurseHome() {
         <div className="mx-auto max-w-3xl p-4 md:p-5">
           <Section title="Medicines to give" description="Injections and doses a nurse gives at the clinic">
             {patientDoses.map((d) => (
-              <DoseTaskRow key={d.key} dose={d} now={station.now} />
+              <DoseTaskRow key={`${d.key}:${d.dueAt}`} dose={d} now={station.now} />
             ))}
           </Section>
         </div>

@@ -47,8 +47,10 @@ export function MarDialog({ prescription, open, onOpenChange }: MarDialogProps) 
   const [overrideReason, setOverrideReason] = useState('');
 
   // Reset selected item index whenever switching to a different prescription
+  // Start on the first item a nurse gives (marItemIndexes), not a take-home item.
   useEffect(() => {
-    setSelectedItemIndex(0);
+    const marIndexes = (prescription as any)?.marItemIndexes as number[] | undefined;
+    setSelectedItemIndex(Array.isArray(marIndexes) && marIndexes.length > 0 ? marIndexes[0] : 0);
   }, [prescription?._id]);
 
   useEffect(() => {
@@ -76,6 +78,16 @@ export function MarDialog({ prescription, open, onOpenChange }: MarDialogProps) 
   if (!prescription) return null;
 
   const items = prescription.items || [];
+  // Outpatients: only the items marked for nurse administration (marItemIndexes) can be charted
+  // here; the rest are take-home medicines. Inpatients can chart any item.
+  const marIndexes = ((prescription as any).marItemIndexes as number[] | undefined)?.filter(
+    (i) => Number.isInteger(i) && i >= 0 && i < items.length,
+  );
+  const selectableIndexes: number[] =
+    !prescription.isAdmitted && Array.isArray(marIndexes) && marIndexes.length > 0
+      ? marIndexes
+      : items.map((_: unknown, i: number) => i);
+  const isSelectable = (idx: number) => selectableIndexes.includes(idx);
   const currentItem = items[selectedItemIndex] || items[0];
 
   const patient = prescription.patientId;
@@ -87,6 +99,10 @@ export function MarDialog({ prescription, open, onOpenChange }: MarDialogProps) 
   const isCompleted = prescription.status === 'completed';
 
   const submit = async (withOverride = false) => {
+    if (items.length > 0 && !isSelectable(selectedItemIndex)) {
+      toast.error('This medicine is a take-home item and is not given by the nurse here');
+      return;
+    }
     if (!form.medicationName || !form.dosage) {
       toast.error('Medication name and dose are required');
       return;
@@ -163,21 +179,26 @@ export function MarDialog({ prescription, open, onOpenChange }: MarDialogProps) 
             <div className="flex flex-wrap gap-2">
               {items.map((item: any, idx: number) => {
                 const isSelected = selectedItemIndex === idx;
+                const selectable = isSelectable(idx);
                 return (
                   <button
                     key={idx}
                     type="button"
+                    disabled={!selectable}
+                    title={selectable ? undefined : 'Take-home medicine: not given by the nurse'}
                     onClick={() => setSelectedItemIndex(idx)}
                     className={cn(
                       "px-3 py-1.5 rounded-lg border text-xs font-medium text-left transition-all flex items-center gap-2",
                       isSelected
                         ? "border-emerald-600 bg-emerald-50 text-emerald-900 shadow-2xs font-semibold"
-                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
+                      !selectable && "cursor-not-allowed opacity-50 hover:bg-white"
                     )}
                   >
                     <Pill className={cn("h-3.5 w-3.5", isSelected ? "text-emerald-600" : "text-slate-400")} />
                     <span>{item.medicationName || `Item #${idx + 1}`}</span>
                     <span className="text-[10px] opacity-75 font-mono">({item.strengthPerDose || item.dosage || '1 dose'})</span>
+                    {!selectable && <span className="text-[10px]">take-home</span>}
                   </button>
                 );
               })}

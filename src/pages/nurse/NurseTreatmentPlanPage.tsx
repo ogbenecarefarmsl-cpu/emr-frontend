@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, Panel } from '@/components/dashboard/DashboardKit';
 import { TreatmentPlanBuilder } from '@/pages/shared/TreatmentPlanBuilder';
 import { treatmentPlanService } from '@/services/treatmentPlanService';
+import { useAuth } from '@/context/AuthContext';
 import type { TreatmentPlan } from '@/types/treatment-plan';
 import { Send, FileText, Eye } from 'lucide-react';
 
@@ -26,12 +27,19 @@ const itemTypeLabel = (type: string) => ITEM_TYPE_LABEL[type] ?? type.charAt(0).
 export default function NurseTreatmentPlanPage() {
   const queryClient = useQueryClient();
   const [viewPlan, setViewPlan] = useState<TreatmentPlan | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState<TreatmentPlan | null>(null);
+  const { user } = useAuth();
+  const myId = user?.id ? String(user.id) : '';
 
-  const { data: plans = [], isLoading } = useQuery({
+  const { data: allPlans = [], isLoading } = useQuery({
     queryKey: ['treatment-plans', 'nurse'],
     queryFn: () => treatmentPlanService.findAll(),
     staleTime: 15_000,
   });
+  // "My treatment plans": only plans this nurse created.
+  const creatorId = (plan: TreatmentPlan) =>
+    String(typeof plan.createdBy === 'object' && plan.createdBy ? plan.createdBy._id : (plan.createdBy as unknown as string) ?? '');
+  const plans = myId ? allPlans.filter((plan: TreatmentPlan) => creatorId(plan) === myId) : [];
 
   const sendMutation = useMutation({
     mutationFn: (id: string) => treatmentPlanService.sendToReception(id),
@@ -50,6 +58,7 @@ export default function NurseTreatmentPlanPage() {
       toast.success('Treatment plan cancelled');
       queryClient.invalidateQueries({ queryKey: ['treatment-plans'] });
       setViewPlan(null);
+      setConfirmCancel(null);
     },
     onError: (err: any) => {
       toast.error(err?.response?.data?.message || 'Could not cancel the plan. Try again.');
@@ -115,7 +124,7 @@ export default function NurseTreatmentPlanPage() {
                             variant="ghost"
                             className="h-10 text-critical hover:text-critical"
                             disabled={cancelMutation.isPending}
-                            onClick={() => cancelMutation.mutate(plan._id)}
+                            onClick={() => setConfirmCancel(plan)}
                           >
                             Cancel
                           </Button>
@@ -180,7 +189,7 @@ export default function NurseTreatmentPlanPage() {
                     variant="outline"
                     className="h-10 text-critical hover:text-critical"
                     disabled={cancelMutation.isPending}
-                    onClick={() => viewPlan && cancelMutation.mutate(viewPlan._id)}
+                    onClick={() => viewPlan && setConfirmCancel(viewPlan)}
                   >
                     Cancel plan
                   </Button>
@@ -201,6 +210,33 @@ export default function NurseTreatmentPlanPage() {
                   Close
                 </Button>
               )}
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Confirm cancel */}
+        <Dialog open={!!confirmCancel} onOpenChange={(open) => !open && setConfirmCancel(null)}>
+          <DialogContent className="w-[calc(100vw-2rem)] max-w-md">
+            <DialogHeader>
+              <DialogTitle>Cancel this treatment plan?</DialogTitle>
+              <DialogDescription>
+                {confirmCancel
+                  ? `${confirmCancel.planNumber} for ${typeof confirmCancel.patientId === 'object' ? `${confirmCancel.patientId.firstName} ${confirmCancel.patientId.lastName}` : 'this patient'} (${confirmCancel.items.length} items, Le ${confirmCancel.totalAmount.toLocaleString()}) will be cancelled. This cannot be undone.`
+                  : ''}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2 sm:gap-2">
+              <Button variant="outline" className="h-10" onClick={() => setConfirmCancel(null)}>
+                Keep plan
+              </Button>
+              <Button
+                variant="destructive"
+                className="h-10"
+                disabled={cancelMutation.isPending}
+                onClick={() => confirmCancel && cancelMutation.mutate(confirmCancel._id)}
+              >
+                Cancel plan
+              </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

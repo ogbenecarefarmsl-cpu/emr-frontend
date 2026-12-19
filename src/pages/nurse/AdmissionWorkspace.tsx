@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { prescriptionService } from '@/services/prescriptionService';
@@ -39,7 +39,8 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
 import { VitalsTrends } from '@/components/doctor/VitalsTrends';
-import { apiErrorMessage } from '@/lib/apiError';
+import { apiErrorMessage, apiErrorStatus } from '@/lib/apiError';
+import { useAuth } from '@/context/AuthContext';
 import { admissionLocation, patientName } from '@/components/nurse/nurseUtils';
 
 import {
@@ -65,7 +66,9 @@ type TabKey = 'overview' | 'clinical' | 'vitals' | 'meds' | 'fluids' | 'notes' |
 
 export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props) {
   const { data: admission, isLoading } = useAdmission(admissionId);
-  const { data: fluidBalance } = useFluidBalance(admissionId);
+  // Rolling last-24-hour balance is the clinical figure; the since-admission total is secondary.
+  const { data: fluidBalance } = useFluidBalance(admissionId, 24);
+  const { data: fluidBalanceAll } = useFluidBalance(admissionId);
 
   const recordVitals = useRecordVitals(admissionId);
   const recordMedication = useRecordMedication(admissionId);
@@ -102,7 +105,16 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
   });
   const [medForm, setMedForm] = useState({
     medicationName: '', dosage: '', route: 'PO', prescriptionId: '', medicationId: '', refused: false, refusalReason: '', notes: '',
+    itemIndex: null as number | null,
   });
+  // A prescribed dose the server blocked as too early / course complete, and the nurse's reason to give anyway.
+  const [medBlocked, setMedBlocked] = useState<string | null>(null);
+  const [medOverrideReason, setMedOverrideReason] = useState('');
+  const [medSubmitting, setMedSubmitting] = useState(false);
+  const queryClient = useQueryClient();
+  // The discharge endpoint is limited to admin / doctor / specialist; nurses prepare, a doctor discharges.
+  const { hasRole } = useAuth();
+  const canDischarge = hasRole('admin') || hasRole('doctor') || hasRole('specialist');
   const [fluidForm, setFluidForm] = useState({
     direction: 'intake' as 'intake' | 'output',
     fluidType: '', volumeMl: '', route: '', notes: '',
@@ -128,7 +140,10 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
   });
   const [transferForm, setTransferForm] = useState({ wardType: '', bedNumber: '', notes: '' });
   const [dischargeForm, setDischargeForm] = useState({ dischargeDiagnosis: '', dischargeInstructions: '', dischargeNotes: '' });
-  const [oxygenForm, setOxygenForm] = useState({ litersPerMinute: 5, hoursPerDay: 8, days: 7, notes: '' });
+  // No pre-filled flow, hours or days: the nurse enters what was prescribed. Days are an optional
+  // estimate; the bill is worked out from the real start and stop times.
+  const emptyOxygenForm = { litersPerMinute: '', hoursPerDay: '24', days: '', notes: '' };
+  const [oxygenForm, setOxygenForm] = useState(emptyOxygenForm);
   const patientId = admission?.patientId?._id;
   const visitId = admission?.visitId;
   const oxygenHourlyRate = Array.isArray(servicePrices)
@@ -207,9 +222,20 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
   // Helpers
   const latestVitals = vitalsLog[vitalsLog.length - 1];
   const activeCarePlanItems = carePlan.filter((c: any) => c.status === 'active');
+  // Only prescriptions the pharmacy has dispensed (or that are already being given) can be charted against.
+  // Limit to this admission: prescriptions on the admission's visit, or written after the
+  // patient was admitted (ward round) — never an older outpatient course.
+  const refId = (v: any) => (v && typeof v === 'object' ? v._id ?? v : v)?.toString?.() ?? '';
+  const admissionVisitId = refId(admission.visitId);
+  const admittedAtMs = admission.admittedAt ? new Date(admission.admittedAt).getTime() : 0;
+  const belongsToThisAdmission = (rx: any) => {
+    if (admissionVisitId && refId(rx.visitId) === admissionVisitId) return true;
+    return !!rx.createdAt && admittedAtMs > 0 && new Date(rx.createdAt).getTime() >= admittedAtMs;
+  };
   const prescribedMedicationItems = patientPrescriptions
-    .filter((rx: any) => rx.status !== 'cancelled')
-    .flatMap((rx: any) => (rx.items || []).map((item: any) => ({ ...item, prescriptionId: rx._id, prescriptionNumber: rx.prescriptionNumber })));
+    .filter((rx: any) => rx.status === 'dispensed' || rx.status === 'administering')
+    .filter(belongsToThisAdmission)
+    .flatMap((rx: any) => (rx.items || []).map((item: any, itemIndex: number) => ({ ...item, itemIndex, prescriptionId: rx._id, prescriptionNumber: rx.prescriptionNumber })));
 
   const fmtTime = (d: string | Date) => {
     if (!d) return '—';
@@ -237,17 +263,56 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
     } catch (e) { toast.error(apiErrorMessage(e, 'Failed to record vitals')); }
   };
 
-  const submitMed = async () => {
+  const resetMedForm = () => {
+    setMedForm({ medicationName: '', dosage: '', route: 'PO', prescriptionId: '', medicationId: '', refused: false, refusalReason: '', notes: '', itemIndex: null });
+    setMedBlocked(null);
+    setMedOverrideReason('');
+  };
+
+  const submitMed = async (withOverride = false) => {
     if (medForm.refused && !medForm.refusalReason.trim()) {
       toast.error('Write why the medicine was not given');
       return;
     }
+    if (withOverride && !medOverrideReason.trim()) {
+      toast.error('Write why this dose is being given now');
+      return;
+    }
+    setMedSubmitting(true);
     try {
-      await recordMedication.mutateAsync(medForm);
-      toast.success(medForm.refused ? 'Refusal recorded' : 'Medication administered');
+      if (medForm.prescriptionId && medForm.itemIndex !== null) {
+        // Prescribed dose: chart it on the prescription MAR so the due list, dose count and
+        // double-dose guard stay correct. The server also writes it to this admission's log.
+        await prescriptionService.administer(medForm.prescriptionId, {
+          medicationName: medForm.medicationName,
+          itemIndex: medForm.itemIndex,
+          dosage: medForm.dosage,
+          route: medForm.route,
+          given: !medForm.refused,
+          refused: medForm.refused,
+          refusalReason: medForm.refused ? medForm.refusalReason.trim() : undefined,
+          notes: medForm.notes || undefined,
+          override: withOverride || undefined,
+          overrideReason: withOverride ? medOverrideReason.trim() : undefined,
+        });
+        queryClient.invalidateQueries({ queryKey: ['admissions'] });
+        queryClient.invalidateQueries({ queryKey: ['prescriptions'] });
+      } else {
+        const { itemIndex: _itemIndex, ...unprescribed } = medForm;
+        await recordMedication.mutateAsync(unprescribed);
+      }
+      toast.success(medForm.refused ? 'Refusal recorded' : withOverride ? 'Dose recorded with your reason' : 'Medication administered');
       setMedsOpen(false);
-      setMedForm({ medicationName: '', dosage: '', route: 'PO', prescriptionId: '', medicationId: '', refused: false, refusalReason: '', notes: '' });
-    } catch (e) { toast.error(apiErrorMessage(e, 'Failed to record administration')); }
+      resetMedForm();
+    } catch (e) {
+      if (medForm.prescriptionId && apiErrorStatus(e) === 409 && !medForm.refused && !withOverride) {
+        setMedBlocked(apiErrorMessage(e, 'This dose looks too early.'));
+      } else {
+        toast.error(apiErrorMessage(e, 'Failed to record administration'));
+      }
+    } finally {
+      setMedSubmitting(false);
+    }
   };
 
   const submitFluid = async () => {
@@ -340,17 +405,16 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
 
   const submitOxygen = async () => {
     try {
-      const totalHours = oxygenForm.hoursPerDay * oxygenForm.days;
-      const totalCost = totalHours * oxygenHourlyRate;
+      const plannedDays = Number(oxygenForm.days);
       await startOxygen.mutateAsync({
-        litersPerMinute: oxygenForm.litersPerMinute,
-        hoursPerDay: oxygenForm.hoursPerDay,
-        days: oxygenForm.days,
+        litersPerMinute: Number(oxygenForm.litersPerMinute),
+        hoursPerDay: Number(oxygenForm.hoursPerDay),
+        days: plannedDays > 0 ? plannedDays : undefined,
         notes: oxygenForm.notes || undefined,
       });
-      toast.success(`Oxygen therapy started — Le ${totalCost.toLocaleString()} (${totalHours}h × Le ${oxygenHourlyRate.toLocaleString()}/h)`);
+      toast.success(`Oxygen therapy started. It is billed at Le ${oxygenHourlyRate.toLocaleString()} an hour from now until it is stopped.`);
       setOxygenOpen(false);
-      setOxygenForm({ litersPerMinute: 5, hoursPerDay: 8, days: 7, notes: '' });
+      setOxygenForm(emptyOxygenForm);
     } catch (e) { toast.error(apiErrorMessage(e, 'Failed to start oxygen therapy')); }
   };
 
@@ -363,10 +427,25 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
 
   const oxygenTherapies = admission?.oxygenTherapy || [];
   const activeOxygen = oxygenTherapies.filter((t: any) => t.status === 'active');
-  const totalOxygenCost = oxygenTherapies.reduce((sum: number, t: any) => sum + (t.totalCost || 0), 0);
+  // Same rule as the server: started hours actually on oxygen (scaled by hours a day) x rate.
+  // Running therapies accrue to now; stopped ones use the cost fixed when they were stopped.
+  const oxygenRunningHours = (t: any) => {
+    const start = t.startedAt ? new Date(t.startedAt).getTime() : Date.now();
+    const elapsed = Math.max(0, (Date.now() - start) / 3_600_000);
+    const perDay = Math.min(24, Math.max(0, Number(t.hoursPerDay) || 24));
+    return { elapsed, billed: Math.ceil(elapsed * (perDay / 24)) };
+  };
+  const oxygenCost = (t: any) =>
+    t.status === 'active' ? oxygenRunningHours(t).billed * Number(t.ratePerHour || oxygenHourlyRate) : Number(t.totalCost || 0);
+  const totalOxygenCost = oxygenTherapies.reduce((sum: number, t: any) => sum + oxygenCost(t), 0);
+  const oxygenFlow = Number(oxygenForm.litersPerMinute);
+  const oxygenHoursPerDay = Number(oxygenForm.hoursPerDay);
+  const oxygenDays = oxygenForm.days === '' ? null : Number(oxygenForm.days);
+  const oxygenFormValid = oxygenFlow > 0 && oxygenHoursPerDay > 0 && oxygenHoursPerDay <= 24 && (oxygenDays === null || oxygenDays > 0);
 
   const allAllergies = [...(admission.allergies || []), ...(patient?.allergies || [])].filter((v: string, i: number, a: string[]) => v && a.indexOf(v) === i);
   const netMl = fluidBalance?.netMl ?? 0;
+  const netAllMl = fluidBalanceAll?.netMl ?? 0;
   const tabTrigger = 'h-10 shrink-0 gap-1.5 rounded-none border-b-2 border-transparent px-3 text-muted-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none';
   const headRow = 'bg-muted/50 hover:bg-muted/50';
   const head = 'h-9 whitespace-nowrap text-xs font-medium text-muted-foreground';
@@ -389,10 +468,12 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
               <ArrowRightLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />
               Transfer
             </Button>
-            <Button variant="outline" className="h-10" onClick={() => setDischargeOpen(true)}>
-              <LogOut className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Discharge
-            </Button>
+            {canDischarge && (
+              <Button variant="outline" className="h-10" onClick={() => setDischargeOpen(true)}>
+                <LogOut className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                Discharge
+              </Button>
+            )}
             {onClose && (
               <Button variant="ghost" className="h-10" onClick={onClose}>Close</Button>
             )}
@@ -485,7 +566,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
               )}
             </div>
             <div className="rounded-md border p-4">
-              <p className="text-xs font-medium text-muted-foreground">Fluid balance (24 h)</p>
+              <p className="text-xs font-medium text-muted-foreground">Fluid balance (last 24 h)</p>
               {fluidBalance ? (
                 <div className="mt-2 space-y-1 text-sm tabular-nums">
                   <div className="flex justify-between"><span>Intake</span><span className="font-medium">+{fluidBalance.totalIntakeMl} mL</span></div>
@@ -495,6 +576,11 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
                     <span>Net</span>
                     <span className="font-semibold">{netMl >= 0 ? '+' : ''}{fluidBalance.netMl} mL</span>
                   </div>
+                  {fluidBalanceAll && (
+                    <p className="pt-1 text-xs text-muted-foreground">
+                      Since admission: net {netAllMl >= 0 ? '+' : ''}{fluidBalanceAll.netMl} mL
+                    </p>
+                  )}
                 </div>
               ) : (
                 <p className="mt-2 text-sm text-muted-foreground">No entries</p>
@@ -530,9 +616,14 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
                     <div className="tabular-nums">
                       <span className="font-medium">{t.litersPerMinute} L/min</span>
                       <span className="mx-1.5 text-muted-foreground">·</span>
-                      <span>{t.hoursPerDay} h a day for {t.days} days</span>
+                      <span>
+                        {t.hoursPerDay} h a day
+                        {t.status === 'active'
+                          ? ` · running ${oxygenRunningHours(t).elapsed.toFixed(1)} h since ${fmtTime(t.startedAt)}`
+                          : ` · ${fmtTime(t.startedAt)} to ${fmtTime(t.stoppedAt)}`}
+                      </span>
                       <span className="mx-1.5 text-muted-foreground">·</span>
-                      <span className="font-medium">Le {(t.totalCost || 0).toLocaleString()}</span>
+                      <span className="font-medium">Le {oxygenCost(t).toLocaleString()}{t.status === 'active' ? ' so far' : ''}</span>
                       {t.status === 'stopped' && <Badge variant="neutral" className="ml-2">Stopped</Badge>}
                     </div>
                     {t.status === 'active' && (
@@ -553,7 +644,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
                 {oxygenTherapies.filter((t: any) => t.status === 'active').length > 0 && (
                   <div className="flex justify-between">
                     <span>Oxygen therapy ({oxygenTherapies.filter((t: any) => t.status === 'active').length} active)</span>
-                    <span className="font-medium">Le {oxygenTherapies.filter((t: any) => t.status === 'active').reduce((s: number, t: any) => s + (t.totalCost || 0), 0).toLocaleString()}</span>
+                    <span className="font-medium">Le {oxygenTherapies.filter((t: any) => t.status === 'active').reduce((s: number, t: any) => s + oxygenCost(t), 0).toLocaleString()} so far</span>
                   </div>
                 )}
                 {oxygenTherapies.filter((t: any) => t.status !== 'active').length > 0 && (
@@ -567,7 +658,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
                   <span>Le {totalOxygenCost.toLocaleString()}</span>
                 </div>
               </div>
-              <p className="mt-2 text-xs text-muted-foreground tabular-nums">Billed at reception on discharge. Oxygen rate: Le {oxygenHourlyRate.toLocaleString()} an hour.</p>
+              <p className="mt-2 text-xs text-muted-foreground tabular-nums">Billed at reception on discharge for the hours actually given. Oxygen still running is stopped and billed at discharge. Rate: Le {oxygenHourlyRate.toLocaleString()} an hour.</p>
             </div>
           )}
 
@@ -739,18 +830,24 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
 
           {fluidBalance && (
             <div className="space-y-3">
+              <p className="text-xs font-medium text-muted-foreground">Last 24 hours</p>
               <div className="grid grid-cols-3 gap-3">
                 <StatTile label="Intake" value={`+${fluidBalance.totalIntakeMl} mL`} />
                 <StatTile label="Output" value={`-${fluidBalance.totalOutputMl} mL`} />
                 <StatTile label="Net balance" value={`${netMl >= 0 ? '+' : ''}${fluidBalance.netMl} mL`} />
               </div>
+              {fluidBalanceAll && (
+                <p className="text-xs tabular-nums text-muted-foreground">
+                  Since admission: intake +{fluidBalanceAll.totalIntakeMl} mL · output -{fluidBalanceAll.totalOutputMl} mL · net {netAllMl >= 0 ? '+' : ''}{fluidBalanceAll.netMl} mL
+                </p>
+              )}
               {(() => {
                 const max = Math.max(Number(fluidBalance.totalIntakeMl || 0), Number(fluidBalance.totalOutputMl || 0), 1);
                 const intakePct = (Number(fluidBalance.totalIntakeMl || 0) / max) * 100;
                 const outputPct = (Number(fluidBalance.totalOutputMl || 0) / max) * 100;
                 return (
                   <div className="rounded-md border p-4">
-                    <p className="mb-2 text-xs font-medium text-muted-foreground">Intake compared with output</p>
+                    <p className="mb-2 text-xs font-medium text-muted-foreground">Intake compared with output (last 24 h)</p>
                     <div className="space-y-2">
                       <div>
                         <div className="mb-0.5 flex justify-between text-xs tabular-nums">
@@ -1093,6 +1190,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
                         medicationName: item.medicationName,
                         dosage: item.dosage,
                         prescriptionId: item.prescriptionId,
+                        itemIndex: item.itemIndex,
                         medicationId: typeof item.medicationId === 'object' ? item.medicationId?._id : item.medicationId || '',
                       })}
                     >
@@ -1108,7 +1206,10 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
                 </div>
               </div>
             )}
-            <div className="space-y-1"><Label>Medicine</Label><Input className="h-10" value={medForm.medicationName} onChange={(e) => setMedForm({...medForm, medicationName: e.target.value})} placeholder="e.g. Paracetamol 500mg" /></div>
+            <div className="space-y-1"><Label>Medicine</Label><Input className="h-10" value={medForm.medicationName} onChange={(e) => setMedForm({...medForm, medicationName: e.target.value, prescriptionId: '', itemIndex: null, medicationId: ''})} placeholder="e.g. Paracetamol 500mg" /></div>
+            <p className="text-xs text-muted-foreground">
+              {medForm.prescriptionId ? 'Charted on the prescription — it will no longer show as due.' : 'Not linked to a prescription (e.g. a one-off or stat dose).'}
+            </p>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1"><Label>Dose</Label><Input className="h-10 tabular-nums" value={medForm.dosage} onChange={(e) => setMedForm({...medForm, dosage: e.target.value})} placeholder="500mg" /></div>
               <div className="space-y-1">
@@ -1135,11 +1236,21 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
               <div className="space-y-1"><Label>Reason not given (required)</Label><Input className="h-10" value={medForm.refusalReason} onChange={(e) => setMedForm({...medForm, refusalReason: e.target.value})} /></div>
             )}
             <div className="space-y-1"><Label>Notes</Label><Textarea value={medForm.notes} onChange={(e) => setMedForm({...medForm, notes: e.target.value})} rows={2} /></div>
+            {medBlocked && (
+              <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3">
+                <p className="text-sm font-medium">{medBlocked}</p>
+                <Label htmlFor="ward-med-override">Reason for giving now *</Label>
+                <Input id="ward-med-override" className="h-10" value={medOverrideReason} onChange={(e) => setMedOverrideReason(e.target.value)} />
+                <Button type="button" variant="outline" size="sm" onClick={() => submitMed(true)} disabled={medSubmitting || !medOverrideReason.trim()}>
+                  Give anyway, with this reason
+                </Button>
+              </div>
+            )}
           </div>
           <DialogFooter className="gap-2 sm:gap-2">
-            <Button variant="outline" className="h-10" onClick={() => setMedsOpen(false)}>Cancel</Button>
-            <Button className="h-10" onClick={submitMed} disabled={recordMedication.isPending || !medForm.medicationName || !medForm.dosage}>
-              {recordMedication.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Pill className="mr-2 h-4 w-4" aria-hidden="true" />}Record
+            <Button variant="outline" className="h-10" onClick={() => { setMedsOpen(false); resetMedForm(); }}>Cancel</Button>
+            <Button className="h-10" onClick={() => submitMed()} disabled={medSubmitting || recordMedication.isPending || !medForm.medicationName || !medForm.dosage}>
+              {medSubmitting || recordMedication.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Pill className="mr-2 h-4 w-4" aria-hidden="true" />}Record
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1385,26 +1496,27 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
           <div className="space-y-3">
             <div className="grid grid-cols-3 gap-3">
               <div className="space-y-1">
-                <Label>Flow (L/min)</Label>
-                <Input className="h-10 tabular-nums" type="number" min="0.1" step="0.1" value={oxygenForm.litersPerMinute} onChange={(e) => setOxygenForm({...oxygenForm, litersPerMinute: parseFloat(e.target.value) || 0})} />
+                <Label htmlFor="o2-flow">Flow (L/min)</Label>
+                <Input id="o2-flow" className="h-10 tabular-nums" type="number" min="0.1" step="0.1" value={oxygenForm.litersPerMinute} onChange={(e) => setOxygenForm({...oxygenForm, litersPerMinute: e.target.value})} placeholder="As prescribed" />
               </div>
               <div className="space-y-1">
-                <Label>Hours a day</Label>
-                <Input className="h-10 tabular-nums" type="number" min="1" max="24" step="0.5" value={oxygenForm.hoursPerDay} onChange={(e) => setOxygenForm({...oxygenForm, hoursPerDay: parseFloat(e.target.value) || 0})} />
+                <Label htmlFor="o2-hours">Hours a day</Label>
+                <Input id="o2-hours" className="h-10 tabular-nums" type="number" min="1" max="24" step="0.5" value={oxygenForm.hoursPerDay} onChange={(e) => setOxygenForm({...oxygenForm, hoursPerDay: e.target.value})} />
               </div>
               <div className="space-y-1">
-                <Label>Days</Label>
-                <Input className="h-10 tabular-nums" type="number" min="0.5" step="0.5" value={oxygenForm.days} onChange={(e) => setOxygenForm({...oxygenForm, days: parseFloat(e.target.value) || 0})} />
+                <Label htmlFor="o2-days">Expected days (optional)</Label>
+                <Input id="o2-days" className="h-10 tabular-nums" type="number" min="0.5" step="0.5" value={oxygenForm.days} onChange={(e) => setOxygenForm({...oxygenForm, days: e.target.value})} placeholder="Until stopped" />
               </div>
             </div>
-            <div className="rounded-md border bg-muted/40 p-3 text-sm tabular-nums">
-              <div className="flex flex-wrap justify-between gap-2">
-                <span>Total hours: <span className="font-semibold">{oxygenForm.hoursPerDay * oxygenForm.days} h</span></span>
-                <span>Rate: <span className="font-semibold">Le {oxygenHourlyRate.toLocaleString()} an hour</span></span>
-              </div>
-              <div className="mt-1 text-base font-semibold">
-                Estimated cost: Le {(oxygenForm.hoursPerDay * oxygenForm.days * oxygenHourlyRate).toLocaleString()}
-              </div>
+            <div className="rounded-md border bg-muted/40 p-3 text-sm">
+              <p className="tabular-nums">Rate: <span className="font-semibold">Le {oxygenHourlyRate.toLocaleString()} an hour</span></p>
+              <p className="mt-1 text-muted-foreground">
+                Nothing is charged now. The bill is worked out from the time you start to the time you press Stop oxygen
+                {oxygenHoursPerDay > 0 && oxygenHoursPerDay < 24 ? `, counting ${oxygenHoursPerDay} h of every 24 h` : ''}.
+                {oxygenDays && oxygenDays > 0 && oxygenHoursPerDay > 0
+                  ? ` If it runs ${oxygenDays} days, about Le ${(Math.ceil(oxygenHoursPerDay * oxygenDays) * oxygenHourlyRate).toLocaleString()}.`
+                  : ''}
+              </p>
             </div>
             <div className="space-y-1">
               <Label>Notes (optional)</Label>
@@ -1413,7 +1525,7 @@ export function AdmissionWorkspace({ admissionId, onClose, onDischarged }: Props
           </div>
           <DialogFooter className="gap-2 sm:gap-2">
             <Button variant="outline" className="h-10" onClick={() => setOxygenOpen(false)}>Cancel</Button>
-            <Button className="h-10" onClick={submitOxygen} disabled={startOxygen.isPending || oxygenForm.litersPerMinute <= 0 || oxygenForm.hoursPerDay <= 0 || oxygenForm.hoursPerDay > 24 || oxygenForm.days <= 0}>
+            <Button className="h-10" onClick={submitOxygen} disabled={startOxygen.isPending || !oxygenFormValid}>
               {startOxygen.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> : <Wind className="mr-2 h-4 w-4" aria-hidden="true" />}Start oxygen
             </Button>
           </DialogFooter>

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { billingService, type TillSession } from '@/services/billingService';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -78,11 +80,26 @@ const PAYMENT_METHODS = [
   { value: 'other', label: 'Other' },
 ];
 
+function localDateKey(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Cash the till should hold at close (float + cash taken − cash paid out), as the server computes it. */
+function tillDrawer(t: TillSession): number {
+  return t.expectedInDrawer ?? round2(t.expected.cash - (t.cashExpenditures ?? 0));
+}
+
+/** counted − expected: positive = over, negative = short (same sign as the till close-out). */
+function formatVariance(v: number): string {
+  if (Math.abs(v) < 0.01) return 'Matches';
+  return v > 0 ? `Le ${v.toLocaleString()} over` : `Le ${(-v).toLocaleString()} short`;
+}
+
 export default function DailyReconciliation() {
   const { profile } = useAuth();
-  const [selectedDate, setSelectedDate] = useState(
-    new Date().toISOString().split('T')[0]
-  );
+  const [selectedDate, setSelectedDate] = useState(localDateKey());
   
   // Reconciliation Form State
   const [actualCash, setActualCash] = useState('');
@@ -105,12 +122,29 @@ export default function DailyReconciliation() {
   const todayEnd = new Date(selectedDate);
   todayEnd.setHours(23, 59, 59, 999);
 
-  const { data: expected, isLoading: loadingExpected } = useExpectedAmounts(selectedDate);
+  const { data: expected, isLoading: loadingExpectedPayments } = useExpectedAmounts(selectedDate);
+  // The till close-outs are the single source of truth for what should be in hand.
+  const tillDay = useQuery({
+    queryKey: ['tills', 'day', selectedDate],
+    queryFn: () => billingService.getTillDay(selectedDate),
+    staleTime: 15_000,
+  });
+  const tills: TillSession[] = tillDay.data?.sessions ?? [];
+  const openTills = tills.filter((t) => t.status === 'open');
+  const loadingExpected = loadingExpectedPayments || tillDay.isLoading;
   const { data: reconciliations } = useReconciliations('all');
   const createReconciliation = useCreateReconciliation();
 
   const { data: dailyIncome } = useDailyIncome(todayStart.toISOString(), todayEnd.toISOString());
-  const todayData = Array.isArray(dailyIncome) && dailyIncome.length > 0 ? dailyIncome[0] : null;
+  const todayData = Array.isArray(dailyIncome)
+    ? dailyIncome.find((row: any) => {
+        if (row?.dateKey) return row.dateKey === selectedDate;
+        const id = row?._id;
+        return id?.year
+          ? `${id.year}-${String(id.month).padStart(2, '0')}-${String(id.day).padStart(2, '0')}` === selectedDate
+          : false;
+      }) ?? null
+    : null;
 
   const { data: outstandingData } = useOutstandingBalances();
 
@@ -139,20 +173,31 @@ export default function DailyReconciliation() {
     ? expenditures.filter(e => e.paymentMethod === 'afrimoney').reduce((sum, e) => sum + (e.amount || 0), 0)
     : 0;
 
-  // Net expected cash at hand = backend already deducts per-method expenditures from income
-  // Do NOT re-deduct here — that caused double-counting
-  const netExpectedCash = expected?.expectedCash || 0;
-  const netExpectedOrange = expected?.expectedOrangeMoney || 0;
-  const netExpectedAfri = expected?.expectedAfrimoney || 0;
-  const netExpectedTotal = netExpectedCash + netExpectedOrange + netExpectedAfri;
+  // Expected = the sum of the day's tills (what the server records on submit): cash is what
+  // the drawers should hold (floats + cash taken − cash paid out), mobile money per method.
+  const netExpectedCash = round2(tills.reduce((sum, t) => sum + tillDrawer(t), 0));
+  const netExpectedOrange = round2(tillDay.data?.totals.orange_money ?? 0);
+  const netExpectedAfri = round2(tillDay.data?.totals.afrimoney ?? 0);
+  const netExpectedTotal = round2(netExpectedCash + netExpectedOrange + netExpectedAfri);
+  const closedTills = tills.filter((t) => t.status === 'closed' && t.counted);
+  const countedFromTills = {
+    cash: round2(closedTills.reduce((s, t) => s + (t.counted?.cash ?? 0), 0)),
+    orange_money: round2(closedTills.reduce((s, t) => s + (t.counted?.orange_money ?? 0), 0)),
+    afrimoney: round2(closedTills.reduce((s, t) => s + (t.counted?.afrimoney ?? 0), 0)),
+  };
+  const applyShiftCounts = () => {
+    setActualCash(String(countedFromTills.cash));
+    setActualOrangeMoney(String(countedFromTills.orange_money));
+    setActualAfrimoney(String(countedFromTills.afrimoney));
+  };
   const walletDeposits = expected?.incomeWalletDeposits ?? todayData?.walletDeposits ?? 0;
   const treatmentPlanCollected = expected?.incomeTreatmentPlans ?? todayData?.treatmentPlanPayments ?? 0;
 
-  // Variance = expected − actual: positive = shortage, negative = surplus
-  const cashVariance = netExpectedCash - actualCashNum;
-  const orangeVariance = netExpectedOrange - actualOrangeNum;
-  const afriVariance = netExpectedAfri - actualAfriNum;
-  const totalVariance = netExpectedTotal - actualTotal;
+  // Variance = counted − expected: positive = over, negative = short (same as the till close-out)
+  const cashVariance = round2(actualCashNum - netExpectedCash);
+  const orangeVariance = round2(actualOrangeNum - netExpectedOrange);
+  const afriVariance = round2(actualAfriNum - netExpectedAfri);
+  const totalVariance = round2(actualTotal - netExpectedTotal);
 
   const hasVariance = Math.abs(totalVariance) > 0.01;
 
@@ -239,10 +284,7 @@ export default function DailyReconciliation() {
     return found ? found.icon : HelpCircle;
   };
 
-  const todayReconciliation = reconciliations?.find((r: any) => {
-    const recDate = new Date(r.reconciliationDate).toISOString().split('T')[0];
-    return recDate === selectedDate;
-  });
+  const todayReconciliation = reconciliations?.find((r: any) => localDateKey(new Date(r.reconciliationDate)) === selectedDate);
 
   const statusVariant: Record<string, 'warning' | 'success' | 'critical'> = {
     pending: 'warning',
@@ -250,8 +292,8 @@ export default function DailyReconciliation() {
     rejected: 'critical',
   };
 
-  const varianceClass = (v: number) => (v > 0 ? 'text-critical' : v < 0 ? 'text-success' : '');
-  const grossCollected = (expected?.incomeCash || 0) + (expected?.incomeOrangeMoney || 0) + (expected?.incomeAfrimoney || 0);
+  // short (negative) is the problem; over is flagged too but less severe
+  const varianceClass = (v: number) => (v < -0.009 ? 'text-critical' : v > 0.009 ? 'text-warning' : '');
   const expensesTotal = cashExpendituresTotal + orangeExpendituresTotal + afriExpendituresTotal;
   const outstandingTotal = outstandingData?.summary?.totalOutstanding || 0;
 
@@ -270,7 +312,7 @@ export default function DailyReconciliation() {
             type="date"
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
-            max={new Date().toISOString().split('T')[0]}
+            max={localDateKey()}
             className="h-10 w-44 tabular-nums"
           />
         </div>
@@ -281,9 +323,7 @@ export default function DailyReconciliation() {
             label="Net expected total"
             icon={Calculator}
             value={`Le ${netExpectedTotal.toLocaleString()}`}
-            hint={grossCollected > 0
-              ? `Le ${grossCollected.toLocaleString()} collected − Le ${(expected?.totalExpenditures || expensesTotal).toLocaleString()} expenses`
-              : 'Collected minus expenses'}
+            hint={`From ${tills.length} shift${tills.length === 1 ? '' : 's'} · floats included, cash expenses taken out`}
           />
           <StatTile
             label="Collected today"
@@ -291,7 +331,7 @@ export default function DailyReconciliation() {
             value={`Le ${(todayData?.totalIncome || 0).toLocaleString()}`}
             hint={`From ${todayData?.paymentCount || 0} payments`}
           />
-          <StatTile label="Expected cash" icon={Banknote} value={`Le ${netExpectedCash.toLocaleString()}`} hint="After cash expenses" />
+          <StatTile label="Expected cash in drawers" icon={Banknote} value={`Le ${netExpectedCash.toLocaleString()}`} hint="Floats + cash taken − cash paid out" />
           <StatTile label="Expected mobile money" icon={Smartphone} value={`Le ${(netExpectedOrange + netExpectedAfri).toLocaleString()}`} hint="Orange Money and Afrimoney" />
         </StatGrid>
 
@@ -312,6 +352,73 @@ export default function DailyReconciliation() {
             tone={outstandingTotal > 0 ? 'warning' : 'default'}
           />
         </StatGrid>
+
+        <Panel
+          title="Shifts (tills) for this day"
+          description="Each cashier counts their own till when they end their shift. This page adds them up."
+          count={tills.length}
+          flush
+        >
+          {tillDay.isLoading ? (
+            <div className="space-y-2 p-4">
+              {[0, 1].map((i) => <Skeleton key={i} className="h-10 w-full" />)}
+            </div>
+          ) : tillDay.isError ? (
+            <EmptyState
+              icon={AlertTriangle}
+              title="Shifts could not load"
+              action={<Button variant="outline" className="h-10" onClick={() => tillDay.refetch()}>Try again</Button>}
+            />
+          ) : tills.length === 0 ? (
+            <EmptyState icon={Banknote} title="No shifts on this day" description="A shift starts with the cashier's first payment." />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-left text-xs text-muted-foreground">
+                  <tr className="border-b">
+                    <th className="px-4 py-2 font-medium">Cashier</th>
+                    <th className="px-4 py-2 font-medium">Status</th>
+                    <th className="px-4 py-2 text-right font-medium">Float</th>
+                    <th className="px-4 py-2 text-right font-medium">Cash expected</th>
+                    <th className="px-4 py-2 text-right font-medium">Mobile money</th>
+                    <th className="px-4 py-2 text-right font-medium">Counted</th>
+                    <th className="px-4 py-2 text-right font-medium">Difference</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tills.map((t) => {
+                    const counted = t.counted ? round2(t.counted.cash + t.counted.orange_money + t.counted.afrimoney) : null;
+                    const v = t.variance?.total ?? null;
+                    return (
+                      <tr key={t._id} className="border-b last:border-b-0 tabular-nums">
+                        <td className="px-4 py-2">
+                          <span className="font-medium">{t.cashierName}</span>
+                          <span className="block text-xs text-muted-foreground">
+                            {format(new Date(t.openedAt), 'HH:mm')}
+                            {t.closedAt ? `–${format(new Date(t.closedAt), 'HH:mm')}` : ''}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2">
+                          <Badge variant={t.status === 'open' ? 'warning' : 'success'}>{t.status === 'open' ? 'Still open' : 'Closed'}</Badge>
+                        </td>
+                        <td className="px-4 py-2 text-right">Le {(t.openingFloat || 0).toLocaleString()}</td>
+                        <td className="px-4 py-2 text-right">Le {tillDrawer(t).toLocaleString()}</td>
+                        <td className="px-4 py-2 text-right">Le {round2(t.expected.orange_money + t.expected.afrimoney).toLocaleString()}</td>
+                        <td className="px-4 py-2 text-right">{counted === null ? '—' : `Le ${counted.toLocaleString()}`}</td>
+                        <td className={cn('px-4 py-2 text-right', v === null ? '' : varianceClass(v))}>{v === null ? '—' : formatVariance(v)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {openTills.length > 0 && (
+            <p className="border-t px-4 py-2 text-xs text-warning">
+              {openTills.length} shift{openTills.length === 1 ? ' is' : 's are'} still open. Ask {openTills.length === 1 ? 'that cashier' : 'those cashiers'} to count and end the shift before you sign off the day.
+            </p>
+          )}
+        </Panel>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {/* Expenditures Section */}
@@ -409,7 +516,12 @@ export default function DailyReconciliation() {
               <div className="space-y-4">
                 {/* Actual Amounts */}
                 <div className="space-y-3">
-                  <p className="text-sm text-muted-foreground">Enter what is in the drawer now, after expenses.</p>
+                  <p className="text-sm text-muted-foreground">Enter what is in hand for the whole day (all drawers and phones), after expenses.</p>
+                  {closedTills.length > 0 && (
+                    <Button type="button" variant="outline" className="h-10 w-full" onClick={applyShiftCounts}>
+                      Use the shift counts (Le {round2(countedFromTills.cash + countedFromTills.orange_money + countedFromTills.afrimoney).toLocaleString()} from {closedTills.length} closed shift{closedTills.length === 1 ? '' : 's'})
+                    </Button>
+                  )}
                   <div className="space-y-1.5">
                     <Label htmlFor="actual-cash">Cash (Le)</Label>
                     <Input
@@ -476,29 +588,25 @@ export default function DailyReconciliation() {
                       <div className="flex justify-between gap-3">
                         <span className="text-muted-foreground">Cash</span>
                         <span className={cn('text-right font-medium', varianceClass(cashVariance))}>
-                          {cashVariance > 0 ? '+' : ''}Le {cashVariance.toLocaleString()}
-                          {cashVariance > 0 ? ' (shortage)' : cashVariance < 0 ? ' (surplus)' : ''}
+                          {formatVariance(cashVariance)}
                         </span>
                       </div>
                       <div className="flex justify-between gap-3">
                         <span className="text-muted-foreground">Orange Money</span>
                         <span className={cn('text-right font-medium', varianceClass(orangeVariance))}>
-                          {orangeVariance > 0 ? '+' : ''}Le {orangeVariance.toLocaleString()}
-                          {orangeVariance > 0 ? ' (shortage)' : orangeVariance < 0 ? ' (surplus)' : ''}
+                          {formatVariance(orangeVariance)}
                         </span>
                       </div>
                       <div className="flex justify-between gap-3">
                         <span className="text-muted-foreground">Afrimoney</span>
                         <span className={cn('text-right font-medium', varianceClass(afriVariance))}>
-                          {afriVariance > 0 ? '+' : ''}Le {afriVariance.toLocaleString()}
-                          {afriVariance > 0 ? ' (shortage)' : afriVariance < 0 ? ' (surplus)' : ''}
+                          {formatVariance(afriVariance)}
                         </span>
                       </div>
                       <div className="mt-2 flex justify-between gap-3 border-t pt-2 font-semibold">
                         <span>Total difference</span>
                         <span className={cn('text-right', varianceClass(totalVariance))}>
-                          {totalVariance > 0 ? '+' : ''}Le {totalVariance.toLocaleString()}
-                          {totalVariance > 0 ? ' shortage' : totalVariance < 0 ? ' surplus' : ' balanced'}
+                          {formatVariance(totalVariance)}
                         </span>
                       </div>
                     </div>

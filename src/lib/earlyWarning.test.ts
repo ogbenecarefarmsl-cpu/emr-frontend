@@ -71,8 +71,9 @@ describe('calculateNews2', () => {
 describe('helpers', () => {
   it('observation interval', () => {
     expect(observationIntervalHours(8)).toBe(1);
-    expect(observationIntervalHours(5)).toBe(2);
+    expect(observationIntervalHours(5)).toBe(1);
     expect(observationIntervalHours(3)).toBe(4);
+    expect(observationIntervalHours(3, true)).toBe(1);
   });
   it('priority suggestion needs 3 vitals', () => {
     expect(suggestPriorityFromNews2(calculateNews2({ temperature: 37 }))).toBeNull();

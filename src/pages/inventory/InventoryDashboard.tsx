@@ -26,6 +26,11 @@ import {
   Trash2, RotateCcw, ShoppingCart,
 } from 'lucide-react';
 
+const serverMessage = (error: any, fallback: string) => {
+  const msg = error?.response?.data?.message || error?.message;
+  return (Array.isArray(msg) ? msg.join(', ') : msg) || fallback;
+};
+
 export default function InventoryDashboard() {
   const { profile } = useAuth();
   const queryClient = useQueryClient();
@@ -60,9 +65,14 @@ export default function InventoryDashboard() {
     refetchInterval: 30 * 1000,
   });
 
+  // Only local, active medicines can be received/adjusted here; CAF products are
+  // stocked in CAF and the server rejects them.
   const { data: allMedications = [] } = useQuery({
-    queryKey: ['medications'],
-    queryFn: () => medicationService.findAll(),
+    queryKey: ['medications', 'local-inventory'],
+    queryFn: async () =>
+      (await medicationService.findAll()).filter(
+        (m: any) => !m?.isCafSourced && !m?.__cafProduct && m?.isActive !== false,
+      ),
     staleTime: 5 * 60 * 1000,
   });
 
@@ -146,7 +156,7 @@ export default function InventoryDashboard() {
       queryClient.invalidateQueries({ queryKey: ['inventory'] });
       queryClient.invalidateQueries({ queryKey: ['medications'] });
     },
-    onError: () => toast.error('Failed to receive stock'),
+    onError: (error: any) => toast.error(serverMessage(error, 'Failed to receive stock')),
   });
 
   const adjustStock = useMutation({
@@ -164,7 +174,7 @@ export default function InventoryDashboard() {
       queryClient.invalidateQueries({ queryKey: ['inventory'] });
       queryClient.invalidateQueries({ queryKey: ['medications'] });
     },
-    onError: () => toast.error('Failed to adjust stock'),
+    onError: (error: any) => toast.error(serverMessage(error, 'Failed to adjust stock')),
   });
 
   const createSupplier = useMutation({
@@ -175,7 +185,7 @@ export default function InventoryDashboard() {
       setSupplierForm({ name: '', contactPerson: '', phone: '', email: '', address: '' });
       queryClient.invalidateQueries({ queryKey: ['suppliers'] });
     },
-    onError: () => toast.error('Failed to add supplier'),
+    onError: (error: any) => toast.error(serverMessage(error, 'Failed to add supplier')),
   });
 
   const formatCurrency = (n: number) => `Le ${Number(n || 0).toLocaleString()}`;

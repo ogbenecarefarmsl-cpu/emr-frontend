@@ -38,6 +38,8 @@ export function BedPane({ bed, now, shiftLabel }: { bed: BedModel; now: number; 
   const latest = bed.latest;
   const adult = !bed.child;
   const score = adult ? latest?.news.total ?? 0 : 0;
+  // One parameter scoring 3 also needs a doctor review, even when the total is low.
+  const needsReview = adult && (score >= 5 || !!latest?.news.anySingleThree);
   const first = bed.name.split(' ')[0];
 
   const invalidate = () => {
@@ -86,14 +88,14 @@ export function BedPane({ bed, now, shiftLabel }: { bed: BedModel; now: number; 
       }),
     onSuccess: () => {
       invalidate();
-      const every = observationIntervalHours(live.total);
+      const every = observationIntervalHours(live.total, live.anySingleThree);
       if (!adult) {
         toast.success('Observations saved. Check them against the child chart.');
         setForm({ rr: '', spo2: '', temp: '', sbp: '', dbp: '', hr: '', avpu: 'A', onOxygen: form.onOxygen });
         return;
       }
       toast.success(`Saved. NEWS2 ${live.total} (${NEWS2_BAND_LABEL[live.band]}).`, {
-        description: live.total >= 5 ? `Tell ${bed.doctorName}. Next observations in ${every} h.` : `Next observations in ${every} h.`,
+        description: live.total >= 5 || live.anySingleThree ? `Tell ${bed.doctorName}. Next observations in ${every} h.` : `Next observations in ${every} h.`,
       });
       setForm({ rr: '', spo2: '', temp: '', sbp: '', dbp: '', hr: '', avpu: 'A', onOxygen: form.onOxygen });
     },
@@ -161,11 +163,11 @@ export function BedPane({ bed, now, shiftLabel }: { bed: BedModel; now: number; 
         showJourney={false}
       />
 
-      {score >= 5 && !bed.escalatedAt && (
+      {needsReview && !bed.escalatedAt && (
         <div role="alert" className="flex flex-wrap items-center gap-3 border-b border-critical/30 bg-critical/10 px-4 py-3 md:px-5">
           <p className="min-w-0 flex-1 basis-60 text-sm text-critical">
             <strong className="font-semibold">
-              NEWS2 {score}: {score >= 7 ? 'call the doctor now.' : 'tell the doctor within the hour.'}
+              NEWS2 {score}{score < 5 ? ' (one sign far from normal)' : ''}: {score >= 7 ? 'call the doctor now.' : score >= 5 ? 'tell the doctor within the hour.' : 'ask the doctor to review.'}
             </strong>{' '}
             Repeat observations every {bed.intervalHours} hour{bed.intervalHours === 1 ? '' : 's'}.
           </p>
@@ -175,7 +177,7 @@ export function BedPane({ bed, now, shiftLabel }: { bed: BedModel; now: number; 
           </Button>
         </div>
       )}
-      {score >= 5 && bed.escalatedAt && (
+      {needsReview && bed.escalatedAt && (
         <div role="status" className="border-b bg-muted px-4 py-2.5 text-sm md:px-5">
           {bed.doctorName} was alerted at {hhmm(bed.escalatedAt)}. Keep observations every {bed.intervalHours} hour{bed.intervalHours === 1 ? '' : 's'}.
         </div>
@@ -211,7 +213,7 @@ export function BedPane({ bed, now, shiftLabel }: { bed: BedModel; now: number; 
               </Button>
             </div>
             {bed.doses.map((d) => (
-              <DoseTaskRow key={d.key} dose={d} now={now} />
+              <DoseTaskRow key={`${d.key}:${d.dueAt}`} dose={d} now={now} />
             ))}
             {bed.doses.length === 0 && <p className="border-t pt-3 text-sm text-muted-foreground">No medicines on the chart for {first}.</p>}
           </Section>
@@ -419,7 +421,7 @@ export function BedPane({ bed, now, shiftLabel }: { bed: BedModel; now: number; 
                 </Button>
               )}
               <Button variant="outline" className="h-10" onClick={() => navigate(`/nurse/admissions?admissionId=${bed.id}`)}>
-                More: incident, transfer, discharge
+                More: incident, transfer
               </Button>
             </div>
           </Section>

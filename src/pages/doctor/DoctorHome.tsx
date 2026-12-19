@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { ClipboardList, Search, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -15,13 +16,21 @@ import { ConsultationWorkspace } from '@/components/doctor/workspace/Consultatio
 import { useEncounterSocket } from '@/components/doctor/workspace/useEncounterSocket';
 import { clockTime, encounterLabel, encounterState, visitKey, visitPatientName, type AnyVisit } from '@/components/doctor/workspace/encounterUtils';
 import { useAuth } from '@/context/AuthContext';
-import { useAcceptPatient, useDoctorDashboard } from '@/hooks/useVisits';
+import { useAcceptPatient, useAcceptReferral, useDoctorDashboard } from '@/hooks/useVisits';
 import { useDoctorWorkspaceVersion } from '@/lib/uiPreferences';
 import { apiErrorMessage, encounterService, MAX_OPEN_ENCOUNTERS_DEFAULT } from '@/services/encounterService';
 import { getPriorityMeta, getVisitPatient, minutesSince, patientDisplayName } from '@/lib/visitStatus';
 import { cn } from '@/lib/utils';
 
-type Filter = 'all' | 'waiting' | 'results' | 'mine';
+type Filter = 'all' | 'waiting' | 'results' | 'mine' | 'referrals';
+
+/** Sidebar shortcuts (RoleSidebar dispatches `doctor-worklist:open` with one of these sections) */
+const SIDEBAR_SECTION_FILTER: Record<string, Filter> = {
+  waiting: 'waiting',
+  active: 'mine',
+  results: 'results',
+  referrals: 'referrals',
+};
 
 const RAIL = ROLE_NAV.doctor.rail;
 const MORE = ROLE_NAV.doctor.more;
@@ -65,6 +74,8 @@ export default function DoctorHome() {
   const [, setVersion] = useDoctorWorkspaceVersion();
   const { data, isLoading, isError, refetch } = useDoctorDashboard();
   const acceptPatient = useAcceptPatient();
+  const acceptReferral = useAcceptReferral();
+  const navigate = useNavigate();
   const [filter, setFilter] = useState<Filter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -85,6 +96,7 @@ export default function DoctorHome() {
     [data],
   );
   const results = useMemo(() => uniqueVisits([data?.resultsReady ?? [], data?.awaitingDoctorReview ?? []]), [data]);
+  const referrals = useMemo(() => uniqueVisits([data?.incomingReferrals ?? []]), [data]);
   const mine = useMemo(
     () =>
       uniqueVisits([
@@ -114,12 +126,13 @@ export default function DoctorHome() {
 
   const lists: Record<Filter, AnyVisit[]> = useMemo(
     () => ({
-      all: uniqueVisits([waiting.filter((v) => ['urgent', 'emergency'].includes(v.triagePriority)), results, waiting, mine]),
+      all: uniqueVisits([waiting.filter((v) => ['urgent', 'emergency'].includes(v.triagePriority)), results, referrals, waiting, mine]),
       waiting,
       results,
       mine,
+      referrals,
     }),
-    [waiting, results, mine],
+    [waiting, results, mine, referrals],
   );
 
   const list = lists[filter];
@@ -139,6 +152,20 @@ export default function DoctorHome() {
   useEffect(() => {
     if (selectedId && data && !encounter && !preview) setSelectedId(null);
   }, [selectedId, data, encounter, preview]);
+
+  // Sidebar worklist shortcuts: switch the filter and show the worklist
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const section = (e as CustomEvent<{ section?: string }>).detail?.section;
+      const target = section ? SIDEBAR_SECTION_FILTER[section] : undefined;
+      if (!target) return;
+      setFilter(target);
+      setWorklistOpen(true);
+      setSelectedId(null);
+    };
+    window.addEventListener('doctor-worklist:open', onOpen);
+    return () => window.removeEventListener('doctor-worklist:open', onOpen);
+  }, []);
 
   const select = useCallback((id: string | null) => {
     setSelectedId(id);
@@ -164,9 +191,23 @@ export default function DoctorHome() {
     onCriticalResult: () => queryClient.invalidateQueries({ queryKey: ['patient-chart'] }),
   });
 
-  const switchToClassic = () => {
+  const switchToClassic = (visitId?: string) => {
+    // Carry the visit so the classic screen opens it straight away
+    if (visitId) navigate({ search: `?visit=${encodeURIComponent(visitId)}` }, { replace: true });
     setVersion('classic');
     toast.info('Switched to the classic doctor screen. To come back, open /doctor?ui=new.');
+  };
+
+  const takeReferral = async (visit: AnyVisit) => {
+    try {
+      await acceptReferral.mutateAsync(visitKey(visit));
+      toast.success(`Referral accepted. ${patientDisplayName(getVisitPatient(visit))} is with you now.`);
+      await refreshDashboard();
+      select(visitKey(visit));
+      setWorklistOpen(false);
+    } catch {
+      // useAcceptReferral shows the backend message
+    }
   };
 
   const callIn = async (visit: AnyVisit) => {
@@ -250,6 +291,7 @@ export default function DoctorHome() {
     { key: 'waiting', label: 'Waiting' },
     { key: 'results', label: 'Results' },
     { key: 'mine', label: 'Mine' },
+    { key: 'referrals', label: 'Referred' },
   ];
 
   // Wide screens: the worklist hides while consulting unless the doctor opens it. Small screens: one column.
@@ -284,7 +326,7 @@ export default function DoctorHome() {
       more={MORE}
       alertsDoctorId={user?.doctorId}
       onOpenAlert={(alert) => alert.visitId && select(alert.visitId)}
-      menuItems={[{ label: 'Switch to classic view', onSelect: switchToClassic }]}
+      menuItems={[{ label: 'Switch to classic view', onSelect: () => switchToClassic() }]}
       subbar={strip}
     >
       <div className="flex min-h-0 flex-1">
@@ -336,7 +378,21 @@ export default function DoctorHome() {
             )}
             {!isLoading && !isError && list.length === 0 && <EmptyState title="No patients here" description="This list fills as patients finish triage." />}
             {list.map((visit) => (
-              <WorklistRow key={visitKey(visit)} visit={visit} selected={visitKey(visit) === selectedId} onSelect={() => select(visitKey(visit))} waited={waitedFor(visit)} statusLabel={parkedLabel(visit)} />
+              <WorklistRow
+                key={visitKey(visit)}
+                visit={visit}
+                selected={visitKey(visit) === selectedId}
+                onSelect={() => select(visitKey(visit))}
+                waited={waitedFor(visit)}
+                statusLabel={visit.status === 'referred' ? 'Referred to you' : parkedLabel(visit)}
+                action={
+                  visit.status === 'referred' ? (
+                    <Button className="h-10" onClick={() => takeReferral(visit)} disabled={acceptReferral.isPending}>
+                      Accept
+                    </Button>
+                  ) : undefined
+                }
+              />
             ))}
           </div>
         </section>
@@ -369,8 +425,12 @@ export default function DoctorHome() {
                       <Button className="h-10" onClick={() => callIn(preview)} disabled={acceptPatient.isPending || atLimit}>
                         Call in
                       </Button>
+                    ) : preview.status === 'referred' ? (
+                      <Button className="h-10" onClick={() => takeReferral(preview)} disabled={acceptReferral.isPending}>
+                        Accept referral
+                      </Button>
                     ) : null}
-                    <Button variant="outline" className="h-10" onClick={switchToClassic}>
+                    <Button variant="outline" className="h-10" onClick={() => switchToClassic(visitKey(preview))}>
                       Open in classic view
                     </Button>
                   </>
@@ -392,7 +452,18 @@ export default function DoctorHome() {
                     You have {encounters.length} open encounters, the most allowed. Finish one before calling this patient in.
                   </p>
                 )}
-                {preview.status !== 'in_queue' && (
+                {preview.status === 'referred' && (
+                  <div className="rounded-lg border bg-card p-4">
+                    <h2 className="text-sm font-semibold">Referral</h2>
+                    <p className="mt-1 text-sm">{preview.referralReason || 'No reason given'}</p>
+                    {preview.referralNotes && <p className="mt-1 text-sm text-muted-foreground">{preview.referralNotes}</p>}
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {[preview.doctorId?.fullName && `From Dr ${preview.doctorId.fullName}`, preview.referredAt && `referred ${clockTime(preview.referredAt)}`].filter(Boolean).join(' · ')}
+                    </p>
+                    <p className="mt-2 text-xs text-muted-foreground">Accepting opens the encounter with you. Referrals do not count toward your open-encounter limit.</p>
+                  </div>
+                )}
+                {preview.status !== 'in_queue' && preview.status !== 'referred' && (
                   <p className="text-sm text-muted-foreground">This visit is not one of your open encounters. Open it in the classic view to review it.</p>
                 )}
               </div>
@@ -431,6 +502,30 @@ export default function DoctorHome() {
                     <Button size="lg" onClick={() => callIn(next)} disabled={acceptPatient.isPending || atLimit}>
                       Call in {getVisitPatient(next)?.firstName ?? 'patient'}
                     </Button>
+                  </section>
+                )}
+                {lists.referrals.length > 0 && (
+                  <section className="rounded-lg border bg-card">
+                    <div className="flex items-baseline justify-between px-4 pb-2 pt-4">
+                      <h2 className="text-sm font-semibold">Referred to you</h2>
+                      <span className="text-xs text-muted-foreground tabular-nums">{lists.referrals.length}</span>
+                    </div>
+                    <ul>
+                      {lists.referrals.map((visit) => (
+                        <li key={visitKey(visit)} className="flex flex-wrap items-center gap-3 border-t px-4 py-2.5">
+                          <span className="min-w-0 flex-1 basis-40">
+                            <span className="block truncate text-sm font-medium">{patientDisplayName(getVisitPatient(visit))}</span>
+                            <span className="block truncate text-xs text-muted-foreground">{visit.referralReason || 'No reason given'}</span>
+                          </span>
+                          <Button variant="outline" className="h-10" onClick={() => select(visitKey(visit))}>
+                            View
+                          </Button>
+                          <Button className="h-10" onClick={() => takeReferral(visit)} disabled={acceptReferral.isPending}>
+                            Accept
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
                   </section>
                 )}
                 <section className="rounded-lg border bg-card">

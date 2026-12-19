@@ -5,7 +5,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { notificationService } from '@/services/notificationService';
 import { soundService } from '@/services/soundService';
-import { normalizeApiBaseUrl } from '@/services/apiUrl';
+import { getConfiguredApiBaseUrl } from '@/services/apiUrl';
+import { authAPI, getRefreshToken } from '@/services/api';
 
 interface WebSocketContextType {
   socket: Socket | null;
@@ -81,7 +82,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'], exact: false });
     };
 
-    const backendUrl = normalizeApiBaseUrl(import.meta.env.VITE_API_URL || 'http://localhost:3000');
+    const backendUrl = getConfiguredApiBaseUrl();
 
     const newSocket = io(`${backendUrl}/realtime`, {
       auth: (cb) => cb({ token: localStorage.getItem('access_token') }),
@@ -92,21 +93,52 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       transports: ['websocket', 'polling'],
     });
 
+    // When the server rejects/drops us for auth (expired access token), socket.io
+    // does NOT auto-reconnect. Refresh the token and reconnect ourselves, with
+    // backoff, so dashboards keep receiving live updates without a page reload.
+    let disposed = false;
+    let authRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    let authRetryAttempt = 0;
+    const scheduleAuthReconnect = () => {
+      if (disposed || authRetryTimer) return;
+      const delay = Math.min(30_000, 1000 * Math.pow(2, authRetryAttempt));
+      authRetryAttempt += 1;
+      authRetryTimer = setTimeout(async () => {
+        authRetryTimer = null;
+        if (disposed) return;
+        if (getRefreshToken()) {
+          try {
+            await authAPI.refreshToken();
+          } catch {
+            // Refresh failed: the HTTP layer will emit auth:unauthorized on the next
+            // request. Keep retrying slowly in case the network was the problem.
+          }
+        }
+        if (!disposed && !newSocket.connected) newSocket.connect();
+      }, delay);
+    };
+
     newSocket.on('connect', () => {
+      authRetryAttempt = 0;
       setIsConnected(true);
       // Refresh active queues upon reconnect so no state drift occurs
       invalidateClinicalFlow();
     });
 
-    newSocket.on('disconnect', () => {
+    newSocket.on('disconnect', (reason) => {
       setIsConnected(false);
+      // 'io server disconnect' = the server closed the socket (e.g. token expired
+      // after connect, or user deactivated). No automatic reconnection follows.
+      if (reason === 'io server disconnect') scheduleAuthReconnect();
     });
 
-    newSocket.on('connect_error', (error) => {
+    newSocket.on('connect_error', (error: any) => {
       setIsConnected(false);
-      if (error.message.includes('Authentication')) {
-        toast.error('Real-time authentication expired — please sign in again');
-      }
+      const isAuthError =
+        error?.data?.code === 'AUTH_FAILED' ||
+        /unauthori[sz]ed|authentication|jwt/i.test(String(error?.message || ''));
+      // Middleware rejections stop socket.io's own retry loop; recover manually.
+      if (isAuthError || !newSocket.active) scheduleAuthReconnect();
     });
 
     newSocket.on('clients:count', ({ count }: { count: number }) => {
@@ -228,7 +260,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       });
       toast.error(
         `CRITICAL RESULT: ${result.testName || result.testCode} = ${result.value} ${result.unit || ''}`,
-        { duration: 15000, important: true },
+        { duration: 15000 },
       );
     });
 
@@ -495,6 +527,8 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
 
     newSocket.on('prescription:dispensed', (prescription: any) => {
       invalidateClinicalFlow();
+      // Dispense can adjust the charged amount / write refund rows.
+      invalidateRevenueFlow();
       queryClient.invalidateQueries({ queryKey: ['medications'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['inventory'], exact: false });
       if (hasRole('doctor', 'specialist', 'nurse', 'receptionist', 'admin')) {
@@ -566,6 +600,8 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     setSocket(newSocket);
 
     return () => {
+      disposed = true;
+      if (authRetryTimer) clearTimeout(authRetryTimer);
       newSocket.close();
     };
   }, [user?.id, user?.branchId, user?.doctorId, user?.doctorMode, queryClient]);

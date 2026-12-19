@@ -27,6 +27,24 @@ const COUNTED_FIELDS = [
 
 type CountKey = (typeof COUNTED_FIELDS)[number]['key'];
 
+/** Cash the server expects in the drawer at close (float + cash taken − cash paid out). */
+export function expectedInDrawer(till: TillSession): number {
+  return till.expectedInDrawer ?? round2(till.expected.cash - (till.cashExpenditures ?? 0));
+}
+
+/** New money taken this shift, excluding the opening float and wallet debits. */
+export function collectedThisShift(till: TillSession): number {
+  return (
+    till.collected ??
+    round2(till.expected.cash - (till.openingFloat || 0) + till.expected.orange_money + till.expected.afrimoney)
+  );
+}
+
+/** Expected amount per counted method, exactly as the server computes it at close. */
+function expectedFor(till: TillSession, key: CountKey): number {
+  return key === 'cash' ? expectedInDrawer(till) : till.expected[key];
+}
+
 /** Top-bar shift pill (a cashier session; called a till in the code) with the expected amounts, and the end-of-shift count form. */
 export function TillButton({ open, onOpenChange }: TillButtonProps) {
   const { data: till, isLoading, isError, refetch } = useCurrentTill();
@@ -34,7 +52,7 @@ export function TillButton({ open, onOpenChange }: TillButtonProps) {
   const [floatValue, setFloatValue] = useState('');
   const [closing, setClosing] = useState<TillSession | null>(null);
 
-  const pill = isLoading ? 'My shift' : till ? `My shift · ${formatLe(till.expected.total)}` : 'Shift not started';
+  const pill = isLoading ? 'My shift' : till ? `My shift · ${formatLe(collectedThisShift(till))}` : 'Shift not started';
 
   const startTill = async () => {
     try {
@@ -96,16 +114,26 @@ export function TillButton({ open, onOpenChange }: TillButtonProps) {
                 </p>
               </div>
               <dl className="space-y-1.5 text-sm">
-                {till.openingFloat > 0 && <TillRow label="Cash to start" value={formatLe(till.openingFloat)} />}
-                <TillRow label="Cash" value={formatLe(till.expected.cash)} />
+                <TillRow label="Cash taken" value={formatLe(round2(till.expected.cash - (till.openingFloat || 0)))} />
                 <TillRow label="Orange Money" value={formatLe(till.expected.orange_money)} />
                 <TillRow label="Afrimoney" value={formatLe(till.expected.afrimoney)} />
-                <TillRow label="Wallet (not in the drawer)" value={formatLe(till.expected.wallet)} muted />
-                {till.expected.expenditures > 0 && <TillRow label="Paid out of the drawer" value={`− ${formatLe(till.expected.expenditures)}`} />}
                 <div className="flex items-center justify-between border-t pt-2 font-semibold">
-                  <dt>Should have collected</dt>
-                  <dd className="tabular-nums">{formatLe(till.expected.total)}</dd>
+                  <dt>Collected this shift</dt>
+                  <dd className="tabular-nums">{formatLe(collectedThisShift(till))}</dd>
                 </div>
+                <TillRow label="Cash to start (float)" value={formatLe(till.openingFloat || 0)} muted />
+                {(till.cashExpenditures ?? 0) > 0 && (
+                  <TillRow label="Cash paid out of the drawer" value={`− ${formatLe(till.cashExpenditures)}`} muted />
+                )}
+                {till.expected.expenditures - (till.cashExpenditures ?? 0) > 0.009 && (
+                  <TillRow
+                    label="Paid out by mobile money"
+                    value={`− ${formatLe(round2(till.expected.expenditures - (till.cashExpenditures ?? 0)))}`}
+                    muted
+                  />
+                )}
+                <TillRow label="Cash that should be in the drawer" value={formatLe(expectedInDrawer(till))} />
+                <TillRow label="Paid from patient wallets (not in the drawer)" value={formatLe(till.expected.wallet)} muted />
               </dl>
               <p className="text-xs text-muted-foreground">End your shift when you hand over. The next cashier starts their own shift; the end-of-day report adds all shifts together.</p>
               <Button
@@ -147,7 +175,7 @@ function CloseTillDialog({ till, onClose }: { till: TillSession; onClose: () => 
   const preview = useMemo(() => {
     const out = {} as Record<CountKey, number | null>;
     for (const { key } of COUNTED_FIELDS) {
-      out[key] = counted[key].trim() === '' ? null : round2(parseAmount(counted[key]) - till.expected[key]);
+      out[key] = counted[key].trim() === '' ? null : round2(parseAmount(counted[key]) - expectedFor(till, key));
     }
     return out;
   }, [counted, till]);
@@ -215,7 +243,7 @@ function CloseTillDialog({ till, onClose }: { till: TillSession; onClose: () => 
                 <div key={key} className="space-y-1.5">
                   <div className="flex items-baseline justify-between gap-2">
                     <Label htmlFor={`count-${key}`}>{label}</Label>
-                    <span className="text-xs tabular-nums text-muted-foreground">Expected {formatLe(till.expected[key])}</span>
+                    <span className="text-xs tabular-nums text-muted-foreground">Expected {formatLe(expectedFor(till, key))}</span>
                   </div>
                   <Input
                     id={`count-${key}`}

@@ -93,6 +93,11 @@ export function useNurseStation() {
       triage: triageQuery.isError,
       due: marQuery.isError || admissionsQuery.isError,
       beds: admissionsQuery.isError,
+      doctors: doctorsQuery.isError,
+    },
+    refetchDoctors: () => {
+      void doctorsQuery.refetch();
+      void doctorQueueQuery.refetch();
     },
     refetch: () => {
       void triageQuery.refetch();

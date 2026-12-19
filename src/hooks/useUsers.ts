@@ -21,10 +21,20 @@ export function useUsers() {
   return useQuery({
     queryKey: ['users'],
     queryFn: async () => {
-      const response = await usersAPI.getAll();
-      
+      // The API pages (default 10). Fetch every page so Staff & Roles, doctor
+      // linking and branch assignment see all accounts, not just the first 10.
+      const PAGE_SIZE = 500;
+      const all: any[] = [];
+      for (let page = 1; page <= 50; page += 1) {
+        const response = await usersAPI.getAll({ page, limit: PAGE_SIZE });
+        const batch: any[] = Array.isArray(response?.users) ? response.users : [];
+        all.push(...batch);
+        const totalPages = Number(response?.totalPages) || 1;
+        if (batch.length < PAGE_SIZE || page >= totalPages) break;
+      }
+
       // Transform backend response to match frontend interface
-      const users: UserWithRoles[] = response.users.map((user: any) => ({
+      const users: UserWithRoles[] = all.map((user: any) => ({
         id: user.id,
         email: user.email,
         full_name: user.fullName,
@@ -32,7 +42,7 @@ export function useUsers() {
         department: user.department || null,
         avatar_url: user.avatarUrl || null,
         created_at: user.createdAt,
-        user_roles: user.roles.map((role: string, index: number) => ({
+        user_roles: (user.roles || []).map((role: string) => ({
           id: `${user.id}-${role}`,
           role: role as AppRole,
           created_at: user.createdAt

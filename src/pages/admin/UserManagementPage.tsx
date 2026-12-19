@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
 import { useUsers, useAssignRole, useRemoveRole, useUpdateUser, useResetPassword, useDeleteUser } from '@/hooks/useUsers';
@@ -19,6 +20,7 @@ type AppRole = Database['public']['Enums']['app_role'];
 
 export default function UserManagementPage() {
   const { profile } = useAuth();
+  const queryClient = useQueryClient();
   const { data: users, isLoading } = useUsers();
   const { data: branches = [] } = useAllBranches();
   const assignRole = useAssignRole();
@@ -129,16 +131,22 @@ export default function UserManagementPage() {
       return;
     }
 
+    if (newUserRole !== 'admin' && newUserBranchId === 'unassigned') {
+      toast.error('Choose a branch: non-admin staff cannot sign in without one');
+      return;
+    }
+
     setIsCreating(true);
     try {
-      const newUser = await usersAPI.create({
+      // Role is saved in the same call as the account (no half-created users).
+      await usersAPI.create({
         email: newUserEmail,
         password: newUserPassword,
         fullName: newUserName,
         branchId: newUserBranchId === 'unassigned' ? undefined : newUserBranchId,
+        role: newUserRole,
       });
-
-      await usersAPI.assignRole(newUser.id, newUserRole);
+      queryClient.invalidateQueries({ queryKey: ['users'] });
 
       toast.success(`User ${newUserName} created successfully with ${roleLabels[newUserRole]} role`);
 
@@ -762,13 +770,13 @@ export default function UserManagementPage() {
             </div>
 
             <div className="space-y-2">
-              <Label>Assign Branch</Label>
+              <Label>Assign Branch{newUserRole !== 'admin' ? ' (required)' : ''}</Label>
               <Select value={newUserBranchId} onValueChange={setNewUserBranchId}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="unassigned">Unassigned for now</SelectItem>
+                  <SelectItem value="unassigned">{newUserRole === 'admin' ? 'No branch (admin)' : 'Choose a branch'}</SelectItem>
                   {branches.map((branch: any) => (
                     <SelectItem key={branch._id} value={branch._id}>{branch.name}</SelectItem>
                   ))}

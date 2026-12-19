@@ -1,4 +1,5 @@
 import { toast } from 'sonner';
+import { patientAllergyList } from '@/lib/drugSafety';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -10,6 +11,8 @@ import { News2Badge } from './parts';
 import { useAdministerDose } from './useAdministerDose';
 import { ageSexLabel, dueLabel, hhmm, idOf, isUnderFive, patientName, selectionForDue, wardName, type AnyRec, type BedModel, type DueEntry, type Selection, type WorklistTab } from './stationModel';
 import type { NurseStation } from './useNurseStation';
+
+const QUICK_GIVE_WINDOW_MS = 30 * 60 * 1000;
 
 interface Props {
   station: NurseStation;
@@ -135,6 +138,11 @@ function DueRow({ entry, now, selection, onSelect }: { entry: DueEntry; now: num
     (target.kind === 'bed' && selection.kind === 'bed' && selection.admissionId === target.admissionId) ||
     (target.kind === 'dose' && selection.kind === 'dose' && selection.key === target.key);
 
+  // One-tap "Given" only for doses due within 30 minutes on patients with no recorded allergy.
+  // Anything earlier, or any allergy, opens the patient so the nurse sees the full dose and banner first.
+  const hasAllergy = entry.dose ? patientAllergyList(entry.dose.patient).length > 0 : false;
+  const canQuickGive = entry.kind === 'dose' && !!entry.dose && entry.dueAt - now <= QUICK_GIVE_WINDOW_MS && !hasAllergy;
+
   const quickGive = async () => {
     if (!entry.dose) return;
     try {
@@ -171,9 +179,13 @@ function DueRow({ entry, now, selection, onSelect }: { entry: DueEntry; now: num
         </span>
       </button>
       <div className="pr-2">
-        {entry.kind === 'dose' ? (
+        {canQuickGive ? (
           <Button size="sm" variant="outline" className="h-10" disabled={administer.isPending} onClick={quickGive} aria-label={`Given: ${entry.title}, ${entry.who}`}>
             Given
+          </Button>
+        ) : entry.kind === 'dose' ? (
+          <Button size="sm" variant="outline" className="h-10" onClick={() => onSelect(target)} aria-label={`Open dose: ${entry.title}, ${entry.who}`}>
+            {hasAllergy ? 'Allergy · open' : 'Open'}
           </Button>
         ) : (
           <Button size="sm" variant="outline" className="h-10" onClick={() => onSelect(target)} aria-label={`Record observations: ${entry.who}`}>

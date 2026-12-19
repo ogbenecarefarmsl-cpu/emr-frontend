@@ -5,15 +5,22 @@ import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
 import { useRecentPatients } from '@/hooks/usePatients';
 import { useRealtimePatients } from '@/hooks/useRealtimePatients';
-import { useReceptionDashboard, useMarkConsultationPaid } from '@/hooks/useVisits';
+import { useReceptionDashboard, useMarkConsultationPaid, usePendingClinicalOrders } from '@/hooks/useVisits';
 import { useDailyIncome } from '@/hooks/useOrders';
-import { useDoctors } from '@/hooks/useDoctors';
+import { useDoctorsLoad, useTodayAppointments } from '@/hooks/useBilling';
 import { useActiveAdmissions } from '@/hooks/useAdmissions';
-import { treatmentPlanService, TreatmentPlan } from '@/services/treatmentPlanService';
+import { useMyBranch } from '@/hooks/useBranch';
+import { treatmentPlanService } from '@/services/treatmentPlanService';
+import type { TreatmentPlan } from '@/types/treatment-plan';
+import { billingService } from '@/services/billingService';
 import { prescriptionService } from '@/services/prescriptionService';
 import { PendingOrders } from '@/components/reception/PendingOrders';
+import { printTreatmentPlanReceipt } from '@/components/reception/printTreatmentPlan';
+import { appointmentDoctorName, appointmentName, scheduledAppointments } from '@/components/reception/desk/deskData';
+import { doctorLoadMeta } from '@/components/reception/desk/format';
 import { StatTile, StatGrid, Panel, ListRow, EmptyState } from '@/components/dashboard/DashboardKit';
-import api, { ordersAPI } from '@/services/api';
+import { ordersAPI } from '@/services/api';
+import { apiErrorMessage } from '@/lib/apiError';
 import { getPatientFullName } from '@/utils/orderHelpers';
 
 // UI Components
@@ -45,6 +52,11 @@ import {
   Calendar,
   LucideIcon,
 } from 'lucide-react';
+
+/** Local calendar day as YYYY-MM-DD (the backend groups daily income by this day). */
+function localDateKey(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 /** Neutral action card for the top row (local to this page). */
 function ActionCard({ title, hint, icon: Icon, onClick }: { title: string; hint: string; icon: LucideIcon; onClick: () => void }) {
@@ -85,9 +97,19 @@ export default function ReceptionDashboard() {
   // Queries
   const { data: patients = [], isLoading: patientsLoading, refetch: refetchPatients } = useRecentPatients(8);
   const { data: receptionSnapshot, refetch: refetchReception } = useReceptionDashboard();
-  const { data: dailyIncomeData = [], refetch: refetchIncome } = useDailyIncome();
-  const { data: doctors = [] } = useDoctors();
-  const { data: activeAdmissions = [], refetch: refetchAdmissions } = useActiveAdmissions();
+  const todayKey = localDateKey();
+  const { data: dailyIncomeData = [], refetch: refetchIncome } = useDailyIncome(todayKey, todayKey);
+  const doctorsLoad = useDoctorsLoad();
+  const {
+    data: activeAdmissionsData,
+    isLoading: admissionsLoading,
+    isError: admissionsError,
+    error: admissionsErrorObj,
+    refetch: refetchAdmissions,
+  } = useActiveAdmissions();
+  const activeAdmissions: any[] = Array.isArray(activeAdmissionsData) ? activeAdmissionsData : [];
+  const { data: branch } = useMyBranch();
+  const { data: pendingClinicalOrders = [], refetch: refetchClinicalOrders } = usePendingClinicalOrders();
 
   // Doctor Treatment plans sent to reception for checkout
   const { data: treatmentPlans = [], isLoading: plansLoading, refetch: refetchPlans } = useQuery({
@@ -111,26 +133,49 @@ export default function ReceptionDashboard() {
     staleTime: 30_000,
   });
 
-  const { data: appointments = [], refetch: refetchAppointments } = useQuery({
-    queryKey: ['appointments', 'today'],
-    queryFn: async () => {
-      const res = await api.get('/appointments');
-      return res.data || [];
+  const todayAppointments = useTodayAppointments();
+  const appointments = scheduledAppointments(todayAppointments.data);
+  const refetchAppointments = todayAppointments.refetch;
+
+  const checkInMutation = useMutation({
+    mutationFn: (id: string) => billingService.checkInAppointment(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['appointments'] });
+      refetchAppointments();
     },
-    refetchInterval: 30 * 1000,
   });
+
+  const handleCheckIn = async (apt: any) => {
+    const patientRef = apt.patientId && typeof apt.patientId === 'object' ? apt.patientId._id : apt.patientId;
+    try {
+      await checkInMutation.mutateAsync(apt._id);
+      toast.success(`${appointmentName(apt)} checked in. Start the visit.`);
+      if (patientRef) navigate(`/reception/visit-registration?patient=${encodeURIComponent(String(patientRef))}`);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Could not check in this appointment'));
+    }
+  };
 
   const markConsultationPaid = useMarkConsultationPaid();
 
   const payTreatmentPlanMutation = useMutation({
     mutationFn: ({ id, amount, paymentMethod, notes }: { id: string; amount?: number; paymentMethod?: string; notes?: string }) =>
       treatmentPlanService.pay(id, { amount, paymentMethod, notes }),
-    onSuccess: (updatedPlan) => {
+    onSuccess: async (updatedPlan) => {
       queryClient.invalidateQueries({ queryKey: ['treatment-plans'] });
       queryClient.invalidateQueries({ queryKey: ['daily-income'] });
+      queryClient.invalidateQueries({ queryKey: ['tills'] });
       setPayPlan(null);
       setPlanPayNotes('');
       toast.success(`Treatment plan payment recorded (Le ${Number(updatedPlan.amountPaid || 0).toLocaleString()})`);
+      // Print the receipt like the Treatment plans page (best-effort: the payment is done).
+      try {
+        const printed = await printTreatmentPlanReceipt(updatedPlan as TreatmentPlan, branch);
+        if (printed) toast.success('Treatment plan receipt printed');
+        else toast.warning('Payment saved, but no receipt printer answered. Reprint from Treatment plans.');
+      } catch {
+        toast.warning('Payment saved, but the receipt could not be printed. Reprint from Treatment plans.');
+      }
     },
     onError: (err: any) => {
       toast.error(err?.response?.data?.message || 'Failed to record plan payment');
@@ -153,17 +198,15 @@ export default function ReceptionDashboard() {
     ? receptionSnapshot.pendingPharmacyPayments
     : [];
 
-  const awaitingTriageCount = visitStats?.awaitingTriage ?? awaitingTriageVisits.length;
+  // Tile counts are the lengths of the lists shown below, so a tile never disagrees with its list.
+  const awaitingTriageCount = awaitingTriageVisits.length;
 
-  // Filter treatment plans ready for front-desk payment
+  // Only plans the doctor has sent to reception can be paid (drafts can still change).
   const pendingReceptionPlans = useMemo(() => {
-    return treatmentPlans.filter(
-      (p) => p.status === 'sent_to_reception' || (p.status !== 'cancelled' && p.status !== 'completed' && (p.totalAmount - (p.amountPaid || 0) > 0)),
+    return (treatmentPlans as TreatmentPlan[]).filter(
+      (p) => p.status === 'sent_to_reception' && (Number(p.totalAmount) || 0) - (Number(p.amountPaid) || 0) > 0.009,
     );
   }, [treatmentPlans]);
-
-  // Total patient checkout bills waiting at reception
-  const totalCheckoutCount = pendingReceptionPlans.length + pendingPrescriptions.length + pendingLabVisits.length;
 
   // Group pending prescriptions by patient
   const prescriptionPatientGroups = useMemo(() => {
@@ -191,35 +234,34 @@ export default function ReceptionDashboard() {
     return Object.values(groups);
   }, [pendingPrescriptions]);
 
+  // Total checkout items waiting at reception (same lists as the Checkout tab)
+  const clinicalOrderCount = Array.isArray(pendingClinicalOrders) ? pendingClinicalOrders.length : 0;
+  const totalCheckoutCount = pendingReceptionPlans.length + prescriptionPatientGroups.length + clinicalOrderCount;
+
   // Today's Cash Drawer Balance
   const todayIncome = useMemo(() => {
-    if (!Array.isArray(dailyIncomeData) || dailyIncomeData.length === 0) {
-      return { totalIncome: 0, cashPayments: 0, orangeMoneyPayments: 0, afrimoneyPayments: 0 };
-    }
-    const today = dailyIncomeData[0];
+    const empty = { totalIncome: 0, cashPayments: 0, orangeMoneyPayments: 0, afrimoneyPayments: 0 };
+    if (!Array.isArray(dailyIncomeData) || dailyIncomeData.length === 0) return empty;
+    // Only use the row for today (never yesterday's total before today's first payment).
+    const today = dailyIncomeData.find((row: any) => {
+      if (row?.dateKey) return row.dateKey === todayKey;
+      const id = row?._id;
+      if (id?.year) {
+        return `${id.year}-${String(id.month).padStart(2, '0')}-${String(id.day).padStart(2, '0')}` === todayKey;
+      }
+      return row?.date ? localDateKey(new Date(row.date)) === todayKey : false;
+    });
+    if (!today) return empty;
     return {
       totalIncome: Number(today.totalIncome || 0),
       cashPayments: Number(today.cashPayments || 0),
       orangeMoneyPayments: Number(today.orangeMoneyPayments || 0),
       afrimoneyPayments: Number(today.afrimoneyPayments || 0),
     };
-  }, [dailyIncomeData]);
+  }, [dailyIncomeData, todayKey]);
 
-  // Doctor load map
-  const doctorLoad = useMemo(() => {
-    const map: Record<string, { doctor: any; waiting: number }> = {};
-    for (const d of doctors) {
-      const docId = d._id || d.id;
-      map[docId] = { doctor: d, waiting: 0 };
-    }
-    for (const v of doctorQueue) {
-      const docId = v.doctorId?._id || v.doctorId?.id || v.doctorId;
-      if (docId && map[docId]) {
-        map[docId].waiting += 1;
-      }
-    }
-    return Object.values(map);
-  }, [doctors, doctorQueue]);
+  // Doctors on duty with their live queue (same source as the new desk)
+  const doctorLoad = doctorsLoad.data ?? [];
 
   // Handle consultation fee collection
   const handleConfirmConsultationPayment = async () => {
@@ -235,8 +277,8 @@ export default function ReceptionDashboard() {
       setCollectVisit(null);
       setPaymentMethod('cash');
       refetchReception();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Failed to record consultation payment');
+    } catch {
+      // useMarkConsultationPaid already shows the error toast.
     }
   };
 
@@ -246,9 +288,10 @@ export default function ReceptionDashboard() {
     const planId = payPlan._id;
     const balance = payPlan.totalAmount - (payPlan.amountPaid || 0);
 
-    await payTreatmentPlanMutation.mutateAsync({
+    // mutate (not mutateAsync): the mutation's onError shows the single error toast.
+    payTreatmentPlanMutation.mutate({
       id: planId,
-      amount: balance,
+      amount: Math.round(balance * 100) / 100,
       paymentMethod: planPayMethod,
       notes: planPayNotes.trim() || undefined,
     });
@@ -263,6 +306,8 @@ export default function ReceptionDashboard() {
     refetchPlans();
     refetchPrescriptions();
     refetchAdmissions();
+    refetchClinicalOrders();
+    doctorsLoad.refetch();
     toast.success('Front-desk queues refreshed');
   };
 
@@ -409,7 +454,7 @@ export default function ReceptionDashboard() {
                   {pendingConsultationVisits.map((v: any) => {
                     const p = v.patientId;
                     const visitId = v._id || v.id;
-                    const fee = v.consultationFee || 150;
+                    const fee = Number(v.consultationFee) || 0;
 
                     return (
                       <div key={visitId} className="flex flex-col justify-between gap-3 rounded-lg border p-3.5">
@@ -426,7 +471,9 @@ export default function ReceptionDashboard() {
                           )}
                           <div className="mt-2 flex items-center justify-between border-t pt-2 text-xs">
                             <span className="text-muted-foreground">Fee due</span>
-                            <span className="text-sm font-semibold tabular-nums text-foreground">Le {fee.toLocaleString()}</span>
+                            <span className="text-sm font-semibold tabular-nums text-foreground">
+                              {fee > 0 ? `Le ${fee.toLocaleString()}` : 'No fee set'}
+                            </span>
                           </div>
                         </div>
 
@@ -446,30 +493,40 @@ export default function ReceptionDashboard() {
               description="Patients waiting per doctor"
               actions={
                 <span className="text-xs tabular-nums text-muted-foreground">
-                  {doctorQueue.length} in queue
+                  {doctorLoad.reduce((n, d) => n + (d.waiting || 0), 0)} waiting
                 </span>
               }
             >
-              {doctorLoad.length === 0 ? (
+              {doctorsLoad.isLoading ? (
+                <div className="flex items-center justify-center py-6">
+                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                </div>
+              ) : doctorsLoad.isError ? (
+                <EmptyState
+                  title="Doctor queues could not load"
+                  className="py-6"
+                  action={<Button variant="outline" size="sm" onClick={() => doctorsLoad.refetch()}>Try again</Button>}
+                />
+              ) : doctorLoad.length === 0 ? (
                 <EmptyState title="No doctors on duty" className="py-6" />
               ) : (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-                  {doctorLoad.map(({ doctor, waiting }) => (
-                    <div
-                      key={doctor._id || doctor.id}
-                      className="flex flex-col justify-between rounded-lg border p-3"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-foreground">{doctor.fullName}</p>
-                        <p className="truncate text-xs text-muted-foreground">{doctor.specialty || doctor.department || 'General Practice'}</p>
+                  {doctorLoad.map((d) => {
+                    const load = doctorLoadMeta(d);
+                    return (
+                      <div key={d.doctorId} className="flex flex-col justify-between rounded-lg border p-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-foreground">{d.name}</p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {[d.room, d.specialty].filter(Boolean).join(' · ') || 'General practice'}
+                          </p>
+                        </div>
+                        <div className="mt-2 border-t pt-2">
+                          <Badge variant={load.tone} className="tabular-nums">{load.label}</Badge>
+                        </div>
                       </div>
-                      <div className="mt-2 border-t pt-2">
-                        <Badge variant={waiting === 0 ? 'neutral' : waiting > 3 ? 'warning' : 'info'} className="tabular-nums">
-                          {waiting === 0 ? 'Available' : `${waiting} waiting`}
-                        </Badge>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </Panel>
@@ -625,7 +682,6 @@ export default function ReceptionDashboard() {
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
                     {pendingReceptionPlans.map((plan) => {
                       const patient = typeof plan.patientId === 'object' ? plan.patientId : null;
-                      const doctor = typeof plan.doctorId === 'object' ? plan.doctorId : null;
                       const balance = plan.totalAmount - (plan.amountPaid || 0);
 
                       return (
@@ -643,7 +699,7 @@ export default function ReceptionDashboard() {
 
                             <p className="mt-0.5 text-xs text-muted-foreground">
                               {patient?.patientId && <span className="font-mono">{patient.patientId} · </span>}
-                              <span>Dr. {doctor?.fullName || 'Physician'}</span>
+                              <span>{plan.createdByName || 'Doctor not recorded'}</span>
                             </p>
 
                             <div className="mt-2.5 flex flex-wrap gap-1">
@@ -771,7 +827,7 @@ export default function ReceptionDashboard() {
               {/* Appointments */}
               <Panel
                 title="Appointments today"
-                count={Array.isArray(appointments) ? appointments.length : 0}
+                count={appointments.length}
                 flush
                 actions={
                   <Button variant="ghost" size="sm" className="h-7 gap-1 text-xs" onClick={() => navigate('/reception/appointments')}>
@@ -780,31 +836,45 @@ export default function ReceptionDashboard() {
                 }
               >
                 <div className="max-h-80 overflow-y-auto">
-                  {Array.isArray(appointments) && appointments.length > 0 ? (
-                    appointments.map((apt: any) => (
-                      <ListRow
-                        key={apt._id || apt.id}
-                        title={apt.patientName || apt.patient?.fullName || 'Patient'}
-                        meta={
-                          <>
-                            {apt.doctorName || apt.doctor?.fullName ? `Dr. ${apt.doctorName || apt.doctor?.fullName}` : 'Any doctor'} · {apt.time || 'Scheduled'}
-                            {apt.reason && ` · ${apt.reason}`}
-                          </>
-                        }
-                        trailing={
-                          <Button
-                            size="sm"
-                            className="h-8 gap-1"
-                            onClick={() => navigate(`/reception/visit-registration?patient=${apt.patientId || apt.patient?._id}`)}
-                          >
-                            <Check className="h-4 w-4" />
-                            Check in
-                          </Button>
-                        }
-                      />
-                    ))
+                  {todayAppointments.isLoading ? (
+                    <div className="flex items-center justify-center py-8">
+                      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                    </div>
+                  ) : todayAppointments.isError ? (
+                    <EmptyState
+                      icon={Calendar}
+                      title="Appointments could not load"
+                      action={<Button variant="outline" size="sm" onClick={() => refetchAppointments()}>Try again</Button>}
+                    />
+                  ) : appointments.length > 0 ? (
+                    appointments.map((apt) => {
+                      const doctorName = appointmentDoctorName(apt);
+                      return (
+                        <ListRow
+                          key={apt._id}
+                          title={appointmentName(apt)}
+                          meta={
+                            <>
+                              {doctorName || 'Any doctor'} · {apt.time || 'Scheduled'}
+                              {apt.reason && ` · ${apt.reason}`}
+                            </>
+                          }
+                          trailing={
+                            <Button
+                              size="sm"
+                              className="h-8 gap-1"
+                              disabled={checkInMutation.isPending}
+                              onClick={() => handleCheckIn(apt)}
+                            >
+                              <Check className="h-4 w-4" />
+                              Check in
+                            </Button>
+                          }
+                        />
+                      );
+                    })
                   ) : (
-                    <EmptyState icon={Calendar} title="No appointments today" />
+                    <EmptyState icon={Calendar} title="No appointments waiting" description="Everyone booked for today is checked in." />
                   )}
                 </div>
               </Panel>
@@ -812,20 +882,34 @@ export default function ReceptionDashboard() {
               {/* Ward beds */}
               <Panel title="Ward beds" description="Active admissions" count={activeAdmissions.length} flush>
                 <div className="max-h-80 overflow-y-auto">
-                  {Array.isArray(activeAdmissions) && activeAdmissions.length > 0 ? (
+                  {admissionsLoading ? (
+                    <div className="flex items-center justify-center py-8">
+                      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                    </div>
+                  ) : admissionsError ? (
+                    <EmptyState
+                      icon={BedDouble}
+                      title="Ward beds could not load"
+                      description={apiErrorMessage(admissionsErrorObj, 'Check the connection, then try again.')}
+                      action={<Button variant="outline" size="sm" onClick={() => refetchAdmissions()}>Try again</Button>}
+                    />
+                  ) : activeAdmissions.length > 0 ? (
                     activeAdmissions.map((adm: any) => {
                       const patient = adm.patientId;
+                      const ward = adm.wardType ? `${String(adm.wardType).replace(/_/g, ' ')} ward` : 'Ward';
+                      const doctorName = adm.doctorId && typeof adm.doctorId === 'object' ? adm.doctorId.fullName : '';
                       return (
                         <ListRow
                           key={adm._id || adm.id}
                           title={patient?.firstName ? `${patient.firstName} ${patient.lastName}` : 'Admitted inpatient'}
                           meta={
                             <>
-                              Room {adm.room || 'General Ward'} · Bed {adm.bedNumber || 'N/A'}
+                              <span className="capitalize">{ward}</span> · Bed {adm.bedNumber || 'not assigned'}
+                              {doctorName && ` · ${doctorName}`}
                               {adm.diagnosis && ` · ${adm.diagnosis}`}
                             </>
                           }
-                          trailing={<Badge variant="neutral">Admitted</Badge>}
+                          trailing={<Badge variant="neutral">{adm.admissionNumber || 'Admitted'}</Badge>}
                         />
                       );
                     })
@@ -861,7 +945,7 @@ export default function ReceptionDashboard() {
                             <Button
                               size="sm"
                               className="h-8"
-                              onClick={() => navigate(`/reception/payments?search=${item.patientCode}`)}
+                              onClick={() => navigate(`/reception/payments?search=${encodeURIComponent(item.patientCode || '')}`)}
                             >
                               Collect
                             </Button>
@@ -907,7 +991,7 @@ export default function ReceptionDashboard() {
                 <div className="flex items-baseline justify-between border-t pt-2">
                   <span className="font-medium text-muted-foreground">Amount due</span>
                   <span className="text-lg font-semibold tabular-nums text-foreground">
-                    Le {Number(collectVisit.consultationFee || 150).toLocaleString()}
+                    Le {Number(collectVisit.consultationFee || 0).toLocaleString()}
                   </span>
                 </div>
               </div>

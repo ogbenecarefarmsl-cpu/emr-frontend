@@ -6,7 +6,12 @@ import api from './api';
  */
 
 export type StationRapidTest =
-  | { testType: 'malaria'; result: 'positive' | 'negative'; notes?: string }
+  | {
+      testType: 'malaria' | 'typhoid' | 'pregnancy_test' | 'hiv_rdt' | 'syphilis_rdt' | 'hepb_rdt';
+      result: 'positive' | 'negative';
+      notes?: string;
+    }
+  | { testType: 'urine_dipstick'; result: string; notes?: string }
   | { testType: 'blood_glucose'; result: string; value: number; unit: 'mmol/L' | 'mg/dL'; notes?: string };
 
 export const nurseStationService = {

@@ -1,12 +1,15 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { EmptyState } from '@/components/dashboard/DashboardKit';
 import { useAuth } from '@/context/AuthContext';
 import { visitsAPI, ordersAPI, doctorsAPI, admissionsAPI } from '@/services/api';
 import { prescriptionService } from '@/services/prescriptionService';
+import { patientService } from '@/services/patientService';
+import { medicationService } from '@/services/medicationService';
+import { encounterService } from '@/services/encounterService';
 import {
   useDoctorDashboard,
   useDoctorPatients,
@@ -14,7 +17,8 @@ import {
   useUpdateVisit,
   useCompleteVisit,
   usePatientVisits,
-  useReferToSpecialist
+  useReferToSpecialist,
+  useAcceptReferral,
 } from '@/hooks/useVisits';
 import { useResults } from '@/hooks/useResults';
 import { useRealtimeResults } from '@/hooks/useRealtimeResults';
@@ -234,13 +238,33 @@ export default function DoctorDashboard() {
   const updateVisit = useUpdateVisit();
   const completeVisit = useCompleteVisit();
   const referToSpecialist = useReferToSpecialist();
+  const acceptReferral = useAcceptReferral();
 
-  // Active state
-  const [selectedVisit, setSelectedVisit] = useState<Visit | null>(null);
+  // Active state. The chosen visit is kept by id and re-read from the (refetched) dashboard so its
+  // status / notes never go stale; the populated patient is kept when a list only has the id.
+  const [selectedVisitState, setSelectedVisit] = useState<Visit | null>(null);
+  const selectedVisit = useMemo<Visit | null>(() => {
+    if (!selectedVisitState) return null;
+    const id = selectedVisitState._id || selectedVisitState.id;
+    const d: any = dashboardData;
+    const buckets = d
+      ? [
+        d.activePatients, d.waitingQueue, d.resultsReady, d.awaitingLabPayment, d.awaitingResults,
+        d.awaitingPharmacy, d.awaitingDispensing, d.awaitingDoctorReview, d.admittedPatients, d.incomingReferrals,
+      ]
+      : [];
+    const fresh = (buckets as any[][]).flatMap((list) => (Array.isArray(list) ? list : [])).find((v: any) => (v?._id || v?.id) === id) as Visit | undefined;
+    if (!fresh) return selectedVisitState;
+    const patientPopulated = fresh.patientId && typeof fresh.patientId === 'object';
+    return { ...selectedVisitState, ...fresh, patientId: patientPopulated ? fresh.patientId : selectedVisitState.patientId };
+  }, [selectedVisitState, dashboardData]);
   const [searchedPatient, setSearchedPatient] = useState<any | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState('soap');
   const [drawerCollapsed, setDrawerCollapsed] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1024);
   const contextPatient = selectedVisit?.patientId || searchedPatient;
+  /** Patient record id whether `patientId` is populated or a bare id string */
+  const contextPatientId: string | undefined = typeof contextPatient === 'string' ? contextPatient : contextPatient?._id;
   const currentVisitId = selectedVisit?._id || selectedVisit?.id;
 
   // Form states
@@ -316,7 +340,7 @@ export default function DoctorDashboard() {
   const [reviewedResultIds, setReviewedResultIds] = useState<Set<string>>(new Set());
 
   // Patient chart query
-  const patientId = contextPatient?._id;
+  const patientId = contextPatientId;
   const { data: patientChart, isLoading: chartLoading } = useQuery({
     queryKey: ['patient-chart', patientId],
     queryFn: async () => {
@@ -338,7 +362,7 @@ export default function DoctorDashboard() {
   // Current visit treatment plans
   const { data: currentVisitPlans = [] } = useQuery({
     queryKey: ['treatment-plans', currentVisitId],
-    queryFn: () => currentVisitId ? treatmentPlanService.findByVisit(currentVisitId) : Promise.resolve([]),
+    queryFn: () => currentVisitId ? treatmentPlanService.getForVisit(currentVisitId) : Promise.resolve([]),
     enabled: !!currentVisitId,
   });
 
@@ -429,6 +453,16 @@ export default function DoctorDashboard() {
     return sorted;
   }, [displayedLabResults, labSortField, labSortDir]);
 
+  // Clicking the same column again flips the direction; a new column starts ascending
+  const toggleLabSort = (field: 'testName' | 'value' | 'flag') => {
+    if (labSortField === field) {
+      setLabSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setLabSortField(field);
+      setLabSortDir('asc');
+    }
+  };
+
   // Catalog queries
   const {
     data: tests = [],
@@ -444,7 +478,7 @@ export default function DoctorDashboard() {
 
   const { data: medications = [], isLoading: medicationsLoading } = useQuery({
     queryKey: ['medications'],
-    queryFn: () => ordersAPI.getMedications(),
+    queryFn: () => medicationService.findAll(),
     staleTime: 5 * 60 * 1000,
     enabled: prescriptionModalOpen,
   });
@@ -464,27 +498,28 @@ export default function DoctorDashboard() {
     enabled: allPatientsOpen,
   });
 
-  // Sync form when selected visit changes
-  useEffect(() => {
-    if (selectedVisit) {
+  // Load the forms from a visit (or clear them). Used on visit switch and on "Discard".
+  const resetFormsFromVisit = (visit: Visit | null) => {
+    if (visit) {
       setVitalsForm({
-        temperature: selectedVisit.temperature?.toString() || '',
-        bloodPressure: selectedVisit.bloodPressure || '',
-        heartRate: selectedVisit.heartRate?.toString() || '',
-        respiratoryRate: selectedVisit.respiratoryRate?.toString() || '',
-        weight: selectedVisit.weight?.toString() || '',
-        height: selectedVisit.height?.toString() || '',
-        oxygenSaturation: selectedVisit.oxygenSaturation?.toString() || '',
+        temperature: visit.temperature?.toString() || '',
+        bloodPressure: visit.bloodPressure || '',
+        heartRate: visit.heartRate?.toString() || '',
+        respiratoryRate: visit.respiratoryRate?.toString() || '',
+        weight: visit.weight?.toString() || '',
+        height: visit.height?.toString() || '',
+        oxygenSaturation: visit.oxygenSaturation?.toString() || '',
       });
-      setChiefComplaintForm(selectedVisit.chiefComplaint || '');
+      setChiefComplaintForm(visit.chiefComplaint || '');
       setSoapForm({
-        subjective: selectedVisit.subjectiveNotes || '',
-        objective: selectedVisit.objectiveNotes || '',
-        assessment: selectedVisit.assessmentNotes || '',
-        plan: selectedVisit.planNotes || '',
-        diagnosis: selectedVisit.diagnosis || '',
+        subjective: visit.subjectiveNotes || '',
+        objective: visit.objectiveNotes || '',
+        assessment: visit.assessmentNotes || '',
+        plan: visit.planNotes || '',
+        diagnosis: visit.diagnosis || '',
       });
-      setTriageOverride(selectedVisit.triagePriority || '');
+      // Only an ESI override chosen by the doctor is sent; the nurse's triagePriority is not ESI.
+      setTriageOverride('');
       setDoctorTriageNotes('');
       setIsDirty(false);
     } else {
@@ -495,6 +530,12 @@ export default function DoctorDashboard() {
       setDoctorTriageNotes('');
       setIsDirty(false);
     }
+  };
+
+  // Sync form when selected visit changes
+  useEffect(() => {
+    resetFormsFromVisit(selectedVisit);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedVisit?._id]);
 
   // Track dirty changes
@@ -517,7 +558,7 @@ export default function DoctorDashboard() {
       soapForm.assessment !== (selectedVisit.assessmentNotes || '') ||
       soapForm.plan !== (selectedVisit.planNotes || '') ||
       soapForm.diagnosis !== (selectedVisit.diagnosis || '') ||
-      (triageOverride && triageOverride !== selectedVisit.triagePriority);
+      (!!triageOverride && triageOverride !== (selectedVisit as any).triageOverridePriority);
     setIsDirty(Boolean(hasChanged));
   }, [vitalsForm, chiefComplaintForm, soapForm, triageOverride, selectedVisit]);
 
@@ -551,35 +592,26 @@ export default function DoctorDashboard() {
     'awaiting_lab',
     'awaiting_results',
     'results_ready',
+    'awaiting_pharmacy',
+    'awaiting_dispensing',
     'awaiting_doctor_review',
   ].includes(selectedVisit.status);
   const isReadOnly = !canContinueClinicalWork || selectedVisit?.soapNoteSigned === true;
   const canWriteConsultation = canContinueClinicalWork && selectedVisit?.soapNoteSigned !== true && selectedVisit?.consultationPaid === true;
   const isChartReviewMode = !selectedVisit && !!searchedPatient;
-  const canCloseEncounter = !!selectedVisit && !['awaiting_lab', 'awaiting_results', 'awaiting_pharmacy', 'awaiting_dispensing'].includes(selectedVisit.status);
+  // What the backend will refuse on complete: unpaid / unresulted lab orders. Pharmacy (unpaid or
+  // undispensed prescriptions) never blocks sending the patient home; it carries on after the visit.
+  const completionCheck = useQuery({
+    queryKey: ['visits', 'completion-check', currentVisitId],
+    queryFn: () => encounterService.completionCheck(String(currentVisitId), 'home'),
+    enabled: !!currentVisitId && canContinueClinicalWork,
+    staleTime: 10_000,
+  });
+  const closureBlockers = useMemo(() => completionCheck.data?.blockers ?? [], [completionCheck.data]);
+  const canCloseEncounter = !!selectedVisit && canContinueClinicalWork && closureBlockers.length === 0;
 
-  const closureBlockers = useMemo(() => {
-    if (!selectedVisit) return [];
-    const blockers: string[] = [];
-    const status = selectedVisit.status;
-    if (status === 'awaiting_lab') blockers.push('Order payment is still pending at reception.');
-    if (status === 'awaiting_results') blockers.push('Lab test processing is still in progress.');
-    if (status === 'awaiting_pharmacy') blockers.push('Pharmacy order payment is pending.');
-    if (status === 'awaiting_dispensing') blockers.push('Pharmacy dispensing is still pending.');
-
-    const activeClinicalOrders = currentVisitOrders.filter((order: any) => {
-      const type = order.orderType || order.order_type;
-      return type === 'lab' || type === 'pharmacy';
-    });
-    const hasUnpaidClinical = activeClinicalOrders.some((order: any) => (order.paymentStatus || order.payment_status) !== 'paid');
-    const hasUnreleasedLab = activeClinicalOrders.some((order: any) => (order.orderType || order.order_type) === 'lab' && (order.status || '') !== 'completed');
-    const hasUndispensedPharmacy = activeClinicalOrders.some((order: any) => (order.orderType || order.order_type) === 'pharmacy' && (order.status || '') !== 'completed');
-
-    if (hasUnpaidClinical) blockers.push('One or more clinical orders are not fully paid.');
-    if (hasUnreleasedLab) blockers.push('One or more lab orders are not completed/released yet.');
-    if (hasUndispensedPharmacy) blockers.push('One or more pharmacy orders are not dispensed yet.');
-    return Array.from(new Set(blockers));
-  }, [selectedVisit?._id, selectedVisit?.status, currentVisitOrders]);
+  // Latest handlers for the keyboard shortcuts (the listener is registered once per visit)
+  const saveShortcutRef = useRef<() => Promise<boolean>>(async () => false);
 
   // Keyboard shortcuts (Ctrl+S: Save Draft, Ctrl+Enter: Complete, 1-3: Tabs)
   useEffect(() => {
@@ -589,7 +621,7 @@ export default function DoctorDashboard() {
       const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
       if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault();
-        if (canContinueClinicalWork) handleSaveVitalsAndSOAP();
+        if (canContinueClinicalWork) void saveShortcutRef.current();
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -616,54 +648,49 @@ export default function DoctorDashboard() {
     }
   }, [isDirty]);
 
-  const confirmDiscardAndProceed = useCallback(() => {
-    setIsDirty(false);
-    setDiscardConfirmOpen(false);
-    if (!pendingNavigation) return;
-    if (pendingNavigation.type === 'accept' && pendingNavigation.value) {
-      handleAcceptPatient(pendingNavigation.value);
-    } else if (pendingNavigation.type === 'select' && pendingNavigation.value) {
+  const runPendingNavigation = () => {
+    const nav = pendingNavigation;
+    setPendingNavigation(null);
+    if (!nav) return;
+    if (nav.type === 'accept' && nav.value) {
+      handleAcceptPatient(nav.value);
+    } else if (nav.type === 'select' && nav.value) {
       setSearchedPatient(null);
-      setSelectedVisit(pendingNavigation.value.visit);
-      setActiveTab(pendingNavigation.value.tab);
-    } else if (pendingNavigation.type === 'search' && pendingNavigation.value) {
-      setSearchedPatient(pendingNavigation.value);
+      setSelectedVisit(nav.value.visit);
+      setActiveTab(nav.value.tab);
+    } else if (nav.type === 'search' && nav.value) {
+      setSearchedPatient(nav.value);
       setSelectedVisit(null);
       setActiveTab('timeline');
-    } else if (pendingNavigation.type === 'tab' && pendingNavigation.value) {
-      setActiveTab(pendingNavigation.value);
-    } else if (pendingNavigation.type === 'dashboard') {
+    } else if (nav.type === 'tab' && nav.value) {
+      setActiveTab(nav.value);
+    } else if (nav.type === 'dashboard') {
       setSelectedVisit(null);
       setSearchedPatient(null);
       setActiveTab('soap');
     }
-    setPendingNavigation(null);
-  }, [pendingNavigation]);
+  };
 
-  const saveAndProceed = useCallback(async () => {
-    await handleSaveVitalsAndSOAP();
+  // Discard really discards: the forms go back to the saved visit before moving on.
+  const confirmDiscardAndProceed = () => {
+    resetFormsFromVisit(selectedVisit);
     setIsDirty(false);
     setDiscardConfirmOpen(false);
-    if (!pendingNavigation) return;
-    if (pendingNavigation.type === 'accept' && pendingNavigation.value) {
-      handleAcceptPatient(pendingNavigation.value);
-    } else if (pendingNavigation.type === 'select' && pendingNavigation.value) {
-      setSearchedPatient(null);
-      setSelectedVisit(pendingNavigation.value.visit);
-      setActiveTab(pendingNavigation.value.tab);
-    } else if (pendingNavigation.type === 'search' && pendingNavigation.value) {
-      setSearchedPatient(pendingNavigation.value);
-      setSelectedVisit(null);
-      setActiveTab('timeline');
-    } else if (pendingNavigation.type === 'tab' && pendingNavigation.value) {
-      setActiveTab(pendingNavigation.value);
-    } else if (pendingNavigation.type === 'dashboard') {
-      setSelectedVisit(null);
-      setSearchedPatient(null);
-      setActiveTab('soap');
+    runPendingNavigation();
+  };
+
+  // Save & Switch only switches when the save succeeded; otherwise the doctor stays on the note.
+  const saveAndProceed = async () => {
+    const saved = await handleSaveVitalsAndSOAP();
+    if (!saved) {
+      setDiscardConfirmOpen(false);
+      setPendingNavigation(null);
+      return;
     }
-    setPendingNavigation(null);
-  }, [pendingNavigation]);
+    setIsDirty(false);
+    setDiscardConfirmOpen(false);
+    runPendingNavigation();
+  };
 
   const selectVisit = useCallback((visit: Visit, tab = visit.status === 'results_ready' ? 'lab-results' : 'soap') => {
     guardNavigation(() => {
@@ -691,8 +718,14 @@ export default function DoctorDashboard() {
 
   const handleAcceptPatient = async (visit: Visit) => {
     try {
-      const acceptedVisit = await acceptPatient.mutateAsync(visit._id || visit.id || '');
-      setSelectedVisit((acceptedVisit as Visit) || visit);
+      const acceptedVisit = (await acceptPatient.mutateAsync(visit._id || visit.id || '')) as Visit | undefined;
+      // The accept response has an unpopulated patientId; keep the populated patient from the queue row
+      const acceptedPatient = acceptedVisit?.patientId;
+      setSelectedVisit(
+        acceptedVisit
+          ? { ...visit, ...acceptedVisit, patientId: acceptedPatient && typeof acceptedPatient === 'object' ? acceptedPatient : visit.patientId }
+          : visit,
+      );
       setSearchedPatient(null);
       setActiveTab('soap');
       setIsDirty(false);
@@ -714,19 +747,20 @@ export default function DoctorDashboard() {
     assessmentNotes: soapForm.assessment || undefined,
     planNotes: soapForm.plan || undefined,
     diagnosis: soapForm.diagnosis || undefined,
-    triageOverridePriority: triageOverride || undefined,
+    // DTO accepts only esi_* values, and only when the doctor changed it
+    triageOverridePriority: triageOverride.startsWith('esi_') ? triageOverride : undefined,
     doctorTriageNotes: doctorTriageNotes.trim() || undefined,
   });
 
-  const handleSaveVitalsAndSOAP = async () => {
-    if (!selectedVisit) return;
+  const handleSaveVitalsAndSOAP = async (): Promise<boolean> => {
+    if (!selectedVisit) return false;
     if (!canWriteConsultation) {
       toast.error('Consultation fee must be paid before saving clinical notes');
-      return;
+      return false;
     }
     if (!validateVitals(vitalsForm)) {
       toast.error('Please fix vitals errors before saving');
-      return;
+      return false;
     }
 
     try {
@@ -738,8 +772,12 @@ export default function DoctorDashboard() {
       queryClient.invalidateQueries({ queryKey: ['visits'] });
       toast.success('Clinical notes saved');
       setIsDirty(false);
-    } catch {}
+      return true;
+    } catch {
+      return false;
+    }
   };
+  saveShortcutRef.current = handleSaveVitalsAndSOAP;
 
   const handleCompleteVisit = async (): Promise<boolean> => {
     if (!selectedVisit) return false;
@@ -756,6 +794,7 @@ export default function DoctorDashboard() {
       toast.success('Visit completed');
       setIsDirty(false);
       setSelectedVisit(null);
+      queryClient.invalidateQueries({ queryKey: ['visits', 'completion-check'] });
       return true;
     } catch {
       return false;
@@ -775,8 +814,9 @@ export default function DoctorDashboard() {
   // Lab order mutations
   const createLabOrder = useMutation({
     mutationFn: async () => {
-      const pId = contextPatient?._id;
-      if (!pId || selectedTests.length === 0) return;
+      const pId = contextPatientId;
+      if (!pId) throw new Error('Patient record is not loaded. Reopen the visit and try again.');
+      if (selectedTests.length === 0) throw new Error('Select at least one test.');
       const orderData: any = {
         patientId: pId,
         orderType: 'lab',
@@ -813,7 +853,8 @@ export default function DoctorDashboard() {
 
   const updateLabOrder = useMutation({
     mutationFn: async () => {
-      if (!editingOrder || selectedTests.length === 0) return;
+      if (!editingOrder) throw new Error('No lab order selected to edit.');
+      if (selectedTests.length === 0) throw new Error('Select at least one test.');
       return await ordersAPI.update(editingOrder._id || editingOrder.id, {
         tests: selectedTests.map((t) => ({
           testId: t._id,
@@ -841,8 +882,8 @@ export default function DoctorDashboard() {
   // RDT order mutation
   const createRdtOrder = useMutation({
     mutationFn: async () => {
-      const pId = contextPatient?._id;
-      if (!pId) return;
+      const pId = contextPatientId;
+      if (!pId) throw new Error('Patient record is not loaded. Reopen the visit and try again.');
       const servicePrices = branch?.servicePrices || {};
       const rdtTests = DOCTOR_RDT_CATALOG
         .filter((item) => selectedRdts[item.key])
@@ -851,7 +892,7 @@ export default function DoctorDashboard() {
           testName: item.label,
           price: Number(servicePrices[item.priceField] ?? item.defaultPrice),
         }));
-      if (rdtTests.length === 0) return;
+      if (rdtTests.length === 0) throw new Error('Select at least one rapid test.');
 
       const orderData: any = {
         patientId: pId,
@@ -947,8 +988,9 @@ export default function DoctorDashboard() {
   // Prescription mutations
   const createPrescription = useMutation({
     mutationFn: async () => {
-      const pId = contextPatient?._id;
-      if (!pId || prescriptionItems.length === 0) return;
+      const pId = contextPatientId;
+      if (!pId) throw new Error('Patient record is not loaded. Reopen the visit and try again.');
+      if (prescriptionItems.length === 0) throw new Error('Add at least one medicine.');
 
       const payload: any = {
         patientId: pId,
@@ -985,7 +1027,8 @@ export default function DoctorDashboard() {
 
   const updatePrescription = useMutation({
     mutationFn: async () => {
-      if (!editingPrescription || prescriptionItems.length === 0) return;
+      if (!editingPrescription) throw new Error('No prescription selected to edit.');
+      if (prescriptionItems.length === 0) throw new Error('Add at least one medicine.');
       return await prescriptionService.update(editingPrescription._id, {
         items: prescriptionItems.map(({ unitPrice, sellMode, packSizes, baseUnit, computedQuantity, quantityTouched, isControlled, requiresPrescription, __cafProduct, isCafSourced, ...item }) => ({
           ...item,
@@ -1012,9 +1055,10 @@ export default function DoctorDashboard() {
   // Admission mutation
   const createAdmission = useMutation({
     mutationFn: async () => {
-      if (!selectedVisit) return;
+      if (!selectedVisit) throw new Error('No visit selected.');
+      if (!contextPatientId) throw new Error('Patient record is not loaded. Reopen the visit and try again.');
       return admissionsAPI.create({
-        patientId: selectedVisit.patientId?._id || selectedVisit.patientId,
+        patientId: contextPatientId,
         visitId: selectedVisit._id || selectedVisit.id,
         doctorId: user?.doctorId || profile?.id,
         wardType: admitForm.wardType,
@@ -1031,7 +1075,10 @@ export default function DoctorDashboard() {
       queryClient.invalidateQueries({ queryKey: ['visits'] });
       setSelectedVisit(null);
     },
-    onError: () => toast.error('Failed to admit patient'),
+    onError: (err: any) => {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to admit patient';
+      toast.error(Array.isArray(msg) ? msg.join(', ') : msg);
+    },
   });
 
   // Medication prescription item helpers
@@ -1095,9 +1142,12 @@ export default function DoctorDashboard() {
   const addMedicationAfterAllergyCheck = useCallback((med: any) => {
     setPrescriptionItems([
       ...prescriptionItems,
-      buildPrescriptionItem(med, `Allergy override approved: ${allergyOverrideText.trim()}`),
+      buildPrescriptionItem(
+        med,
+        `Allergy override approved by prescriber: patient allergic to ${allergyOverrideInfo?.allergy || 'a listed allergen'}; prescribed ${med?.name || 'this medicine'} anyway.`,
+      ),
     ]);
-  }, [prescriptionItems, allergyOverrideText]);
+  }, [prescriptionItems, allergyOverrideInfo]);
 
   const updatePrescriptionItemField = (index: number, field: string, value: any) => {
     const updated = [...prescriptionItems];
@@ -1145,6 +1195,41 @@ export default function DoctorDashboard() {
     toast.success('Exited doctor mode');
     navigate('/admin');
   };
+
+  // Opened from the new shell's "Open in classic view": select that visit once
+  const requestedVisitId = searchParams.get('visit');
+  const handledVisitParam = useRef<string | null>(null);
+  useEffect(() => {
+    if (!requestedVisitId || !dashboardData || handledVisitParam.current === requestedVisitId) return;
+    handledVisitParam.current = requestedVisitId;
+    const d: any = dashboardData;
+    const fromDashboard = [
+      d.activePatients, d.waitingQueue, d.resultsReady, d.awaitingLabPayment, d.awaitingResults,
+      d.awaitingPharmacy, d.awaitingDispensing, d.awaitingDoctorReview, d.admittedPatients, d.incomingReferrals,
+    ].flatMap((list: any) => (Array.isArray(list) ? list : [])).find((v: any) => (v?._id || v?.id) === requestedVisitId);
+    const clearParam = () => {
+      const next = new URLSearchParams(searchParams);
+      next.delete('visit');
+      setSearchParams(next, { replace: true });
+    };
+    const open = (visit: Visit) => {
+      setSearchedPatient(null);
+      setSelectedVisit(visit);
+      setActiveTab(visit.status === 'results_ready' ? 'lab-results' : 'soap');
+      clearParam();
+    };
+    if (fromDashboard) {
+      open(fromDashboard as Visit);
+      return;
+    }
+    visitsAPI
+      .getById(requestedVisitId)
+      .then((visit: Visit) => (visit ? open(visit) : clearParam()))
+      .catch(() => {
+        toast.error('Could not open that visit in the classic view');
+        clearParam();
+      });
+  }, [requestedVisitId, dashboardData, searchParams, setSearchParams]);
 
   // Dashboard queue buckets
   const stats = dashboardData?.todayStats || { seen: 0, waiting: 0, completed: 0 };
@@ -1236,6 +1321,20 @@ export default function DoctorDashboard() {
               if (waitingQueue.length > 0) acceptVisit(waitingQueue[0]);
             }}
             acceptPending={acceptPatient.isPending}
+            onAcceptReferral={(visit) =>
+              guardNavigation(async () => {
+                try {
+                  const accepted = (await acceptReferral.mutateAsync(visit._id || visit.id)) as Visit | undefined;
+                  setSearchedPatient(null);
+                  setSelectedVisit(accepted ? { ...visit, ...accepted, patientId: visit.patientId } : visit);
+                  setActiveTab('soap');
+                  toast.success(`Referral accepted: ${patientDisplayName(visit)}`);
+                } catch {
+                  // useAcceptReferral shows the backend message
+                }
+              }, 'dashboard')
+            }
+            acceptReferralPending={acceptReferral.isPending}
           />
         ) : (
           /* Mode 2: Active Consultation Workspace */
@@ -1386,15 +1485,24 @@ export default function DoctorDashboard() {
                           <table className="w-full text-left text-xs border-collapse">
                             <thead>
                               <tr className="border-b bg-muted/40 text-xs font-medium text-muted-foreground">
-                                <th className="py-2.5 px-4 cursor-pointer" onClick={() => setLabSortField('testName')}>
-                                  Test Name
+                                <th className="py-2.5 px-4" aria-sort={labSortField === 'testName' ? (labSortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                                  <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => toggleLabSort('testName')}>
+                                    Test Name
+                                    {labSortField === 'testName' && <span aria-hidden="true">{labSortDir === 'asc' ? '▲' : '▼'}</span>}
+                                  </button>
                                 </th>
-                                <th className="py-2.5 px-4 cursor-pointer" onClick={() => setLabSortField('value')}>
-                                  Result
+                                <th className="py-2.5 px-4" aria-sort={labSortField === 'value' ? (labSortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                                  <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => toggleLabSort('value')}>
+                                    Result
+                                    {labSortField === 'value' && <span aria-hidden="true">{labSortDir === 'asc' ? '▲' : '▼'}</span>}
+                                  </button>
                                 </th>
                                 <th className="py-2.5 px-4">Reference range</th>
-                                <th className="py-2.5 px-4 cursor-pointer" onClick={() => setLabSortField('flag')}>
-                                  Flag
+                                <th className="py-2.5 px-4" aria-sort={labSortField === 'flag' ? (labSortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                                  <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => toggleLabSort('flag')}>
+                                    Flag
+                                    {labSortField === 'flag' && <span aria-hidden="true">{labSortDir === 'asc' ? '▲' : '▼'}</span>}
+                                  </button>
                                 </th>
                                 <th className="py-2.5 px-4">Resulted</th>
                                 <th className="py-2.5 px-4 text-right">Action</th>
@@ -1627,7 +1735,7 @@ export default function DoctorDashboard() {
             toast.error('Failed to load patient visits');
           }
         }}
-        selectedPatientId={selectedVisit?.patientId?._id || selectedVisit?.patientId}
+        selectedPatientId={contextPatientId}
       />
 
       {/* Treatment Plan Builder Dialog */}
@@ -1640,8 +1748,9 @@ export default function DoctorDashboard() {
           <div className="flex-1 overflow-y-auto py-4 px-6">
             <TreatmentPlanBuilder
               preselectedVisitId={selectedVisit?._id || selectedVisit?.id}
-              preselectedPatientId={!selectedVisit ? contextPatient?._id : undefined}
-              preselectedPatientName={!selectedVisit ? [contextPatient?.firstName, contextPatient?.lastName].filter(Boolean).join(' ').trim() : undefined}
+              preselectedPatientId={contextPatientId}
+              preselectedPatientName={patientDisplayName(selectedVisit || ({ patientId: contextPatient } as Visit))}
+              preselectedPatientCode={typeof contextPatient === 'object' ? contextPatient?.patientId : undefined}
               onPlanCreated={(plan) => {
                 setTreatmentPlanOpen(false);
                 queryClient.invalidateQueries({ queryKey: ['visits'] });

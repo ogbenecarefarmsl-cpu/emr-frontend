@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -81,8 +82,9 @@ export function CheckoutView({ patientId, preselect, onPaid, onDone }: CheckoutV
   useEffect(() => {
     if (!data || initializedFor.current === patientId) return;
     initializedFor.current = patientId;
-    const picked = data.groups.filter((g) => (preselect ? preselect(g) : true));
-    const start = new Set((picked.length ? picked : data.groups).map((g) => g.key));
+    const payableGroups = data.groups.filter((g) => !g.priceAtDispense);
+    const picked = payableGroups.filter((g) => (preselect ? preselect(g) : true));
+    const start = new Set((picked.length ? picked : payableGroups).map((g) => g.key));
     setSel(start);
     setRows([{ id: 1, method: 'cash', amount: amountInput(sumDue(data.groups, start)), reference: '' }]);
     setTendered('');
@@ -103,8 +105,10 @@ export function CheckoutView({ patientId, preselect, onPaid, onDone }: CheckoutV
     setRows((r) => (r.length === 1 ? [{ ...r[0], amount: amountInput(sumDue(list, next)) }] : r));
   };
 
-  const selected = groups.filter((g) => sel.has(g.key));
-  const allOn = groups.length > 0 && groups.every((g) => sel.has(g.key));
+  // Prescriptions with no price yet are priced and paid on the dispense page, never here.
+  const payable = groups.filter((g) => !g.priceAtDispense);
+  const selected = payable.filter((g) => sel.has(g.key));
+  const allOn = payable.length > 0 && payable.every((g) => sel.has(g.key));
   const gross = round2(selected.reduce((a, g) => a + (Number(g.gross) || 0), 0));
   const cover = round2(selected.reduce((a, g) => a + (Number(g.coverage) || 0), 0));
   const alreadyPaid = round2(selected.reduce((a, g) => a + (Number(g.paid) || 0), 0));
@@ -177,7 +181,7 @@ export function CheckoutView({ patientId, preselect, onPaid, onDone }: CheckoutV
         const changes = describeChanges(before, fresh);
         setChangeNotice([message, ...changes]);
         if (fresh) {
-          const keys = new Set(fresh.groups.map((g) => g.key));
+          const keys = new Set(fresh.groups.filter((g) => !g.priceAtDispense).map((g) => g.key));
           applySelection(new Set([...sel].filter((k) => keys.has(k))), fresh.groups);
         }
         toast.warning('The bill changed. Check it, then take the payment again.');
@@ -247,12 +251,32 @@ export function CheckoutView({ patientId, preselect, onPaid, onDone }: CheckoutV
           <section aria-labelledby="bill-heading" className="rounded-lg border bg-card">
             <header className="flex items-center justify-between gap-3 border-b px-4 py-3">
               <h2 id="bill-heading" className="text-sm font-semibold">What {firstName(patient.name)} owes</h2>
-              <Button variant="ghost" className="h-10" onClick={() => applySelection(allOn ? new Set() : new Set(groups.map((g) => g.key)))}>
+              <Button variant="ghost" className="h-10" onClick={() => applySelection(allOn ? new Set() : new Set(payable.map((g) => g.key)))} disabled={payable.length === 0}>
                 {allOn ? 'Unselect all' : 'Select all'}
               </Button>
             </header>
             <div className="space-y-2 p-3">
               {groups.map((g) => {
+                if (g.priceAtDispense) {
+                  return (
+                    <div key={g.key} className="rounded-lg border border-dashed border-warning/40 bg-warning/5">
+                      <div className="flex flex-wrap items-start justify-between gap-3 p-3">
+                        <span className="flex min-w-0 flex-col gap-0.5">
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium">{g.title} {g.refNumber}</span>
+                            <Badge variant="warning" className="whitespace-nowrap">Price at dispense</Badge>
+                          </span>
+                          <span className="text-xs text-muted-foreground">{g.subtitle}</span>
+                          {g.lines.length > 0 && <span className="text-xs text-muted-foreground">{g.lines.map((l) => l.label).join(', ')}</span>}
+                          <span className="text-xs text-muted-foreground">No price yet. It is priced and paid when the medicines are given out.</span>
+                        </span>
+                        <Button asChild variant="outline" className="h-10 whitespace-nowrap">
+                          <Link to={`/reception/dispense/${g.refId}`}>Price and give medicines</Link>
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                }
                 const meta = kindMeta(g.kind);
                 const on = sel.has(g.key);
                 const id = `bill-${g.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`;

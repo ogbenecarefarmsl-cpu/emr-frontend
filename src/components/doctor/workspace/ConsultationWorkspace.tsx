@@ -76,6 +76,14 @@ export function ConsultationWorkspace({ visit, now, onBack, onPark, onCallBack, 
     staleTime: 15_000,
   });
 
+  // What the backend will refuse on finish (unpaid / unresulted lab). Pharmacy never blocks going home.
+  const completionCheck = useQuery({
+    queryKey: ['visits', 'completion-check', visitId],
+    queryFn: () => encounterService.completionCheck(visitId, 'home'),
+    enabled: finishOpen && !!visitId,
+    staleTime: 0,
+  });
+
   const vitals = useMemo(() => readVitals(visit), [visit]);
   const orders = useMemo(() => visitOrderLines(chart, visitId), [chart, visitId]);
   const { results, pending } = useMemo(() => visitResults(chart, visit), [chart, visit]);
@@ -188,7 +196,9 @@ export function ConsultationWorkspace({ visit, now, onBack, onPark, onCallBack, 
         )}
 
         {visit.consultationPaid === false && (
-          <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning md:px-5">Consultation fee is not paid yet. Notes save, but orders wait for reception.</p>
+          <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning md:px-5">
+            Consultation fee is not paid yet. Notes cannot be saved until reception collects it. Each order is paid at reception separately before lab or pharmacy act on it.
+          </p>
         )}
         {draft.state === 'error' && (
           <div className="flex flex-wrap items-center gap-3 border-b bg-critical/10 px-4 py-2 md:px-5">
@@ -403,6 +413,8 @@ export function ConsultationWorkspace({ visit, now, onBack, onPark, onCallBack, 
           pendingCount: pending.length,
           unpaidCount: unpaid.length,
           unpaidTotal,
+          blockers: completionCheck.data?.blockers ?? [],
+          checking: completionCheck.isFetching && !completionCheck.data,
         }}
         pending={finishing}
         onFinish={finish}

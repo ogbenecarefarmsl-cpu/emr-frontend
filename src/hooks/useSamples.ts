@@ -17,8 +17,11 @@ interface Sample {
 interface SampleCreate {
   orderId: string;
   patientId: string;
-  sampleType: string;
-  collectedBy?: string;
+  /** Backend SampleTypeEnum: blood | urine | stool | swab | other */
+  sampleType: 'blood' | 'urine' | 'stool' | 'swab' | 'other';
+  /** Container, e.g. edta / plain / citrate (kept separate from the specimen type) */
+  tubeType?: string;
+  notes?: string;
 }
 
 interface SampleUpdate {
@@ -56,6 +59,7 @@ export function useCreateSample() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['samples'] });
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
     },
   });
 }
@@ -82,6 +86,7 @@ export function useRejectSample() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['samples'] });
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
     },
   });
 }

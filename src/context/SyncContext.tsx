@@ -13,7 +13,6 @@ import {
   type CachedPanel,
   type CachedPatient,
   type CachedOrder,
-  type PendingMutation,
 } from '@/services/offlineDb';
 import {
   testCatalogAPI,
@@ -72,16 +71,14 @@ export const useSync = () => useContext(SyncContext);
 // ── Interval constants ───────────────────────────────────────────
 const PING_INTERVAL = 15_000;   // check API every 15 s
 const SYNC_INTERVAL = 60_000;   // full data pull every 60 s
-const FLUSH_INTERVAL = 10_000;  // try flushing mutations every 10 s
-const MAX_RETRIES = 5;          // max retry attempts for failed mutations
-const BATCH_SIZE = 10;          // process mutations in batches
 
 // ── Provider ─────────────────────────────────────────────────────
 export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [isApiReachable, setIsApiReachable] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [pendingCount, setPendingCount] = useState(0);
+  // Offline write queue is gone; kept in the context shape for existing consumers.
+  const pendingCount = 0;
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(
     localStorage.getItem('last_full_sync'),
   );
@@ -275,73 +272,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // ── Flush queued offline mutations ─────────────────────────────
-  const flushMutations = useCallback(async () => {
-    const pending = await db.pendingMutations
-      .where('status')
-      .equals('pending')
-      .limit(BATCH_SIZE) // Process in batches for better performance
-      .sortBy('createdAt');
-
-    if (pending.length === 0) return;
-
-    // Use LAN URL if available and configured URL isn't reachable
-    const baseUrl = lanBackendUrl || API_BASE_URL;
-
-    for (const mut of pending) {
-      try {
-        await db.pendingMutations.update(mut.id!, { status: 'syncing' });
-
-        const token = getAccessToken();
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-        };
-        if (token) headers.Authorization = `Bearer ${token}`;
-
-        await axios({
-          method: mut.method,
-          url: `${baseUrl}${mut.url}`,
-          data: mut.body,
-          headers,
-          timeout: 15_000, // Increased timeout for poor networks
-        });
-
-        await db.pendingMutations.delete(mut.id!);
-      } catch (err: unknown) {
-        const retries = (mut.retries || 0) + 1;
-        const axiosErr = err as { response?: unknown; code?: string; message?: string };
-        const isNetworkError = !axiosErr.response || axiosErr.code === 'ECONNABORTED';
-        
-        if (retries >= MAX_RETRIES) {
-          await db.pendingMutations.update(mut.id!, {
-            status: 'failed',
-            retries,
-            error: axiosErr?.message || 'Max retries exceeded',
-          });
-          console.error(`[Sync] ✗ Mutation ${mut.id} failed after ${MAX_RETRIES} retries`);
-        } else {
-          // Exponential backoff for network errors
-          const backoffDelay = isNetworkError ? Math.min(1000 * Math.pow(2, retries), 30000) : 0;
-          
-          await db.pendingMutations.update(mut.id!, {
-            status: 'pending',
-            retries,
-            error: err?.message,
-          });
-          
-          if (backoffDelay > 0) {
-            await new Promise(resolve => setTimeout(resolve, backoffDelay));
-          }
-        }
-      }
-    }
-
-    const count = await db.pendingMutations
-      .where('status')
-      .equals('pending')
-      .count();
-    setPendingCount(count);
-  }, [lanBackendUrl]);
+  // Offline mutation replay was removed: nothing enqueues mutations any more, and
+  // blind replay (no idempotency key, stale token, rows stuck in 'syncing') could
+  // duplicate payments/notes. Writes now fail loudly when the API is unreachable.
 
   // ── Sync loop ──────────────────────────────────────────────────
   useEffect(() => {
@@ -349,32 +282,19 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
     // Immediately sync on becoming reachable
     pullData();
-    flushMutations();
 
     const pullId = setInterval(pullData, SYNC_INTERVAL);
-    const flushId = setInterval(flushMutations, FLUSH_INTERVAL);
     return () => {
       clearInterval(pullId);
-      clearInterval(flushId);
     };
-  }, [isApiReachable, pullData, flushMutations]);
-
-  // ── Refresh pending count on mount ─────────────────────────────
-  useEffect(() => {
-    db.pendingMutations
-      .where('status')
-      .equals('pending')
-      .count()
-      .then(setPendingCount);
-  }, []);
+  }, [isApiReachable, pullData]);
 
   const syncNow = useCallback(async () => {
     const reachable = await pingApi();
     if (reachable) {
-      await flushMutations();
       await pullData();
     }
-  }, [pingApi, flushMutations, pullData]);
+  }, [pingApi, pullData]);
 
   const setServerUrl = useCallback(async (url: string): Promise<string | null> => {
     // In Electron, persist and validate via main process

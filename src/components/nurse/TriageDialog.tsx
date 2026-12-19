@@ -16,6 +16,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Activity, AlertCircle, BedDouble, Heart, Loader2, Send, Users } from 'lucide-react';
 import { ESI_LEVELS, checkAbnormalVitals, patientName, triagePriorityFromEsi } from './nurseUtils';
 import { apiErrorMessage, apiErrorStatus } from '@/lib/apiError';
+import { patientAgeYears } from './station/stationModel';
 
 interface TriageDialogProps {
   visit: any | null;
@@ -40,7 +41,8 @@ export function TriageDialog({ visit, open, onOpenChange, onCompleted }: TriageD
   const { data: doctors = [], isLoading: doctorsLoading, error: doctorsError } = useDoctors();
   const { data: globalDoctorQueue = [] } = useDoctorQueue();
   const [vitals, setVitals] = useState(EMPTY_VITALS);
-  const [triageEsiLevel, setTriageEsiLevel] = useState('3');
+  // No default level: the nurse must choose, so nobody is silently queued as 'high'.
+  const [triageEsiLevel, setTriageEsiLevel] = useState('');
   const [triageNotes, setTriageNotes] = useState('');
   const [chiefComplaint, setChiefComplaint] = useState('');
   const [doctorId, setDoctorId] = useState('');
@@ -56,7 +58,7 @@ export function TriageDialog({ visit, open, onOpenChange, onCompleted }: TriageD
   useEffect(() => {
     if (!visit || !open) return;
     setChiefComplaint(visit.chiefComplaint || '');
-    setTriageEsiLevel('3');
+    setTriageEsiLevel('');
     setTriageNotes('');
     setDoctorId(typeof visit.doctorId === 'object' ? visit.doctorId?._id || '' : visit.doctorId || '');
     setVitals(EMPTY_VITALS);
@@ -74,13 +76,19 @@ export function TriageDialog({ visit, open, onOpenChange, onCompleted }: TriageD
   const availableDoctors = doctors.filter((d: any) => d.isActive !== false);
   const alerts = checkAbnormalVitals(vitals);
 
-  // Auto-compute BMI when height (cm) and weight (kg) are entered
+  // Auto-compute BMI when height (cm) and weight (kg) are entered.
+  // Adult categories (underweight/overweight/obese) do not apply under 18: children need
+  // BMI-for-age centiles, so only the number is shown for them.
+  const patientAge = patientAgeYears(visit?.patientId && typeof visit.patientId === 'object' ? visit.patientId : null, Date.now());
   const bmiInfo = useMemo(() => {
     const w = parseFloat(vitals.weight);
     const h = parseFloat(vitals.height);
     if (!w || !h || h <= 0) return null;
     const hM = h / 100;
     const bmi = +(w / (hM * hM)).toFixed(1);
+    if (patientAge !== null && patientAge < 18) {
+      return { bmi, category: 'under 18: use BMI-for-age chart', color: 'text-slate-700 bg-slate-50 border-slate-200' };
+    }
     let category = 'Normal';
     let color = 'text-emerald-700 bg-emerald-50 border-emerald-200';
     if (bmi < 18.5) {
@@ -94,12 +102,16 @@ export function TriageDialog({ visit, open, onOpenChange, onCompleted }: TriageD
       color = 'text-red-700 bg-red-50 border-red-200';
     }
     return { bmi, category, color };
-  }, [vitals.weight, vitals.height]);
+  }, [vitals.weight, vitals.height, patientAge]);
 
   const submitTriage = async () => {
     if (!visit) return;
     if (!doctorId) {
       toast.error('Select a doctor before sending the patient to queue');
+      return;
+    }
+    if (!triageEsiLevel) {
+      toast.error('Choose a triage level (ESI 1–5) before sending the patient to queue');
       return;
     }
     const bp = vitals.bloodPressure.trim();
@@ -163,7 +175,7 @@ export function TriageDialog({ visit, open, onOpenChange, onCompleted }: TriageD
       oxygenSaturation: vitals.oxygenSaturation ? parseInt(vitals.oxygenSaturation, 10) : undefined,
       notes: [
         chiefComplaint ? `Chief complaint: ${chiefComplaint}` : '',
-        `ESI ${triageEsiLevel}: ${triagePriorityFromEsi(triageEsiLevel)}`,
+        triageEsiLevel ? `ESI ${triageEsiLevel}: ${triagePriorityFromEsi(triageEsiLevel)}` : '',
         triageNotes ? `Triage notes: ${triageNotes}` : '',
         alerts.length > 0 ? `Alerts: ${alerts.join('; ')}` : '',
       ].filter(Boolean).join('\n') || undefined,

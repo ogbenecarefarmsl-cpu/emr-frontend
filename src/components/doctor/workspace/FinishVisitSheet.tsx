@@ -13,6 +13,10 @@ export interface FinishChecklist {
   pendingCount: number;
   unpaidCount: number;
   unpaidTotal: number;
+  /** From GET /visits/:id/completion-check: what the backend will refuse (e.g. unpaid or unresulted lab). */
+  blockers?: string[];
+  /** The completion check is still loading */
+  checking?: boolean;
 }
 
 interface FinishVisitSheetProps {
@@ -27,7 +31,7 @@ interface FinishVisitSheetProps {
 }
 
 const OUTCOMES: Array<{ key: EncounterOutcome; label: string; detail: string }> = [
-  { key: 'home', label: 'Completed, home with treatment', detail: 'Prescriptions go to pharmacy after payment' },
+  { key: 'home', label: 'Completed, home with treatment', detail: 'Prescriptions stay open: reception collects, then pharmacy dispenses' },
   { key: 'follow_up', label: 'Home, come back for review', detail: 'Pick a date and time below' },
   { key: 'refer', label: 'Refer', detail: 'Opens the referral letter' },
   { key: 'admit', label: 'Admit', detail: 'Opens ward and bed choice, then tells the nurse station' },
@@ -70,7 +74,11 @@ export function FinishVisitSheet({ open, onOpenChange, patientName, subtitle, ch
     if (open) setOutcome('home');
   }, [open]);
 
-  const blocked = checklist.diagnoses.length === 0;
+  const noDiagnosis = checklist.diagnoses.length === 0;
+  const serverBlockers = checklist.blockers ?? [];
+  const closesHere = outcome === 'home' || outcome === 'follow_up';
+  // Lab blockers only stop closing the visit here; refer and admit have their own flows.
+  const blocked = noDiagnosis || (closesHere && (serverBlockers.length > 0 || !!checklist.checking));
   const today = isoDate(new Date());
   const dateInvalid = outcome === 'follow_up' && (!date || date < today);
 
@@ -83,8 +91,12 @@ export function FinishVisitSheet({ open, onOpenChange, patientName, subtitle, ch
     }
   };
 
-  const label = blocked
+  const label = noDiagnosis
     ? 'Add a diagnosis to finish'
+    : blocked
+      ? checklist.checking
+        ? 'Checking orders…'
+        : 'Resolve the lab orders above to finish'
     : outcome === 'refer'
       ? 'Continue to referral'
       : outcome === 'admit'
@@ -107,7 +119,7 @@ export function FinishVisitSheet({ open, onOpenChange, patientName, subtitle, ch
               Before you close
             </h3>
             <ul className="space-y-3">
-              {blocked ? (
+              {noDiagnosis ? (
                 <Item ok={false} blocking title="No diagnosis yet" detail="Add at least one diagnosis to finish." />
               ) : (
                 <Item ok title="Diagnosis recorded" detail={checklist.diagnoses.join(', ')} />
@@ -117,6 +129,9 @@ export function FinishVisitSheet({ open, onOpenChange, patientName, subtitle, ch
                 title={checklist.notesComplete ? 'Notes written' : 'Notes incomplete'}
                 detail={checklist.notesComplete ? 'History and examination saved' : 'History or examination is empty.'}
               />
+              {serverBlockers.map((reason) => (
+                <Item key={reason} ok={false} blocking title="Cannot finish yet" detail={reason} />
+              ))}
               <Item
                 ok={checklist.pendingCount === 0}
                 title={checklist.pendingCount ? `${checklist.pendingCount} result${checklist.pendingCount > 1 ? 's' : ''} still pending` : 'No results pending'}
@@ -125,7 +140,7 @@ export function FinishVisitSheet({ open, onOpenChange, patientName, subtitle, ch
               <Item
                 ok={checklist.unpaidCount === 0}
                 title={checklist.unpaidCount ? `Le ${checklist.unpaidTotal.toLocaleString()} unpaid` : 'Bill settled'}
-                detail={checklist.unpaidCount ? 'Reception collects before pharmacy dispenses.' : 'Nothing owed for this visit'}
+                detail={checklist.unpaidCount ? 'Medicines do not stop you finishing: reception collects, then pharmacy dispenses.' : 'Nothing owed for this visit'}
               />
             </ul>
           </section>
@@ -202,7 +217,7 @@ export function FinishVisitSheet({ open, onOpenChange, patientName, subtitle, ch
             {pending && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
             {label}
           </Button>
-          <p className="text-xs text-muted-foreground">Warnings do not block you. Only a missing diagnosis does.</p>
+          <p className="text-xs text-muted-foreground">Warnings do not block you. A missing diagnosis, or a lab order that is unpaid or still waiting for results, does.</p>
         </div>
       </SheetContent>
     </Sheet>

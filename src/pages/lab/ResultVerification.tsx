@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
 import { usePendingVerificationResults, useVerifyResult } from '@/hooks/useResults';
-import { visitsAPI } from '@/services/api';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
@@ -14,53 +13,47 @@ import { cn } from '@/lib/utils';
 
 export default function ResultVerification() {
   const { profile, user } = useAuth();
-  const { data: pendingResults, isLoading } = usePendingVerificationResults();
+  const { data: worklist, isLoading } = usePendingVerificationResults();
+  const pendingResults: any[] = worklist?.results ?? [];
+  const pendingTotal = worklist?.total ?? 0;
   const verifyResult = useVerifyResult();
 
   const [selectedResult, setSelectedResult] = useState<any>(null);
   const [showVerifyDialog, setShowVerifyDialog] = useState(false);
   const [verificationNotes, setVerificationNotes] = useState('');
 
-  const criticalResults = pendingResults?.filter(r => 
+  const criticalResults = pendingResults.filter(r =>
     r.flag === 'critical_low' || r.flag === 'critical_high'
   );
+
+  const identity = (result: any) => {
+    const order = result?.orderId && typeof result.orderId === 'object' ? result.orderId : null;
+    const patient = order?.patientId && typeof order.patientId === 'object' ? order.patientId : null;
+    return {
+      orderNumber: order?.orderNumber || '',
+      name: [patient?.firstName, patient?.lastName].filter(Boolean).join(' '),
+      code: patient?.patientId || '',
+      visitNumber: order?.visitId && typeof order.visitId === 'object' ? order.visitId.visitNumber : '',
+    };
+  };
 
   const handleVerify = async () => {
     if (!selectedResult || !user) return;
 
     try {
+      // Notes are stored on the result; the backend completes the order and
+      // releases the visit when the last result on the order is verified.
       await verifyResult.mutateAsync({
-        id: selectedResult.id || selectedResult._id
+        id: selectedResult.id || selectedResult._id,
+        notes: verificationNotes,
       });
-
-      const orderId = selectedResult.orderId?._id || selectedResult.orders?._id;
-      const visitId = selectedResult.orderId?.visitId || selectedResult.orders?.visitId;
-
-      // Check if all results for this order are now verified
-      if (orderId) {
-        const remainingForOrder = (pendingResults || []).filter(
-          (r: any) => {
-                const rid = r.orderId?._id || r.orders?._id;
-                const rId = r.id || r._id;
-                return rid === orderId && rId !== (selectedResult.id || selectedResult._id);
-              }
-        );
-        if (remainingForOrder.length === 0 && visitId) {
-          const vid = typeof visitId === 'object' ? visitId?._id : visitId;
-          if (vid) {
-            try {
-              await visitsAPI.resultsReleased(vid);
-            } catch {}
-          }
-        }
-      }
 
       toast.success('Result verified successfully');
       setShowVerifyDialog(false);
       setSelectedResult(null);
       setVerificationNotes('');
     } catch (error) {
-      toast.error('Failed to verify result');
+      toast.error((error as any)?.response?.data?.message || 'Failed to verify result');
     }
   };
 
@@ -93,16 +86,16 @@ export default function ResultVerification() {
       <div className="grid grid-cols-3 gap-4 mb-6">
         <div className="bg-card border rounded-lg p-4">
           <p className="text-sm text-muted-foreground">Pending Verification</p>
-          <p className="text-2xl font-bold">{pendingResults?.length || 0}</p>
+          <p className="text-2xl font-bold">{pendingTotal}</p>
         </div>
         <div className="bg-card border rounded-lg p-4">
           <p className="text-sm text-muted-foreground">Critical Results</p>
           <p className="text-2xl font-bold text-status-critical">{criticalResults?.length || 0}</p>
         </div>
         <div className="bg-card border rounded-lg p-4">
-          <p className="text-sm text-muted-foreground">Normal Results</p>
+          <p className="text-sm text-muted-foreground">Non-critical</p>
           <p className="text-2xl font-bold text-status-normal">
-            {(pendingResults?.length || 0) - (criticalResults?.length || 0)}
+            {Math.max(pendingTotal - criticalResults.length, 0)}
           </p>
         </div>
       </div>
@@ -138,15 +131,12 @@ export default function ResultVerification() {
               </tr>
             </thead>
             <tbody>
-              {pendingResults?.map(result => {
+              {pendingResults.map(result => {
                 const isCritical = result.flag === 'critical_low' || result.flag === 'critical_high';
                 const resultId = result.id || result._id;
-                const order = result.orders || result.orderId;
-                const orderNumber = order?.orderNumber || order?.order_number;
-                const patient = order?.patient || order?.patients;
-                const patientFirstName = patient?.firstName || patient?.first_name;
-                const patientLastName = patient?.lastName || patient?.last_name;
-                const patientCode = patient?.patientId || patient?.patient_id;
+                const who = identity(result);
+                const orderNumber = who.orderNumber;
+                const patientCode = who.code;
                 const testCode = result.testCode || result.test_code;
                 const testName = result.testName || result.test_name;
                 const referenceRange = result.referenceRange || result.reference_range;
@@ -159,7 +149,7 @@ export default function ResultVerification() {
                     <td>
                       <div>
                         <p className="font-medium">
-                          {patientFirstName} {patientLastName}
+                          {who.name || 'Unknown patient'}
                         </p>
                         <p className="text-xs text-muted-foreground">
                           {patientCode}
@@ -204,7 +194,7 @@ export default function ResultVerification() {
                   </tr>
                 );
               })}
-              {(!pendingResults || pendingResults.length === 0) && (
+              {pendingResults.length === 0 && (
                 <tr>
                   <td colSpan={8} className="text-center py-12 text-muted-foreground">
                     <CheckCircle className="w-12 h-12 mx-auto mb-3 opacity-50" />
@@ -232,15 +222,18 @@ export default function ResultVerification() {
                 <div>
                   <p className="text-sm text-muted-foreground">Patient</p>
                   <p className="font-medium">
-                    {selectedResult.orders?.patient?.firstName || selectedResult.orders?.patients?.first_name} {selectedResult.orders?.patient?.lastName || selectedResult.orders?.patients?.last_name}
+                    {identity(selectedResult).name || 'Unknown patient'}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {selectedResult.orders?.patient?.patientId || selectedResult.orders?.patients?.patient_id}
+                    {identity(selectedResult).code}
                   </p>
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Order</p>
-                  <p className="font-mono">{selectedResult.orders?.orderNumber || selectedResult.orders?.order_number}</p>
+                  <p className="font-mono">{identity(selectedResult).orderNumber || '-'}</p>
+                  {identity(selectedResult).visitNumber && (
+                    <p className="text-xs text-muted-foreground">Visit {identity(selectedResult).visitNumber}</p>
+                  )}
                 </div>
               </div>
 
@@ -273,6 +266,15 @@ export default function ResultVerification() {
                   </div>
                 </div>
 
+                {selectedResult.status === 'amended' && (
+                  <div className="mt-4 pt-4 border-t">
+                    <p className="text-sm text-status-warning font-medium mb-1">Amended result: re-verification required</p>
+                    {selectedResult.amendmentReason && (
+                      <p className="text-sm">Reason: {selectedResult.amendmentReason}</p>
+                    )}
+                  </div>
+                )}
+
                 {selectedResult.comments && (
                   <div className="mt-4 pt-4 border-t">
                     <p className="text-sm text-muted-foreground mb-1">Comments</p>
@@ -294,7 +296,7 @@ export default function ResultVerification() {
 
               {/* Verification Notes */}
               <div className="space-y-2">
-                <label className="text-sm font-medium">Verification Notes (Optional)</label>
+                <label className="text-sm font-medium">Verification notes (optional, saved with the result)</label>
                 <Textarea
                   placeholder="Add any notes about this verification..."
                   value={verificationNotes}
@@ -313,7 +315,9 @@ export default function ResultVerification() {
                   <li>Quality control checks have passed</li>
                   <li>The result is ready for reporting</li>
                   {(selectedResult.flag === 'critical_low' || selectedResult.flag === 'critical_high') && (
-                    <li className="text-status-critical font-medium">Critical result notification will be triggered</li>
+                    <li className="text-status-critical font-medium">
+                      Critical value: phone the ordering clinician and record who you told in the notes
+                    </li>
                   )}
                 </ul>
               </div>

@@ -1,4 +1,4 @@
-import { useState, useEffect, createContext, useContext, ReactNode } from 'react';
+import { useState, useEffect, useMemo, createContext, useContext, ReactNode } from 'react';
 import { authAPI, getAccessToken, clearTokens } from '@/services/api';
 
 export type AppRole = 'admin' | 'receptionist' | 'lab_tech' | 'doctor' | 'specialist' | 'nurse' | 'pharmacist' | 'inventory_manager';
@@ -24,6 +24,10 @@ export interface Profile {
   avatar_url?: string;
   branchId?: string;
   branch?: { _id: string; name: string; code: string } | null;
+  /** Camel-case alias of full_name (many pages read profile.fullName). */
+  fullName?: string;
+  /** Primary role of the signed-in user. */
+  role?: AppRole;
 }
 
 interface AuthContextType {
@@ -36,8 +40,10 @@ interface AuthContextType {
   signOut: () => Promise<void>;
   hasRole: (role: AppRole) => boolean;
   primaryRole: AppRole | null;
-  enterDoctorMode: (branchId: string) => Promise<{ error: Error | null }>;
-  exitDoctorMode: () => Promise<{ error: Error | null }>;
+  enterDoctorMode: (branchId: string) => Promise<{ error: string | null }>;
+  exitDoctorMode: () => Promise<{ error: string | null }>;
+  /** Switch the active branch (admins: any branch). Re-issues tokens and reloads the profile. */
+  selectBranch: (branchId: string) => Promise<{ error: string | null }>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -151,7 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (error: unknown) {
       console.error('Login error:', error);
       const axiosError = error as { response?: { data?: { message?: string } }; message?: string };
-      return { error: axiosError.response?.data?.message || axiosError.message || 'Login failed' };
+      return { error: new Error(axiosError.response?.data?.message || axiosError.message || 'Login failed') };
     }
   };
 
@@ -237,6 +243,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const selectBranch = async (branchId: string) => {
+    try {
+      await authAPI.selectBranch(branchId);
+      await fetchUserProfile();
+      return { error: null };
+    } catch (error: unknown) {
+      const axiosError = error as { response?: { data?: { message?: string } }; message?: string };
+      return { error: axiosError.response?.data?.message || axiosError.message || 'Failed to switch branch' };
+    }
+  };
+
   const primaryRole = roles.length > 0
     ? (roles.includes('admin')
       ? 'admin'
@@ -255,10 +272,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                   : 'receptionist')
     : null;
 
+  const exposedProfile = useMemo<Profile | null>(
+    () => (profile ? { ...profile, fullName: profile.full_name, role: primaryRole ?? undefined } : null),
+    [profile, primaryRole],
+  );
+
   return (
     <AuthContext.Provider value={{
       user,
-      profile,
+      profile: exposedProfile,
       roles,
       isLoading,
       isAuthenticated: !!user,
@@ -268,6 +290,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       primaryRole,
       enterDoctorMode,
       exitDoctorMode,
+      selectBranch,
     }}>
       {children}
     </AuthContext.Provider>

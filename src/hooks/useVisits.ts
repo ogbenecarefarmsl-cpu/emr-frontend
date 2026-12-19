@@ -13,7 +13,7 @@ interface CreateVisitData {
   serviceType?: 'normal_consultation' | 'specialist_consultation' | 'observation_4h' | 'procedure';
   specialistId?: string;
   procedureType?: string;
-  rapidTestsRequested?: ('malaria' | 'typhoid')[];
+  rapidTestsRequested?: string[];
   selfPayOverride?: boolean;
 }
 
@@ -196,7 +196,7 @@ export function useAddRapidTestResult() {
   return useMutation({
     mutationFn: async ({ visitId, data }: {
       visitId: string;
-      data: { testType: string; result: 'positive' | 'negative'; parasiteCount?: number; antigen?: string; notes?: string };
+      data: { testType: string; result: string; value?: number; unit?: 'mg/dL' | 'mmol/L'; parasiteCount?: number; antigen?: string; notes?: string };
     }) => {
       return await visitsAPI.addRapidTestResult(visitId, data);
     },
@@ -283,6 +283,7 @@ export function useMarkConsultationPaid() {
       queryClient.invalidateQueries({ queryKey: ['payment-stats'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['outstanding-balances'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['daily-income'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['tills'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['revenue'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] });
     },
@@ -386,6 +387,7 @@ export function useMarkOrderPaid() {
       queryClient.invalidateQueries({ queryKey: ['payment-stats'] });
       queryClient.invalidateQueries({ queryKey: ['daily-income'] });
       queryClient.invalidateQueries({ queryKey: ['payment-history'] });
+      queryClient.invalidateQueries({ queryKey: ['tills'], exact: false });
     },
     onError: (error: any) => {
       toast.error(error?.response?.data?.message || 'Failed to mark order paid');

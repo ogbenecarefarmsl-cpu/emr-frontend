@@ -119,7 +119,9 @@ export function DeskWorklist({ tab, onTab, selectedPatientId, onOpenBill, onChec
                       <span className="truncate text-sm font-medium">{row.name}</span>
                       {meta && <span className="text-xs text-muted-foreground">{meta}</span>}
                     </span>
-                    <span className="whitespace-nowrap text-sm font-semibold tabular-nums">{formatLe(row.totalDue)}</span>
+                    <span className="whitespace-nowrap text-sm font-semibold tabular-nums">
+                      {row.totalDue > 0 ? formatLe(row.totalDue) : 'Price at dispense'}
+                    </span>
                   </span>
                   <span className="flex flex-wrap gap-1">
                     {row.kinds.map((k) => {

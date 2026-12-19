@@ -56,6 +56,11 @@ export interface BillGroup {
   due: number;
   isOldBalance: boolean;
   unlocks: UnlockKind[];
+  /**
+   * Prescription with no price yet (due 0). Not payable at checkout: price and collect it
+   * on the dispense page (/reception/dispense/:refId).
+   */
+  priceAtDispense?: boolean;
 }
 
 export interface BillPatient {
@@ -149,6 +154,12 @@ export interface TillSession {
   closedAt?: string;
   openingFloat: number;
   expected: TillAmounts;
+  /** Cash-paid part of expected.expenditures (taken out of the drawer) */
+  cashExpenditures: number;
+  /** Cash that should be in the drawer: expected.cash (float included) - cashExpenditures. Close compares counted cash to this. */
+  expectedInDrawer: number;
+  /** New money this shift (cash + Orange Money + Afrimoney), excluding the opening float and wallet */
+  collected: number;
   counted?: CountedAmounts;
   variance?: CountedAmounts & { total: number };
   note?: string;

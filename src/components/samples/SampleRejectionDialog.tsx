@@ -8,7 +8,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { toast } from 'sonner';
 import { XCircle, Loader2, AlertTriangle } from 'lucide-react';
 import { samplesAPI } from '@/services/api';
-import { useAuth } from '@/context/AuthContext';
 
 interface SampleRejectionDialogProps {
   sample: any;
@@ -35,7 +34,6 @@ export function SampleRejectionDialog({
   onOpenChange,
   onSuccess
 }: SampleRejectionDialogProps) {
-  const { user } = useAuth();
   const [rejectionReason, setRejectionReason] = useState('');
   const [additionalNotes, setAdditionalNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -54,7 +52,9 @@ export function SampleRejectionDialog({
         : `${REJECTION_REASONS.find(r => r.value === rejectionReason)?.label}${additionalNotes ? `: ${additionalNotes}` : ''}`;
 
       // Reject sample using API
-      await samplesAPI.reject(sample.id, fullReason);
+      const sampleDbId = sample._id || sample.id;
+      if (!sampleDbId) throw new Error('Missing sample id');
+      await samplesAPI.reject(sampleDbId, fullReason);
 
       toast.success('Sample rejected successfully');
       setRejectionReason('');
@@ -63,7 +63,7 @@ export function SampleRejectionDialog({
       onSuccess?.();
     } catch (error) {
       console.error('Error rejecting sample:', error);
-      toast.error('Failed to reject sample');
+      toast.error((error as any)?.response?.data?.message || 'Failed to reject sample');
     } finally {
       setIsSubmitting(false);
     }
@@ -84,21 +84,25 @@ export function SampleRejectionDialog({
             <div className="bg-muted rounded-lg p-4 space-y-2">
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Sample ID</span>
-                <span className="font-mono font-semibold">{sample.sample_id}</span>
+                <span className="font-mono font-semibold">{sample.sampleId || sample.sample_id}</span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Order</span>
-                <span className="font-mono">{sample.orders?.order_number}</span>
+                <span className="font-mono">{sample.orderId?.orderNumber || sample.orders?.order_number}</span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Patient</span>
                 <span className="font-medium">
-                  {sample.patients?.first_name} {sample.patients?.last_name}
+                  {sample.patientId?.firstName || sample.patients?.first_name}{' '}
+                  {sample.patientId?.lastName || sample.patients?.last_name}
                 </span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Sample Type</span>
-                <span className="capitalize">{sample.sample_type}</span>
+                <span className="capitalize">
+                  {sample.sampleType || sample.sample_type}
+                  {sample.tubeType ? ` (${String(sample.tubeType).replace(/_/g, ' ')})` : ''}
+                </span>
               </div>
             </div>
 
@@ -144,7 +148,7 @@ export function SampleRejectionDialog({
               </p>
               <ul className="list-disc list-inside text-muted-foreground mt-2 space-y-1">
                 <li>Sample will be marked as rejected</li>
-                <li>Order status will remain pending collection</li>
+                <li>The order returns to the draw queue for re-collection</li>
                 <li>Patient/physician will be notified</li>
                 <li>New sample collection can be scheduled</li>
               </ul>

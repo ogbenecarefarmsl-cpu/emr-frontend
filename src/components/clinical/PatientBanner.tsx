@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { patientAllergyList } from '@/lib/drugSafety';
 import { JourneyStepper } from './JourneyStepper';
 import { StatusChip } from './StatusChip';
 import {
@@ -31,7 +32,7 @@ interface PatientBannerProps {
  */
 export function PatientBanner({ visit, patient: patientProp, coverage, statusLabel, actions, showJourney = true, className }: PatientBannerProps) {
   const patient = patientProp ?? getVisitPatient(visit);
-  const allergies = (patient?.allergies ?? []).filter(Boolean);
+  const allergies = patientAllergyList(patient);
   const meta = [patientAgeSex(patient), patient?.patientId, coverage].filter(Boolean);
 
   return (

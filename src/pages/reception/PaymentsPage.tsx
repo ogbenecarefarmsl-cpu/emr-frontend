@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
 import { useOrders, useAddPayment, usePaymentHistory, usePaymentStats, useDailyIncome } from '@/hooks/useOrders';
@@ -27,7 +27,9 @@ export default function PaymentsPage() {
   const queryClient = useQueryClient();
   const currentRole = primaryRole === 'admin' ? 'admin' : 'receptionist';
   const [paymentFilter, setPaymentFilter] = useState<string>('all');
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchParams] = useSearchParams();
+  // ?search= (e.g. the debtor "Collect" link passes the patient code) pre-fills the filter.
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get('search') ?? '');
   const [selectedOrder, setSelectedOrder] = useState<OrderWithDetails | null>(null);
   const [showPaymentDialog, setShowPaymentDialog] = useState(false);
   const [splitRows, setSplitRows] = useState<Array<{ method: string; amount: string }>>([
@@ -159,11 +161,14 @@ export default function PaymentsPage() {
     const orderNum = (order.orderNumber || order.order_number || '').toLowerCase();
     const firstName = (order.patientId?.firstName || order.patients?.first_name || '').toLowerCase();
     const lastName = (order.patientId?.lastName || order.patients?.last_name || '').toLowerCase();
-    
+    const patientCode = String(order.patientId?.patientId || order.patients?.patient_id || order.patientCode || '').toLowerCase();
+
     return (
       orderNum.includes(search) ||
       firstName.includes(search) ||
-      lastName.includes(search)
+      lastName.includes(search) ||
+      `${firstName} ${lastName}`.includes(search) ||
+      (patientCode !== '' && patientCode.includes(search))
     );
   }) : [];
 

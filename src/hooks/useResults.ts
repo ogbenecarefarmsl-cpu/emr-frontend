@@ -1,4 +1,4 @@
-import { resultsAPI } from '@/services/api';
+import api, { resultsAPI } from '@/services/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 interface Result {
@@ -56,22 +56,40 @@ export function useResults(orderId?: string) {
   });
 }
 
+export interface ResultWorklist {
+  results: any[];
+  total: number;
+}
+
+/** Large enough to show the whole queue; counts always come from `total`. */
+const WORKLIST_LIMIT = 500;
+
+async function fetchWorklist(path: string): Promise<ResultWorklist> {
+  const response = await api.get(path, { params: { limit: WORKLIST_LIMIT } });
+  const payload = response.data;
+  if (Array.isArray(payload)) return { results: payload, total: payload.length };
+  const results = Array.isArray(payload?.results)
+    ? payload.results
+    : Array.isArray(payload?.data)
+    ? payload.data
+    : [];
+  return { results, total: typeof payload?.total === 'number' ? payload.total : results.length };
+}
+
+/** Unverified critical (panic) results. */
 export function useCriticalResults() {
   return useQuery({
     queryKey: ['results', 'critical'],
-    queryFn: async () => {
-      return await resultsAPI.getCritical();
-    },
+    queryFn: () => fetchWorklist('/results/critical'),
     staleTime: 30 * 1000,
   });
 }
 
+/** Results waiting for verification (preliminary, or amended and not re-verified). */
 export function usePendingVerificationResults() {
   return useQuery({
     queryKey: ['results', 'pending_verification'],
-    queryFn: async () => {
-      return await resultsAPI.getPendingVerification();
-    },
+    queryFn: () => fetchWorklist('/results/pending-verification'),
     staleTime: 30 * 1000,
   });
 }
@@ -111,12 +129,18 @@ export function useVerifyResult() {
   const queryClient = useQueryClient();
   
   return useMutation({
-    mutationFn: async (payload: string | { id: string }) => {
+    mutationFn: async (payload: string | { id: string; notes?: string }) => {
       const id = typeof payload === 'string' ? payload : payload.id;
-      return await resultsAPI.verify(id);
+      const notes = typeof payload === 'string' ? undefined : payload.notes?.trim();
+      // The backend completes the order and releases the visit when the last
+      // result on the order is verified.
+      const response = await api.post(`/results/${id}/verify`, notes ? { notes } : {});
+      return response.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['results'] });
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+      queryClient.invalidateQueries({ queryKey: ['visits'] });
     },
   });
 }
@@ -155,6 +179,7 @@ export function useAmendResult() {
       return await resultsAPI.amend(id, newValue, reason);
     },
     onSuccess: () => {
+      // Amended results go back into the verification queue
       queryClient.invalidateQueries({ queryKey: ['results'] });
     },
   });

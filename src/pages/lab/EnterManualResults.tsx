@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
-import { useProcessingOrders, useUpdateOrder } from '@/hooks/useOrders';
+import { useProcessingOrders } from '@/hooks/useOrders';
 import { useCreateResult } from '@/hooks/useResults';
 import { useActiveTests } from '@/hooks/useTestCatalog';
 import { Button } from '@/components/ui/button';
@@ -20,7 +20,6 @@ export default function EnterManualResults() {
   const { profile, user } = useAuth();
   const { data: processingOrders, isLoading } = useProcessingOrders();
   const createResult = useCreateResult();
-  const updateOrder = useUpdateOrder();
   const { data: testCatalog } = useActiveTests();
 
   const [selectedOrder, setSelectedOrder] = useState<OrderWithDetails | null>(null);
@@ -100,18 +99,9 @@ export default function EnterManualResults() {
         await createResult.mutateAsync(result);
       }
       
-      // Update order status based on completion
-      const allTestsCompleted = resultsToSave.length >= (selectedOrder.order_tests || selectedOrder.tests || []).length;
-      await updateOrder.mutateAsync({
-        id: selectedOrder.id,
-        updates: { 
-          status: allTestsCompleted ? 'completed' : 'processing' 
-        },
-      });
-      
-      toast.success(
-        `${resultsToSave.length} result(s) saved successfully${allTestsCompleted ? ' - Order completed!' : ''}`
-      );
+      // Results are PRELIMINARY; the order completes and the doctor is notified
+      // when the last result is verified.
+      toast.success(`${resultsToSave.length} result(s) saved. They go to the doctor after verification.`);
       setResults({});
       setSelectedOrder(null);
     } catch (error) {

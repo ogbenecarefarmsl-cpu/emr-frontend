@@ -31,8 +31,7 @@ export default function PrescriptionReceipt() {
   const { data: rx, isLoading } = useQuery<Prescription>({
     queryKey: ['prescription', id],
     queryFn: async () => {
-      const list = await prescriptionService.findAll();
-      const found = list.find((p: any) => p._id === id);
+      const found = await prescriptionService.findById(id!);
       if (!found) throw new Error('Prescription not found');
       return found;
     },

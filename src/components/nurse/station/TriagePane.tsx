@@ -19,7 +19,7 @@ import {
 import { cn } from '@/lib/utils';
 import { AlertnessSelect, News2Badge, Section, ToggleChip, VitalField } from './parts';
 import { idOf, patientAgeYears, patientName, type AnyRec } from './stationModel';
-import { DANGER_SIGNS, type Priority, type TriageDraft } from './triageDraft';
+import { BEDSIDE_TESTS, DANGER_SIGNS, type Priority, type TriageDraft } from './triageDraft';
 import type { DoctorLoad } from './useNurseStation';
 
 const PRIORITIES: Array<{ key: Priority; label: string; tone: 'critical' | 'warning' | 'neutral' }> = [
@@ -43,6 +43,9 @@ const RANGES: Record<string, { min: number; max: number; label: string }> = {
   weight: { min: 0.2, max: 400, label: 'weight (0.2–400 kg)' },
 };
 
+/** A bedside test failed to save before triage was sent. */
+class BedsideTestError extends Error {}
+
 const n = (v: string): number | null => {
   if (v.trim() === '') return null;
   const x = Number(v);
@@ -55,16 +58,21 @@ interface Props {
   onDraft: (patch: Partial<TriageDraft>) => void;
   doctors: DoctorLoad[];
   doctorsLoading: boolean;
+  /** The doctor list failed to load (not the same as "no doctors on duty"). */
+  doctorsError?: boolean;
+  onRetryDoctors?: () => void;
   now: number;
   onDone: (visitId: string) => void;
 }
 
-export function TriagePane({ visit, draft, onDraft, doctors, doctorsLoading, now, onDone }: Props) {
+export function TriagePane({ visit, draft, onDraft, doctors, doctorsLoading, doctorsError, onRetryDoctors, now, onDone }: Props) {
   const qc = useQueryClient();
   const noteId = useId();
   const rdtId = useId();
   const reasonId = useId();
   const [submitted, setSubmitted] = useState(false);
+  // Bedside tests already saved on this visit during this attempt, so a retry never posts them twice.
+  const [savedTests, setSavedTests] = useState<Record<string, true>>({});
   const patient = visit.patientId && typeof visit.patientId === 'object' ? visit.patientId : null;
   const age = patientAgeYears(patient, now);
   const isUnderFive = age !== null && age < 5;
@@ -118,6 +126,41 @@ export function TriagePane({ visit, draft, onDraft, doctors, doctorsLoading, now
   if (glucose !== null && (glucose < 0.5 || glucose > 60)) missing.push('a real blood glucose (0.5–60 mmol/L)');
   const ready = missing.length === 0;
 
+  // Bedside tests: what reception/the doctor asked for, what is already on the visit, and what the nurse entered.
+  const requestedTests = new Set<string>(Array.isArray(visit.rapidTestsRequested) ? visit.rapidTestsRequested.map(String) : []);
+  const doneOnVisit = new Map<string, string>();
+  for (const r of (Array.isArray(visit.rapidTestResults) ? visit.rapidTestResults : []) as AnyRec[]) {
+    if (r?.testType) doneOnVisit.set(String(r.testType), String(r.result ?? 'recorded'));
+  }
+  const otherTests = draft.tests ?? {};
+  const enteredFor = (type: string): string => {
+    if (type === 'malaria') return draft.rdt;
+    if (type === 'blood_glucose') return draft.glucose.trim();
+    return (otherTests[type] ?? '').trim();
+  };
+  const orderedTests = [...BEDSIDE_TESTS].sort(
+    (a, b) => Number(requestedTests.has(b.type)) - Number(requestedTests.has(a.type)),
+  );
+  const requestedNotEntered = BEDSIDE_TESTS.filter(
+    (t) => requestedTests.has(t.type) && !doneOnVisit.has(t.type) && !savedTests[t.type] && !enteredFor(t.type),
+  );
+  const buildTests = (): StationRapidTest[] => {
+    const tests: StationRapidTest[] = [];
+    for (const t of BEDSIDE_TESTS) {
+      if (savedTests[t.type]) continue;
+      const v = enteredFor(t.type);
+      if (!v) continue;
+      if (t.kind === 'glucose') {
+        if (glucose !== null) tests.push({ testType: 'blood_glucose', result: `${glucose} mmol/L`, value: glucose, unit: 'mmol/L' });
+      } else if (t.kind === 'reading') {
+        tests.push({ testType: 'urine_dipstick', result: v });
+      } else if (v === 'positive' || v === 'negative') {
+        tests.push({ testType: t.type as Exclude<StationRapidTest['testType'], 'urine_dipstick' | 'blood_glucose'>, result: v });
+      }
+    }
+    return tests;
+  };
+
   const send = useMutation({
     mutationFn: async () => {
       const alerts: string[] = [];
@@ -159,26 +202,41 @@ export function TriagePane({ visit, draft, onDraft, doctors, doctorsLoading, now
         triageAlert: alerts.length > 0,
         triageAlerts: alerts,
       };
-      await visitsAPI.completeTriage(idOf(visit), payload);
-
-      // Bedside tests go on the visit after triage; a failure here does not undo the triage.
-      const tests: StationRapidTest[] = [];
-      if (draft.rdt) tests.push({ testType: 'malaria', result: draft.rdt });
-      if (glucose !== null) tests.push({ testType: 'blood_glucose', result: `${glucose} mmol/L`, value: glucose, unit: 'mmol/L' });
+      // Bedside tests are saved first, while the patient is still on this screen. If one fails,
+      // nothing is sent to the doctor yet; the nurse fixes it and presses Send again, and the
+      // tests that already saved are skipped.
+      const tests = buildTests();
       const results = await Promise.allSettled(tests.map((t) => nurseStationService.addRapidTestResult(idOf(visit), t)));
-      return results.filter((r) => r.status === 'rejected').length;
+      const nowSaved: Record<string, true> = {};
+      const failed: string[] = [];
+      results.forEach((r, i) => {
+        if (r.status === 'fulfilled') nowSaved[tests[i].testType] = true;
+        else failed.push(BEDSIDE_TESTS.find((b) => b.type === tests[i].testType)?.label ?? tests[i].testType);
+      });
+      if (Object.keys(nowSaved).length) setSavedTests((prev) => ({ ...prev, ...nowSaved }));
+      if (failed.length) {
+        const reason = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')?.reason;
+        throw new BedsideTestError(`${failed.join(', ')} could not be saved: ${apiErrorMessage(reason, 'try again')}. The patient has not been sent yet.`);
+      }
+
+      await visitsAPI.completeTriage(idOf(visit), payload);
+      return 0;
     },
-    onSuccess: (failedTests) => {
+    onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['visits'] });
       qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] });
       const loud = prio === 'emergency' || prio === 'urgent';
       toast.success(`${name} sent to ${doctor?.name ?? 'the doctor'} as ${prio ? prioLabel(prio).toLowerCase() : 'normal'}.`, {
         description: loud ? 'Emergency and urgent patients go to the top of the doctor’s queue.' : undefined,
       });
-      if (failedTests) toast.error('The bedside test result could not be saved. Add it from the classic triage screen.');
       onDone(idOf(visit));
     },
     onError: (e) => {
+      if (e instanceof BedsideTestError) {
+        toast.error(e.message);
+        qc.invalidateQueries({ queryKey: ['visits'] });
+        return;
+      }
       if (apiErrorStatus(e) === 409) {
         toast.info(apiErrorMessage(e, 'This patient has already been triaged.'));
         qc.invalidateQueries({ queryKey: ['visits'] });
@@ -260,25 +318,79 @@ export function TriagePane({ visit, draft, onDraft, doctors, doctorsLoading, now
             </p>
           </Section>
 
-          <Section title="Bedside tests" description="Optional">
+          <Section
+            title="Bedside tests"
+            description={requestedTests.size ? 'Requested tests are listed first. Enter each result you have.' : 'Optional'}
+          >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="flex flex-col gap-1">
-                <label htmlFor={rdtId} className="text-xs font-medium text-muted-foreground">
-                  Malaria RDT
-                </label>
-                <select
-                  id={rdtId}
-                  value={draft.rdt}
-                  onChange={(e) => onDraft({ rdt: e.target.value as TriageDraft['rdt'] })}
-                  className="h-10 rounded-md border border-input bg-card px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <option value="">Not done</option>
-                  <option value="negative">Negative</option>
-                  <option value="positive">Positive</option>
-                </select>
-              </div>
-              <VitalField label="Blood glucose (mmol/L)" value={draft.glucose} onChange={(v) => onDraft({ glucose: v })} />
+              {orderedTests.map((t) => {
+                const fieldId = `${rdtId}-${t.type}`;
+                const requested = requestedTests.has(t.type);
+                const done = doneOnVisit.get(t.type) ?? (savedTests[t.type] ? 'saved' : undefined);
+                const label = (
+                  <span className="flex items-center gap-1.5">
+                    {t.label}
+                    {requested && <Badge variant={done ? 'success' : 'warning'} className="px-1.5 py-0 text-[10px]">{done ? 'Done' : 'Requested'}</Badge>}
+                  </span>
+                );
+                if (done) {
+                  return (
+                    <div key={t.type} className="flex flex-col gap-1">
+                      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+                      <p className="flex h-10 items-center rounded-md border bg-muted/40 px-2 text-sm capitalize">
+                        {done === 'saved' ? 'Saved' : done}
+                      </p>
+                    </div>
+                  );
+                }
+                if (t.kind === 'glucose') {
+                  return (
+                    <VitalField
+                      key={t.type}
+                      label={requested ? `${t.label} (requested)` : t.label}
+                      value={draft.glucose}
+                      onChange={(v) => onDraft({ glucose: v })}
+                    />
+                  );
+                }
+                if (t.kind === 'reading') {
+                  return (
+                    <div key={t.type} className="flex flex-col gap-1">
+                      <label htmlFor={fieldId} className="text-xs font-medium text-muted-foreground">{label}</label>
+                      <input
+                        id={fieldId}
+                        value={otherTests[t.type] ?? ''}
+                        onChange={(e) => onDraft({ tests: { ...otherTests, [t.type]: e.target.value } })}
+                        placeholder="e.g. protein ++, glucose neg, ketones neg"
+                        maxLength={200}
+                        className="h-10 rounded-md border border-input bg-card px-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    </div>
+                  );
+                }
+                const value = t.type === 'malaria' ? draft.rdt : otherTests[t.type] ?? '';
+                return (
+                  <div key={t.type} className="flex flex-col gap-1">
+                    <label htmlFor={fieldId} className="text-xs font-medium text-muted-foreground">{label}</label>
+                    <select
+                      id={fieldId}
+                      value={value}
+                      onChange={(e) =>
+                        t.type === 'malaria'
+                          ? onDraft({ rdt: e.target.value as TriageDraft['rdt'] })
+                          : onDraft({ tests: { ...otherTests, [t.type]: e.target.value } })
+                      }
+                      className="h-10 rounded-md border border-input bg-card px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <option value="">Not done</option>
+                      <option value="negative">Negative</option>
+                      <option value="positive">Positive</option>
+                    </select>
+                  </div>
+                );
+              })}
             </div>
+            <p className="mt-2 text-xs text-muted-foreground">A test nobody asked for is added to the patient's bill when you save it.</p>
           </Section>
 
           <Section title="Triage note" description="Optional">
@@ -333,7 +445,17 @@ export function TriagePane({ visit, draft, onDraft, doctors, doctorsLoading, now
 
           <Section title="Send to">
             {doctorsLoading && <p className="text-sm text-muted-foreground">Loading doctors…</p>}
-            {!doctorsLoading && doctors.length === 0 && <p className="text-sm text-muted-foreground">No active doctors found.</p>}
+            {!doctorsLoading && doctorsError && (
+              <div role="alert" className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-critical/30 bg-critical/10 px-3 py-2 text-sm text-critical">
+                <span>Could not load the doctor list. Check the connection.</span>
+                {onRetryDoctors && (
+                  <Button variant="outline" className="h-9" onClick={onRetryDoctors}>
+                    Retry
+                  </Button>
+                )}
+              </div>
+            )}
+            {!doctorsLoading && !doctorsError && doctors.length === 0 && <p className="text-sm text-muted-foreground">No active doctors found.</p>}
             <div className="space-y-2" role="group" aria-label="Doctor">
               {doctors.map((d) => {
                 const on = d.id === draft.doctorId;
@@ -365,6 +487,11 @@ export function TriagePane({ visit, draft, onDraft, doctors, doctorsLoading, now
               </p>
             )}
             {!submitted && !ready && <p className="mt-3 text-xs text-muted-foreground">Still needed: {missing.join(', ')}</p>}
+            {requestedNotEntered.length > 0 && (
+              <p className="mt-2 text-xs font-medium text-warning">
+                Requested test{requestedNotEntered.length > 1 ? 's' : ''} with no result yet: {requestedNotEntered.map((t) => t.label).join(', ')}.
+              </p>
+            )}
             <Button
               className={cn('mt-3 h-12 w-full text-base', !ready && 'opacity-60')}
               aria-disabled={!ready || send.isPending}

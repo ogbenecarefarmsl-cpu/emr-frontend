@@ -13,7 +13,7 @@ import { qcAPI } from '@/services/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 export default function QCDataEntry() {
-  const { profile, user } = useAuth();
+  const { profile } = useAuth();
   const { data: machines } = useMachines();
   const queryClient = useQueryClient();
 
@@ -22,23 +22,38 @@ export default function QCDataEntry() {
   const [level, setLevel] = useState<'level_1' | 'level_2' | 'level_3'>('level_1');
   const [value, setValue] = useState('');
   const [lotNumber, setLotNumber] = useState('');
+  const [targetValue, setTargetValue] = useState('');
+  const [targetSd, setTargetSd] = useState('');
 
-  // Fetch QC samples
-  const { data: qcSamples } = useQuery({
+  const machineKey = (m: any) => String(m?._id || m?.id || '');
+
+  // Fetch QC control materials for the machine ({ samples, total })
+  const { data: qcSamples = [], isError: samplesError } = useQuery({
     queryKey: ['qc-samples', selectedMachine],
     queryFn: async () => {
-      const params = selectedMachine ? { machineId: selectedMachine } : {};
-      return await qcAPI.getSamples(params);
-    }
+      const params: any = { limit: 200 };
+      if (selectedMachine) params.machineId = selectedMachine;
+      const payload = await qcAPI.getSamples(params);
+      return (Array.isArray(payload) ? payload : payload?.samples || []) as any[];
+    },
   });
 
-  // Fetch recent QC results
-  const { data: recentResults } = useQuery({
+  // Fetch recent QC results ({ results, total })
+  const { data: recentResults = [], isError: resultsError } = useQuery({
     queryKey: ['qc-results', selectedMachine],
     queryFn: async () => {
-      return await qcAPI.getResults({ limit: 20 });
-    }
+      const payload = await qcAPI.getResults({ limit: 20 });
+      return (Array.isArray(payload) ? payload : payload?.results || []) as any[];
+    },
   });
+
+  const existingControl = qcSamples.find(
+    (s: any) =>
+      String(s.machineId?._id || s.machineId || '') === selectedMachine &&
+      String(s.testCode || '').toUpperCase() === testCode &&
+      s.level === level &&
+      (!lotNumber || (s.lotNumber || '') === lotNumber),
+  );
 
   // Add QC result
   const addResult = useMutation({
@@ -46,38 +61,47 @@ export default function QCDataEntry() {
       if (!selectedMachine || !testCode || !value) {
         throw new Error('Please fill all required fields');
       }
+      if (Number.isNaN(parseFloat(value))) {
+        throw new Error('QC value must be a number');
+      }
 
-      // Find or create QC sample
-      let qcSample = qcSamples?.find((s: any) => 
-        s.machineId === selectedMachine && 
-        s.testCode === testCode && 
-        s.level === level
-      );
-
+      let qcSample: any = existingControl;
       if (!qcSample) {
+        const target = targetValue.trim() ? parseFloat(targetValue) : undefined;
+        const sd = targetSd.trim() ? parseFloat(targetSd) : undefined;
+        if ((target !== undefined && Number.isNaN(target)) || (sd !== undefined && Number.isNaN(sd))) {
+          throw new Error('Target and SD must be numbers');
+        }
         qcSample = await qcAPI.createSample({
           machineId: selectedMachine,
           testCode,
+          testName: testCode,
           level,
-          lotNumber: lotNumber || undefined
+          ...(lotNumber.trim() ? { lotNumber: lotNumber.trim() } : {}),
+          ...(target !== undefined ? { targetValue: target } : {}),
+          ...(sd !== undefined ? { targetSd: sd } : {}),
         });
       }
 
-      // Add result
+      const qcSampleId = qcSample?._id || qcSample?.id;
+      if (!qcSampleId) throw new Error('Could not create the QC control');
+
       await qcAPI.createResult({
-        qcSampleId: qcSample.id,
-        value: parseFloat(value),
-        testedBy: user?.id
+        qcSampleId,
+        testCode,
+        value: String(value).trim(),
       });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['qc-results'] });
       queryClient.invalidateQueries({ queryKey: ['qc-samples'] });
+      queryClient.invalidateQueries({ queryKey: ['qc', 'recent-failures'] });
       setValue('');
       toast.success('QC result recorded');
     },
     onError: (error: any) => {
-      toast.error(error.message || 'Failed to record QC result');
+      const msg = error?.response?.data?.message;
+      toast.error((Array.isArray(msg) ? msg.join(', ') : msg) || error.message || 'Failed to record QC result');
     }
   });
 
@@ -101,8 +125,8 @@ export default function QCDataEntry() {
                   <SelectValue placeholder="Select machine" />
                 </SelectTrigger>
                 <SelectContent>
-                  {machines?.map(machine => (
-                    <SelectItem key={machine.id} value={machine.id}>
+                  {machines?.map((machine: any) => (
+                    <SelectItem key={machineKey(machine)} value={machineKey(machine)}>
                       {machine.name}
                     </SelectItem>
                   ))}
@@ -153,6 +177,29 @@ export default function QCDataEntry() {
               />
             </div>
 
+            {existingControl ? (
+              <p className="text-xs text-muted-foreground">
+                Control {existingControl.lotNumber ? `lot ${existingControl.lotNumber}` : ''}
+                {existingControl.targetValue != null
+                  ? ` · target ${existingControl.targetValue}${existingControl.targetSd != null ? ` ± ${existingControl.targetSd} SD` : ''}`
+                  : ' · no target set'}
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-2">
+                  <Label>Target mean</Label>
+                  <Input type="number" step="0.01" value={targetValue} onChange={(e) => setTargetValue(e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label>1 SD</Label>
+                  <Input type="number" step="0.01" value={targetSd} onChange={(e) => setTargetSd(e.target.value)} />
+                </div>
+                <p className="col-span-2 text-xs text-muted-foreground">
+                  New control: set the target and SD so runs can be checked against Westgard 1-2s / 1-3s.
+                </p>
+              </div>
+            )}
+
             <Button
               className="w-full"
               onClick={() => addResult.mutate()}
@@ -185,23 +232,27 @@ export default function QCDataEntry() {
                   </tr>
                 </thead>
                 <tbody>
-                  {recentResults?.map((result: any) => {
-                    const machine = machines?.find((m: any) => m.id === result.qcSample?.machineId);
+                  {recentResults.map((result: any) => {
+                    const control = typeof result.qcSampleId === 'object' ? result.qcSampleId : null;
+                    const machine = machines?.find(
+                      (m: any) => machineKey(m) === String(control?.machineId?._id || control?.machineId || ''),
+                    );
+                    const tester = typeof result.testedBy === 'object' ? result.testedBy?.fullName : null;
                     return (
-                      <tr key={result.id}>
+                      <tr key={result._id || result.id}>
                         <td className="text-sm">
-                          {new Date(result.testedAt).toLocaleTimeString()}
+                          {new Date(result.testedAt || result.createdAt).toLocaleString()}
                         </td>
                         <td>{machine?.name || 'Unknown'}</td>
-                        <td className="font-mono">{result.qcSample?.testCode}</td>
+                        <td className="font-mono">{control?.testCode || result.testCode}</td>
                         <td>
                           <Badge variant="outline">
-                            {result.qcSample?.level?.replace('_', ' ')}
+                            {control?.level?.replace('_', ' ')}
                           </Badge>
                         </td>
                         <td className="font-mono font-semibold">{result.value}</td>
                         <td>
-                          {result.isInRange === null ? (
+                          {result.isInRange === null || result.isInRange === undefined ? (
                             <Badge variant="outline">No Target</Badge>
                           ) : result.isInRange ? (
                             <div className="flex items-center gap-1 text-status-normal">
@@ -211,17 +262,24 @@ export default function QCDataEntry() {
                           ) : (
                             <div className="flex items-center gap-1 text-status-critical">
                               <XCircle className="w-4 h-4" />
-                              <span className="text-sm">Out of Range</span>
+                              <span className="text-sm">Out of Range{result.flags?.length ? ` (${result.flags.join(', ')})` : ''}</span>
                             </div>
                           )}
                         </td>
                         <td className="text-sm text-muted-foreground">
-                          {result.testedBy || 'System'}
+                          {tester || 'Unknown'}
                         </td>
                       </tr>
                     );
                   })}
-                  {(!recentResults || recentResults.length === 0) && (
+                  {(samplesError || resultsError) && (
+                    <tr>
+                      <td colSpan={7} className="text-center py-4 text-status-critical text-sm">
+                        Could not load QC data. Refresh before relying on this list.
+                      </td>
+                    </tr>
+                  )}
+                  {!resultsError && recentResults.length === 0 && (
                     <tr>
                       <td colSpan={7} className="text-center py-8 text-muted-foreground">
                         No QC results recorded

@@ -26,11 +26,28 @@ export default function InventoryManagement() {
   const [searchTerm, setSearchTerm] = useState('');
   const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
 
-  const { data: medications = [], isLoading, refetch, isFetching } = useQuery({
+  const { data: rawMedications = [], isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['medications', 'caf-inventory'],
     queryFn: () => medicationService.findAll(),
     staleTime: 30 * 1000,
   });
+
+  // Active items only, one row per product: a local copy of a CAF product (same
+  // cafProductId or name) is not listed or counted twice. CAF entries come first.
+  const medications = useMemo(() => {
+    const seen = new Set<string>();
+    const out: any[] = [];
+    for (const m of rawMedications as any[]) {
+      if (m?.isActive === false) continue;
+      const keys = [m.cafProductId, m.isCafSourced || m.__cafProduct ? m._id : null, String(m.name || '').toLowerCase().trim()]
+        .filter(Boolean)
+        .map(String);
+      if (keys.some((k) => seen.has(k))) continue;
+      keys.forEach((k) => seen.add(k));
+      out.push(m);
+    }
+    return out;
+  }, [rawMedications]);
 
   const { data: cafStatus } = useQuery({
     queryKey: ['medications', 'my-caf-status'],
@@ -155,7 +172,7 @@ export default function InventoryManagement() {
         >
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs text-muted-foreground">Low Stock (&le; 10 units)</p>
+              <p className="text-xs text-muted-foreground">At or below reorder level (10 if not set)</p>
               <p className={cn('text-2xl font-bold mt-0.5', lowStock.length > 0 && 'text-amber-600')}>
                 {lowStock.length}
               </p>
@@ -211,6 +228,17 @@ export default function InventoryManagement() {
         {isLoading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+          </div>
+        ) : isError ? (
+          <div className="flex flex-col items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+            <AlertTriangle className="w-5 h-5 text-amber-600" />
+            <p>
+              Could not load stock:{' '}
+              {(error as any)?.response?.data?.message || (error as any)?.message || 'check the connection'}
+            </p>
+            <Button size="sm" variant="outline" onClick={() => refetch()}>
+              Try again
+            </Button>
           </div>
         ) : (
           <Table>

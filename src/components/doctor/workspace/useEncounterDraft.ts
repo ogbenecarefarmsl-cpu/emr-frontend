@@ -10,21 +10,51 @@ export type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
  */
 const draftCache = new Map<string, NoteDraft>();
 
+/**
+ * Last note the server confirmed, with the server's updatedAt for that save. The dashboard copy of
+ * the visit can be up to ~15 s old, so a remount must not rebuild the note from it: that stale text
+ * would then be autosaved over the newer note on the next keystroke.
+ */
+const savedSnapshots = new Map<string, { note: NoteDraft; serverUpdatedAt: number }>();
+
+const timeOf = (value: unknown) => {
+  const t = value ? new Date(value as string).getTime() : NaN;
+  return Number.isFinite(t) ? t : 0;
+};
+
+function rememberSaved(visitId: string, note: NoteDraft, response: Record<string, any> | undefined) {
+  const serverVisit = response?.visit ?? response;
+  savedSnapshots.set(visitId, { note, serverUpdatedAt: timeOf(serverVisit?.updatedAt) || Date.now() });
+}
+
+/** Note to start from on mount: unsaved edits, else the newer of the last save and the visit copy. */
+function initialNote(visitId: string, visit: AnyVisit): NoteDraft {
+  const unsaved = draftCache.get(visitId);
+  if (unsaved) return unsaved;
+  const snapshot = savedSnapshots.get(visitId);
+  if (snapshot && timeOf(visit.updatedAt) <= snapshot.serverUpdatedAt) return snapshot.note;
+  return noteFromVisit(visit);
+}
+
 if (typeof window !== 'undefined') {
-  const clearAllDrafts = () => draftCache.clear();
+  const clearAllDrafts = () => {
+    draftCache.clear();
+    savedSnapshots.clear();
+  };
   window.addEventListener('auth:signed-out', clearAllDrafts);
   window.addEventListener('auth:unauthorized', clearAllDrafts);
 }
 
 export function forgetDraft(visitId: string) {
   draftCache.delete(visitId);
+  savedSnapshots.delete(visitId);
 }
 
 const AUTOSAVE_MS = 1500;
 
 export function useEncounterDraft(visit: AnyVisit, enabled: boolean) {
   const visitId = visitKey(visit);
-  const [note, setNote] = useState<NoteDraft>(() => draftCache.get(visitId) ?? noteFromVisit(visit));
+  const [note, setNote] = useState<NoteDraft>(() => initialNote(visitId, visit));
   const [state, setState] = useState<SaveState>(() => (draftCache.has(visitId) ? 'dirty' : 'idle'));
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +76,8 @@ export function useEncounterDraft(visit: AnyVisit, enabled: boolean) {
     setState('saving');
     const run = encounterService
       .saveDraft(visitId, draftPayload(snapshot))
-      .then(() => {
+      .then((response) => {
+        rememberSaved(visitId, snapshot, response);
         if (latest.current === snapshot) draftCache.delete(visitId);
         setSavedAt(new Date());
         setError(null);
@@ -87,8 +118,12 @@ export function useEncounterDraft(visit: AnyVisit, enabled: boolean) {
     () => () => {
       if (timer.current) window.clearTimeout(timer.current);
       if (pending.current && enabled) {
-        encounterService.saveDraft(visitId, draftPayload(latest.current)).then(
-          () => draftCache.delete(visitId),
+        const finalNote = latest.current;
+        encounterService.saveDraft(visitId, draftPayload(finalNote)).then(
+          (response) => {
+            rememberSaved(visitId, finalNote, response);
+            if (draftCache.get(visitId) === finalNote) draftCache.delete(visitId);
+          },
           () => undefined,
         );
       }

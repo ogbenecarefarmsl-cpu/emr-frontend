@@ -3,14 +3,16 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
-import { usePendingCollectionOrders, useProcessingOrders, useTodayOrders, useCollectOrder } from '@/hooks/useOrders';
+import { usePendingCollectionOrders, useProcessingOrders, useCollectOrder } from '@/hooks/useOrders';
 import { useCriticalResults, usePendingVerificationResults, useVerifyResult } from '@/hooks/useResults';
 import { useCreateSample } from '@/hooks/useSamples';
+import { useTodayLabOrders, computeLabTurnaround } from './labOrderActions';
+import { SampleRejectionDialog } from '@/components/samples/SampleRejectionDialog';
 import { useMachines } from '@/hooks/useMachines';
 import { useRealtimeOrders } from '@/hooks/useRealtimeOrders';
 import { useRealtimeResults } from '@/hooks/useRealtimeResults';
 import { useRealtimePatients } from '@/hooks/useRealtimePatients';
-import api, { visitsAPI } from '@/services/api';
+import api from '@/services/api';
 
 // UI Components
 import { Button } from '@/components/ui/button';
@@ -18,6 +20,16 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { MachineStatusCard } from '@/components/dashboard/MachineStatusCard';
 import { StatTile, StatGrid, Panel, ListRow, EmptyState, StatusDot, type Tone } from '@/components/dashboard/DashboardKit';
@@ -51,8 +63,8 @@ import {
   Timer,
   AlertCircle,
   Send,
-  Printer,
   RefreshCw,
+  XCircle,
   CheckCheck,
   Check,
 } from 'lucide-react';
@@ -70,19 +82,32 @@ export default function LabDashboardPage() {
   // Queries
   const { data: pendingOrders = [], isLoading: pendingLoading, refetch: refetchPending } = usePendingCollectionOrders();
   const { data: processingOrders = [], isLoading: processingLoading, refetch: refetchProcessing } = useProcessingOrders();
-  const { data: todayOrders = [], refetch: refetchToday } = useTodayOrders();
-  const { data: criticalResults = [], refetch: refetchCritical } = useCriticalResults();
-  const { data: pendingVerification = [], refetch: refetchVerification } = usePendingVerificationResults();
+  const { data: todayLabOrders = [] } = useTodayLabOrders();
+  const { data: criticalData } = useCriticalResults();
+  const { data: verificationData } = usePendingVerificationResults();
+  const criticalResults: any[] = criticalData?.results ?? [];
+  const criticalTotal = criticalData?.total ?? 0;
+  const pendingVerification: any[] = verificationData?.results ?? [];
+  const pendingVerificationTotal = verificationData?.total ?? 0;
   const { data: machines = [] } = useMachines();
 
-  const { data: qcResults = [] } = useQuery({
+  // Recent Westgard violations (out-of-range QC runs)
+  const {
+    data: qcData,
+    isError: qcError,
+    isLoading: qcLoading,
+  } = useQuery({
     queryKey: ['qc', 'recent-failures'],
     queryFn: async () => {
-      const res = await api.get('/qc-results?status=fail&limit=5');
-      return res.data || [];
+      const res = await api.get('/qc/results/out-of-range', { params: { limit: 5 } });
+      const payload = res.data;
+      const results = Array.isArray(payload) ? payload : Array.isArray(payload?.results) ? payload.results : [];
+      return { results, total: typeof payload?.total === 'number' ? payload.total : results.length };
     },
     refetchInterval: 5 * 60 * 1000,
   });
+  const qcResults: any[] = qcData?.results ?? [];
+  const qcTotal = qcData?.total ?? 0;
 
   // Mutations
   const collectOrder = useCollectOrder();
@@ -97,7 +122,7 @@ export default function LabDashboardPage() {
   // Sample collection dialog state
   const [collectModalOpen, setCollectModalOpen] = useState(false);
   const [orderToCollect, setOrderToCollect] = useState<any>(null);
-  const [sampleType, setSampleType] = useState('blood_edta');
+  const [tubeOption, setTubeOption] = useState<TubeOptionKey>('blood_edta');
   const [sampleNotes, setSampleNotes] = useState('');
   const [collectedResult, setCollectedResult] = useState<{ sampleId: string; barcode: string } | null>(null);
 
@@ -108,27 +133,21 @@ export default function LabDashboardPage() {
   // Verifying state
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [isBulkVerifying, setIsBulkVerifying] = useState(false);
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
 
-  // Computed metrics
-  const completedToday = useMemo(() => {
-    return Array.isArray(todayOrders) ? todayOrders.filter(o => o.status === 'completed').length : 0;
-  }, [todayOrders]);
+  // Sample rejection (processing queue)
+  const [rejectTarget, setRejectTarget] = useState<any | null>(null);
+  const [findingSampleFor, setFindingSampleFor] = useState<string | null>(null);
+
+  // Computed metrics: today's lab orders, TAT = sample collected -> completed
+  const { completed: completedToday, avgMinutes: avgTurnaround } = useMemo(
+    () => computeLabTurnaround(todayLabOrders),
+    [todayLabOrders],
+  );
 
   const onlineMachines = useMemo(() => {
     return Array.isArray(machines) ? machines.filter(m => m.status === 'online' || m.status === 'processing').length : 0;
   }, [machines]);
-
-  const avgTurnaround = useMemo(() => {
-    if (!Array.isArray(todayOrders)) return null;
-    const completed = todayOrders.filter(o => o.status === 'completed' && o.completedAt && o.createdAt);
-    if (completed.length === 0) return null;
-    const totalMinutes = completed.reduce((sum: number, o: any) => {
-      const start = new Date(o.createdAt).getTime();
-      const end = new Date(o.completedAt).getTime();
-      return sum + (end - start) / (1000 * 60);
-    }, 0);
-    return Math.round(totalMinutes / completed.length);
-  }, [todayOrders]);
 
   // STAT count
   const statCount = useMemo(() => {
@@ -164,10 +183,11 @@ export default function LabDashboardPage() {
   // Filtered verification results
   const filteredVerificationResults = useMemo(() => {
     return (pendingVerification || []).filter((r: any) => {
-      const pName = (r.orders?.patientId?.fullName || r.patientName || '').toLowerCase();
+      const pName = resultPatientName(r).toLowerCase();
       const test = (r.testName || r.testCode || '').toLowerCase();
+      const orderNo = (r.orderId?.orderNumber || '').toLowerCase();
       const q = searchTerm.toLowerCase();
-      return !searchTerm || pName.includes(q) || test.includes(q);
+      return !searchTerm || pName.includes(q) || test.includes(q) || orderNo.includes(q);
     });
   }, [pendingVerification, searchTerm]);
 
@@ -177,19 +197,19 @@ export default function LabDashboardPage() {
     setSampleNotes('');
     setCollectedResult(null);
 
-    // Auto-detect default sample type based on test codes
+    // Auto-detect default tube based on test codes
     const tests = getOrderTests(order);
     const codes = tests.map((t: any) => (t.testCode || t.code || '').toUpperCase());
     if (codes.some((c: string) => c.includes('URINE') || c === 'UA')) {
-      setSampleType('urine_sterile');
+      setTubeOption('urine_sterile');
     } else if (codes.some((c: string) => c.includes('STOOL'))) {
-      setSampleType('stool_container');
+      setTubeOption('stool_container');
     } else if (codes.some((c: string) => c.includes('FBC') || c.includes('CBC') || c.includes('MALARIA'))) {
-      setSampleType('blood_edta');
-    } else if (codes.some((c: string) => c.includes('PT') || c.includes('INR'))) {
-      setSampleType('blood_citrate');
+      setTubeOption('blood_edta');
+    } else if (codes.some((c: string) => c === 'PT' || c.includes('INR') || c.includes('APTT'))) {
+      setTubeOption('blood_citrate');
     } else {
-      setSampleType('blood_plain');
+      setTubeOption('blood_plain');
     }
 
     setCollectModalOpen(true);
@@ -209,16 +229,19 @@ export default function LabDashboardPage() {
       }
 
       // 1. Create sample in inventory/LIS
+      const tube = TUBE_OPTIONS[tubeOption];
       const sample = await createSample.mutateAsync({
         orderId,
         patientId,
-        sampleType,
+        sampleType: tube.sampleType,
+        tubeType: tube.tubeType,
+        notes: sampleNotes.trim() || undefined,
       });
 
       // 2. Mark order status as collected / processing
       await collectOrder.mutateAsync(orderId);
 
-      const sampleBarcode = sample.sampleId || sample.sample_id || `SMP-${Date.now().toString().slice(-6)}`;
+      const sampleBarcode = sample.sampleId || sample.sample_id || 'Not assigned';
       setCollectedResult({
         sampleId: sample._id || sample.id || sampleBarcode,
         barcode: sampleBarcode,
@@ -232,7 +255,8 @@ export default function LabDashboardPage() {
     }
   };
 
-  // Handle single result verification
+  // Handle single result verification. The backend completes the order and
+  // releases the visit to the doctor once the last result is verified.
   const handleVerifySingle = async (result: any) => {
     const resId = result.id || result._id;
     if (!resId) return;
@@ -240,33 +264,7 @@ export default function LabDashboardPage() {
     setVerifyingId(resId);
     try {
       await verifyResult.mutateAsync(resId);
-
-      const orderId = result.orderId?._id || result.orders?._id;
-      const visitId = result.orderId?.visitId || result.orders?.visitId;
-
-      // Check if all results for this order are now verified
-      if (orderId && Array.isArray(pendingVerification)) {
-        const remainingForOrder = pendingVerification.filter((r: any) => {
-          const rOrderId = r.orderId?._id || r.orders?._id;
-          const rId = r.id || r._id;
-          return rOrderId === orderId && rId !== resId;
-        });
-
-        if (remainingForOrder.length === 0 && visitId) {
-          const vid = typeof visitId === 'object' ? visitId?._id : visitId;
-          if (vid) {
-            try {
-              await visitsAPI.resultsReleased(vid);
-              toast.success('All order results verified! Lab report released to doctor.');
-            } catch (e) {
-              console.warn('Could not mark results released on visit:', e);
-            }
-          }
-        }
-      }
-
       toast.success(`${result.testName || result.testCode} verified`);
-      queryClient.invalidateQueries({ queryKey: ['results'] });
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'Failed to verify result');
     } finally {
@@ -274,31 +272,58 @@ export default function LabDashboardPage() {
     }
   };
 
-  // Handle batch verify normal
+  // Results eligible for "Verify all normal": explicitly flagged normal, judged
+  // against a reference range, and not an abnormal qualitative finding.
+  const bulkNormalResults = useMemo(
+    () => (pendingVerification || []).filter(isSafeToBulkVerify),
+    [pendingVerification],
+  );
+
   const handleVerifyAllNormal = async () => {
-    const normalResults = (pendingVerification || []).filter((r: any) => !r.flag || r.flag === 'normal');
-    if (normalResults.length === 0) {
+    setBulkConfirmOpen(false);
+    if (bulkNormalResults.length === 0) {
       toast.info('No pending normal results to batch verify');
       return;
     }
 
     setIsBulkVerifying(true);
     let count = 0;
-    try {
-      for (const res of normalResults) {
-        const id = res.id || res._id;
-        if (id) {
-          await verifyResult.mutateAsync(id);
-          count++;
-        }
+    let failed = 0;
+    for (const res of bulkNormalResults) {
+      const id = res.id || res._id;
+      if (!id) continue;
+      try {
+        await verifyResult.mutateAsync(id);
+        count++;
+      } catch {
+        failed++;
       }
-      toast.success(`Verified ${count} normal lab result(s)`);
-      queryClient.invalidateQueries({ queryKey: ['results'] });
-      queryClient.invalidateQueries({ queryKey: ['orders'] });
+    }
+    setIsBulkVerifying(false);
+    if (count > 0) toast.success(`Verified ${count} normal lab result(s)`);
+    if (failed > 0) toast.error(`${failed} result(s) could not be verified`);
+    queryClient.invalidateQueries({ queryKey: ['results'] });
+    queryClient.invalidateQueries({ queryKey: ['orders'] });
+  };
+
+  // Reject the specimen of an order in processing (needs a redraw)
+  const openRejectForOrder = async (order: any) => {
+    const orderId = getOrderId(order);
+    if (!orderId) return;
+    setFindingSampleFor(orderId);
+    try {
+      const res = await api.get('/samples', { params: { orderId, limit: 20 } });
+      const samples: any[] = Array.isArray(res.data) ? res.data : res.data?.data || [];
+      const active = samples.find((s) => s.status === 'collected' || s.status === 'processing');
+      if (!active) {
+        toast.error('No collected sample on record for this order');
+        return;
+      }
+      setRejectTarget(active);
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Error during batch verification');
+      toast.error(err?.response?.data?.message || 'Could not load the sample for this order');
     } finally {
-      setIsBulkVerifying(false);
+      setFindingSampleFor(null);
     }
   };
 
@@ -310,7 +335,7 @@ export default function LabDashboardPage() {
     setAnalyzerDialogOpen(true);
   };
 
-  const hasCritical = (criticalResults?.length || 0) > 0;
+  const hasCritical = criticalTotal > 0;
 
   return (
     <RoleLayout
@@ -340,7 +365,7 @@ export default function LabDashboardPage() {
                   {statCount > 0 && hasCritical && ' · '}
                   {hasCritical && (
                     <span className="font-medium text-critical">
-                      {criticalResults.length} critical value(s) awaiting review
+                      {criticalTotal} critical value(s) awaiting review
                     </span>
                   )}
                 </p>
@@ -349,7 +374,7 @@ export default function LabDashboardPage() {
             <div className="flex items-center gap-2">
               {hasCritical && (
                 <Button size="sm" variant="destructive" onClick={() => setActiveTab('verification')}>
-                  Review critical values ({criticalResults.length})
+                  Review critical values ({criticalTotal})
                 </Button>
               )}
               {statCount > 0 && (
@@ -397,10 +422,10 @@ export default function LabDashboardPage() {
           />
           <StatTile
             label="To verify"
-            value={pendingVerification?.length || 0}
+            value={pendingVerificationTotal}
             icon={ClipboardCheck}
             tone={hasCritical ? 'critical' : 'default'}
-            hint={hasCritical ? `${criticalResults.length} critical` : 'Stage 3'}
+            hint={hasCritical ? `${criticalTotal} critical` : 'Stage 3'}
             active={activeTab === 'verification'}
             onClick={() => setActiveTab('verification')}
           />
@@ -421,7 +446,7 @@ export default function LabDashboardPage() {
             label="Avg turnaround"
             value={avgTurnaround ? `${avgTurnaround} min` : '—'}
             icon={Timer}
-            hint={`${completedToday} completed today`}
+            hint={`${completedToday} completed today · draw to result`}
           />
         </StatGrid>
 
@@ -471,7 +496,7 @@ export default function LabDashboardPage() {
                 </TabsTrigger>
                 <TabsTrigger value="verification" className="h-7 gap-1.5 text-sm">
                   Verify
-                  <TabCount value={pendingVerification?.length || 0} critical={hasCritical} />
+                  <TabCount value={pendingVerificationTotal} critical={hasCritical} />
                 </TabsTrigger>
                 <TabsTrigger value="analyzers" className="h-7 gap-1.5 text-sm">
                   Analyzers &amp; QC
@@ -623,6 +648,21 @@ export default function LabDashboardPage() {
 
                         <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
                           <Button
+                            variant="ghost"
+                            size="sm"
+                            className="gap-1.5 text-critical hover:text-critical"
+                            disabled={findingSampleFor === orderId}
+                            onClick={() => openRejectForOrder(order)}
+                            title="Reject the specimen (haemolysed, clotted, mislabelled...) and send the order back for a redraw"
+                          >
+                            {findingSampleFor === orderId ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <XCircle className="h-4 w-4" />
+                            )}
+                            Reject sample
+                          </Button>
+                          <Button
                             variant="outline"
                             size="sm"
                             className="gap-1.5"
@@ -654,7 +694,7 @@ export default function LabDashboardPage() {
             <Panel
               title="Verification"
               description="Review critical values before releasing results to doctors"
-              count={filteredVerificationResults.length}
+              count={pendingVerificationTotal}
               flush
               actions={
                 <>
@@ -662,16 +702,16 @@ export default function LabDashboardPage() {
                     variant="outline"
                     size="sm"
                     className="gap-1.5"
-                    disabled={isBulkVerifying || filteredVerificationResults.length === 0}
-                    onClick={handleVerifyAllNormal}
-                    title="Verify every pending result that is within the normal range"
+                    disabled={isBulkVerifying || bulkNormalResults.length === 0}
+                    onClick={() => setBulkConfirmOpen(true)}
+                    title="Review and verify pending results flagged normal against a reference range"
                   >
                     {isBulkVerifying ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
                       <CheckCheck className="h-4 w-4" />
                     )}
-                    Verify all normal
+                    Verify all normal ({bulkNormalResults.length})
                   </Button>
                   <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate('/lab/verify-results')}>
                     Verification desk <ArrowRight className="h-4 w-4" />
@@ -691,10 +731,9 @@ export default function LabDashboardPage() {
                     const resId = result.id || result._id;
                     const isCritical = result.flag === 'critical_high' || result.flag === 'critical_low';
                     const isAbnormal = result.flag === 'high' || result.flag === 'low';
-                    const patientName =
-                      result.orders?.patientId?.fullName ||
-                      result.patientName ||
-                      (result.patient ? `${result.patient.firstName || ''} ${result.patient.lastName || ''}`.trim() : 'Patient');
+                    const patientName = resultPatientName(result) || 'Unknown patient';
+                    const patientCode = result.orderId?.patientId?.patientId;
+                    const orderNo = result.orderId?.orderNumber;
 
                     return (
                       <WorkRow
@@ -706,7 +745,10 @@ export default function LabDashboardPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-sm font-medium text-foreground">{result.testName || result.testCode}</span>
                             <OrderNumber value={result.testCode} plain />
-                            <span className="text-xs text-muted-foreground">{patientName}</span>
+                            <span className="text-xs font-medium text-foreground">{patientName}</span>
+                            {patientCode && <OrderNumber value={patientCode} plain />}
+                            {orderNo && <OrderNumber value={orderNo} />}
+                            {result.status === 'amended' && <Badge variant="warning">Amended – re-verify</Badge>}
                             {isCritical && (
                               <Badge variant="critical" className="gap-1">
                                 <AlertCircle className="h-3 w-3" />
@@ -716,7 +758,7 @@ export default function LabDashboardPage() {
                             {isAbnormal && !isCritical && (
                               <Badge variant="warning">{result.flag === 'high' ? 'High' : 'Low'}</Badge>
                             )}
-                            {!result.flag || result.flag === 'normal' ? <Badge variant="neutral">Normal</Badge> : null}
+                            {result.flag === 'normal' ? <Badge variant="neutral">Normal</Badge> : null}
                           </div>
 
                           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
@@ -817,7 +859,7 @@ export default function LabDashboardPage() {
             <Panel
               title="Quality control"
               description="Recent control violations"
-              count={Array.isArray(qcResults) ? qcResults.length : 0}
+              count={qcTotal}
               flush
               actions={
                 <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate('/lab/qc')}>
@@ -826,27 +868,46 @@ export default function LabDashboardPage() {
               }
             >
               <div className="max-h-64 overflow-y-auto">
-                {Array.isArray(qcResults) && qcResults.length > 0 ? (
-                  qcResults.map((qc: any) => (
-                    <ListRow
-                      key={qc._id || qc.id}
-                      tone="critical"
-                      leading={<AlertCircle className="h-4 w-4 shrink-0 text-critical" />}
-                      title={qc.testName || qc.testCode}
-                      meta={
-                        <>
-                          Lot {qc.lotNumber || 'N/A'} · Expected {qc.expectedValue} · Measured {qc.actualValue} · Recorded{' '}
-                          {new Date(qc.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                        </>
-                      }
-                      trailing={<Badge variant="critical">Violation</Badge>}
-                    />
-                  ))
+                {qcLoading ? (
+                  <LoadingRows label="Loading QC runs" />
+                ) : qcError ? (
+                  <EmptyState
+                    icon={AlertTriangle}
+                    title="QC status unavailable"
+                    description="Could not load QC results. Do not assume controls passed; check QC data entry."
+                    className="py-8"
+                  />
+                ) : qcResults.length > 0 ? (
+                  qcResults.map((qc: any) => {
+                    const control = typeof qc.qcSampleId === 'object' ? qc.qcSampleId : null;
+                    const when = qc.testedAt || qc.createdAt;
+                    return (
+                      <ListRow
+                        key={qc._id || qc.id}
+                        tone="critical"
+                        leading={<AlertCircle className="h-4 w-4 shrink-0 text-critical" />}
+                        title={control?.testName || qc.testCode || control?.testCode || 'QC run'}
+                        meta={
+                          <>
+                            Lot {control?.lotNumber || 'N/A'}
+                            {control?.targetValue != null && <> · Target {control.targetValue}</>}
+                            {' '}· Measured {qc.value}
+                            {when && (
+                              <>
+                                {' '}· {new Date(when).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                              </>
+                            )}
+                          </>
+                        }
+                        trailing={<Badge variant="critical">{qc.flags?.[0] || 'Violation'}</Badge>}
+                      />
+                    );
+                  })
                 ) : (
                   <EmptyState
                     icon={CheckCircle}
                     title="No QC failures"
-                    description="All control runs are within Westgard limits."
+                    description="No out-of-range control runs recorded."
                     className="py-8"
                   />
                 )}
@@ -862,7 +923,7 @@ export default function LabDashboardPage() {
           <DialogHeader>
             <DialogTitle>Record sample draw</DialogTitle>
             <DialogDescription>
-              Record the draw, generate a tube barcode and move the order to processing.
+              Record the draw and get the specimen ID for the tube label.
             </DialogDescription>
           </DialogHeader>
 
@@ -895,20 +956,16 @@ export default function LabDashboardPage() {
                 <div className="space-y-3">
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-foreground">Tube or container</label>
-                    <Select value={sampleType} onValueChange={setSampleType}>
+                    <Select value={tubeOption} onValueChange={(v) => setTubeOption(v as TubeOptionKey)}>
                       <SelectTrigger className="h-9 text-sm">
                         <SelectValue placeholder="Select tube type" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="blood_edta">Whole blood: EDTA (lavender top)</SelectItem>
-                        <SelectItem value="blood_plain">Serum: plain / clot activator (red top)</SelectItem>
-                        <SelectItem value="blood_citrate">Coagulation: sodium citrate (light blue top)</SelectItem>
-                        <SelectItem value="blood_heparin">Plasma: lithium heparin (green top)</SelectItem>
-                        <SelectItem value="blood_fluoride">Glucose: sodium fluoride (grey top)</SelectItem>
-                        <SelectItem value="urine_sterile">Urine: sterile universal container</SelectItem>
-                        <SelectItem value="stool_container">Stool: specimen container</SelectItem>
-                        <SelectItem value="swab_sterile">Swab: sterile transport medium</SelectItem>
-                        <SelectItem value="sputum_sterile">Sputum: wide-mouth sterile cup</SelectItem>
+                        {(Object.keys(TUBE_OPTIONS) as TubeOptionKey[]).map((key) => (
+                          <SelectItem key={key} value={key}>
+                            {TUBE_OPTIONS[key].label}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -928,7 +985,7 @@ export default function LabDashboardPage() {
                   <CheckCircle className="mx-auto h-6 w-6 text-success" />
                   <div>
                     <p className="text-sm font-semibold text-foreground">Sample drawn</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">Barcode label is ready for the tube</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">Label the tube with this specimen ID</p>
                   </div>
                   <div className="rounded-md border bg-card p-3 text-center">
                     <p className="mb-1 text-xs text-muted-foreground">Specimen ID</p>
@@ -963,17 +1020,7 @@ export default function LabDashboardPage() {
               </>
             ) : (
               <div className="flex w-full items-center justify-between gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5"
-                  onClick={() => {
-                    toast.success(`Printing barcode label for ${collectedResult.barcode}`);
-                  }}
-                >
-                  <Printer className="h-4 w-4" />
-                  Print tube label
-                </Button>
+                <p className="text-xs text-muted-foreground">Write or attach this specimen ID on the tube.</p>
                 <Button
                   size="sm"
                   onClick={() => {
@@ -990,6 +1037,50 @@ export default function LabDashboardPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Verify all normal: confirm the exact list first */}
+      <AlertDialog open={bulkConfirmOpen} onOpenChange={setBulkConfirmOpen}>
+        <AlertDialogContent className="max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Verify {bulkNormalResults.length} normal result(s)?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Only results flagged normal against a reference range are included. Abnormal, critical,
+              unflagged, no-range and positive/reactive results must be verified one by one.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <ul className="max-h-64 space-y-1 overflow-y-auto rounded-md border p-2 text-xs">
+            {bulkNormalResults.map((r: any) => (
+              <li key={r._id || r.id} className="flex justify-between gap-3">
+                <span className="truncate">
+                  <span className="font-medium">{resultPatientName(r) || 'Unknown patient'}</span>
+                  {' · '}
+                  {r.testName || r.testCode}
+                </span>
+                <span className="shrink-0 font-mono">
+                  {r.value} {r.unit || ''} <span className="text-muted-foreground">({r.referenceRange})</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleVerifyAllNormal}>Verify these results</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {rejectTarget && (
+        <SampleRejectionDialog
+          open={!!rejectTarget}
+          onOpenChange={(open) => !open && setRejectTarget(null)}
+          sample={rejectTarget}
+          onSuccess={() => {
+            setRejectTarget(null);
+            queryClient.invalidateQueries({ queryKey: ['orders'] });
+            queryClient.invalidateQueries({ queryKey: ['samples'] });
+          }}
+        />
+      )}
+
       {/* Send to analyzer dialog */}
       {analyzerOrder && (
         <SendToAnalyzerDialog
@@ -1002,6 +1093,63 @@ export default function LabDashboardPage() {
       )}
     </RoleLayout>
   );
+}
+
+/* ------------------------------------------------------------------ */
+/* Specimen / verification helpers                                     */
+/* ------------------------------------------------------------------ */
+
+/** Tube choices: specimen type (backend SampleTypeEnum) + container kept separately. */
+const TUBE_OPTIONS = {
+  blood_edta: { label: 'Whole blood: EDTA (lavender top)', sampleType: 'blood', tubeType: 'edta' },
+  blood_plain: { label: 'Serum: plain / clot activator (red top)', sampleType: 'blood', tubeType: 'plain' },
+  blood_citrate: { label: 'Coagulation: sodium citrate (light blue top)', sampleType: 'blood', tubeType: 'citrate' },
+  blood_heparin: { label: 'Plasma: lithium heparin (green top)', sampleType: 'blood', tubeType: 'heparin' },
+  blood_fluoride: { label: 'Glucose: sodium fluoride (grey top)', sampleType: 'blood', tubeType: 'fluoride' },
+  urine_sterile: { label: 'Urine: sterile universal container', sampleType: 'urine', tubeType: 'sterile_container' },
+  stool_container: { label: 'Stool: specimen container', sampleType: 'stool', tubeType: 'stool_container' },
+  swab_sterile: { label: 'Swab: sterile transport medium', sampleType: 'swab', tubeType: 'transport_medium' },
+  sputum_sterile: { label: 'Sputum: wide-mouth sterile cup', sampleType: 'other', tubeType: 'sputum_cup' },
+} as const;
+type TubeOptionKey = keyof typeof TUBE_OPTIONS;
+
+/** Qualitative findings that are never "normal", whatever the flag says. */
+const ABNORMAL_QUALITATIVE_TERMS = [
+  'positive',
+  'detected',
+  'seen',
+  'reactive',
+  'present',
+  'growth',
+  'isolated',
+  'trace',
+  'abnormal',
+];
+const NEGATING_TERMS = ['non-reactive', 'non reactive', 'nonreactive', 'not detected', 'not seen', 'no growth', 'negative', 'absent', 'nil', 'none seen'];
+
+function isAbnormalQualitative(value: unknown): boolean {
+  const text = String(value ?? '').trim().toLowerCase();
+  if (!text) return false;
+  if (!Number.isNaN(Number(text))) return false;
+  // Strip negated phrases first so "Non-Reactive" / "Not detected" are not caught
+  let rest = text;
+  for (const neg of NEGATING_TERMS) rest = rest.split(neg).join(' ');
+  return ABNORMAL_QUALITATIVE_TERMS.some((term) => rest.includes(term)) || /\+/.test(rest);
+}
+
+function isSafeToBulkVerify(result: any): boolean {
+  if (result?.flag !== 'normal') return false;
+  if (!String(result?.referenceRange || '').trim()) return false;
+  if (isAbnormalQualitative(result?.value)) return false;
+  return true;
+}
+
+function resultPatientName(result: any): string {
+  const patient = result?.orderId?.patientId;
+  if (patient && typeof patient === 'object') {
+    return [patient.firstName, patient.lastName].filter(Boolean).join(' ');
+  }
+  return result?.patientName || '';
 }
 
 /* ------------------------------------------------------------------ */

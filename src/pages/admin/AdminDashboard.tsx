@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
 import { useRealtimeOrders } from '@/hooks/useRealtimeOrders';
@@ -37,7 +38,6 @@ import {
   FileText,
   FileSearch,
   Clock,
-  Skull,
   Database,
   Trash2,
   HardDriveDownload,
@@ -83,6 +83,7 @@ type AdminDashboardData = {
     consultationRevenue: number;
     labRevenue: number;
     pharmacyRevenue: number;
+    prescriptionRevenue?: number;
     otherRevenue: number;
     transactionCount: number;
   };
@@ -96,6 +97,9 @@ type AdminDashboardData = {
     expiredCount: number;
     lowStockItems: any[];
     expiredItems: any[];
+  };
+  admissionSummary?: {
+    activeAdmissions: number;
   };
   staffSummary: {
     totalActiveStaff: number;
@@ -113,10 +117,34 @@ function fmtBytes(b: number) {
 }
 
 export default function AdminDashboard() {
-  const { profile, enterDoctorMode } = useAuth();
+  const { profile, enterDoctorMode, selectBranch } = useAuth();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [searchParams] = useSearchParams();
   const [selectedBranchId, setSelectedBranchId] = useState('all');
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState(() => {
+    const tab = searchParams.get('tab');
+    return tab && ['overview', 'operations', 'financials', 'admin_system'].includes(tab) ? tab : 'overview';
+  });
+  const [switchingBranch, setSwitchingBranch] = useState(false);
+  const activeBranchId = profile?.branchId ? String(profile.branchId) : '';
+  const activeBranchName = (branches_: any[]) =>
+    branches_.find((b: any) => String(b._id) === activeBranchId)?.name || 'No branch';
+
+  /** Re-issues the admin's tokens for another branch (POST /auth/select-branch). */
+  const handleSwitchActiveBranch = async (branchId: string) => {
+    if (!branchId || branchId === activeBranchId) return;
+    setSwitchingBranch(true);
+    const { error } = await selectBranch(branchId);
+    setSwitchingBranch(false);
+    if (error) {
+      toast.error(error);
+      return;
+    }
+    toast.success('Active branch switched');
+    setSelectedBranchId(branchId);
+    queryClient.invalidateQueries();
+  };
   const { data: branches = [] } = useAllBranches();
 
   useRealtimeOrders();
@@ -138,9 +166,9 @@ export default function AdminDashboard() {
     navigate('/doctor');
   };
 
-  const { data, isLoading } = useQuery<AdminDashboardData>({
+  const { data, isLoading, isError, error: dashboardError, refetch: refetchDashboard, isFetching: dashboardFetching } = useQuery<AdminDashboardData>({
     queryKey: ['admin', 'dashboard', selectedBranchId],
-    queryFn: () => adminAPI.getDashboard(undefined, selectedBranchId === 'all' ? undefined : selectedBranchId),
+    queryFn: () => adminAPI.getDashboard(undefined, selectedBranchId),
     refetchInterval: 30 * 1000,
     staleTime: 15 * 1000,
   });
@@ -149,20 +177,17 @@ export default function AdminDashboard() {
     queryKey: ['audit-logs', 'recent'],
     queryFn: async () => {
       const res = await api.get('/audit/logs', { params: { limit: 5 } });
-      return res.data?.logs || [];
+      return Array.isArray(res.data?.logs) ? res.data.logs : [];
     },
     refetchInterval: 60 * 1000,
   });
 
-  const { data: failedIntegrationJobs = [], refetch: refetchFailedJobs } = useQuery({
-    queryKey: ['admin', 'integration-jobs', 'failed'],
+  // Integration jobs are scoped server-side to the admin's active branch.
+  const { data: failedIntegrationJobs = [], refetch: refetchFailedJobs, isError: integrationJobsError } = useQuery({
+    queryKey: ['admin', 'integration-jobs', 'failed', activeBranchId],
     queryFn: async () => {
-      try {
-        const res = await api.get('/admin/integration-jobs', { params: { status: 'failed', limit: 50 } });
-        return Array.isArray(res.data) ? res.data : [];
-      } catch {
-        return [];
-      }
+      const res = await api.get('/admin/integration-jobs', { params: { status: 'failed', limit: 50 } });
+      return Array.isArray(res.data) ? res.data : [];
     },
     refetchInterval: 45 * 1000,
   });
@@ -192,17 +217,36 @@ export default function AdminDashboard() {
 
   const retryIntegrationJobsMutation = useMutation({
     mutationFn: async () => {
+      let queued = 0;
+      const failures: string[] = [];
       if (failedLisCount > 0) {
-        await api.post('/orders/retry-failed-lis-sync').catch(() => {});
-      }
-      for (const job of failedIntegrationJobs.slice(0, 15)) {
-        if (job._id) {
-          await api.post(`/admin/integration-jobs/${job._id}/retry`).catch(() => {});
+        try {
+          await api.post('/orders/retry-failed-lis-sync');
+        } catch (err: any) {
+          failures.push(`LIS resync: ${err?.response?.data?.message || err?.message || 'failed'}`);
         }
       }
+      const jobs = failedIntegrationJobs.slice(0, 15);
+      for (const job of jobs) {
+        if (!job._id) continue;
+        try {
+          await api.post(`/admin/integration-jobs/${job._id}/retry`);
+          queued += 1;
+        } catch (err: any) {
+          failures.push(`${job.type || 'job'} ${String(job._id).slice(-6)}: ${err?.response?.data?.message || err?.message || 'failed'}`);
+        }
+      }
+      return { queued, failures, remaining: Math.max(0, failedIntegrationJobs.length - jobs.length) };
     },
-    onSuccess: () => {
-      toast.success('Queued retry for failed LIS / CAF integration jobs');
+    onSuccess: ({ queued, failures, remaining }) => {
+      if (failures.length === 0) {
+        toast.success(`Queued ${queued} job${queued === 1 ? '' : 's'} for retry${remaining ? ` (${remaining} more still failed)` : ''}`);
+      } else {
+        toast.error(`${failures.length} retr${failures.length === 1 ? 'y' : 'ies'} failed, ${queued} queued`, {
+          description: failures.slice(0, 3).join(' · '),
+          duration: 10000,
+        });
+      }
       refetchFailedJobs();
     },
     onError: (err: any) => {
@@ -233,6 +277,7 @@ export default function AdminDashboard() {
   const dept = data?.departmentActivity;
   const inv = data?.inventoryAlerts;
   const staff = data?.staffSummary;
+  const activeAdmissions = data?.admissionSummary?.activeAdmissions;
 
   // Derived metrics
   const inProgress = (s?.visitsInQueue || 0) + (s?.visitsInConsultation || 0);
@@ -263,6 +308,24 @@ export default function AdminDashboard() {
       userName={profile?.fullName}
     >
       <div className="space-y-4">
+        {isError && (
+          <div role="alert" className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2 text-sm">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden />
+              <div>
+                <p className="font-semibold text-destructive">Dashboard figures could not be loaded</p>
+                <p className="text-xs text-muted-foreground">
+                  {(dashboardError as any)?.response?.data?.message || (dashboardError as any)?.message || 'The server did not respond.'} The numbers below are not current.
+                </p>
+              </div>
+            </div>
+            <Button size="sm" variant="outline" className="gap-1" onClick={() => refetchDashboard()} disabled={dashboardFetching}>
+              <RefreshCw className={cn('h-3.5 w-3.5', dashboardFetching && 'animate-spin')} />
+              Retry
+            </Button>
+          </div>
+        )}
+
         {/* Branch scope */}
         <div className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-3 min-w-0">
@@ -270,23 +333,37 @@ export default function AdminDashboard() {
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-foreground">Branch scope</h2>
               <p className="text-xs text-muted-foreground">
-                Showing figures for {selectedBranchId === 'all' ? 'all branches' : 'the selected branch'}
+                Figures: {selectedBranchId === 'all' ? 'all branches' : 'the selected branch'} · Signed in to {activeBranchName(branches)} (integration jobs, audit and new records use this branch)
               </p>
             </div>
           </div>
-          <Select value={selectedBranchId} onValueChange={setSelectedBranchId}>
-            <SelectTrigger className="h-9 w-full text-sm md:w-56">
-              <SelectValue placeholder="Choose branch" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All branches (consolidated)</SelectItem>
-              {branches.map((branch: any) => (
-                <SelectItem key={branch._id} value={branch._id}>
-                  {branch.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Select value={selectedBranchId} onValueChange={setSelectedBranchId}>
+              <SelectTrigger className="h-9 w-full text-sm md:w-56" aria-label="Branch for figures">
+                <SelectValue placeholder="Choose branch" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Figures: all branches</SelectItem>
+                {branches.map((branch: any) => (
+                  <SelectItem key={branch._id} value={branch._id}>
+                    Figures: {branch.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={activeBranchId} onValueChange={handleSwitchActiveBranch} disabled={switchingBranch || branches.length === 0}>
+              <SelectTrigger className="h-9 w-full text-sm md:w-56" aria-label="Switch active branch">
+                <SelectValue placeholder={switchingBranch ? 'Switching…' : 'Switch active branch'} />
+              </SelectTrigger>
+              <SelectContent>
+                {branches.map((branch: any) => (
+                  <SelectItem key={branch._id} value={String(branch._id)}>
+                    Work in: {branch.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
@@ -335,10 +412,10 @@ export default function AdminDashboard() {
               <StatTile label="Visits today" value={s?.totalVisitsToday || 0} icon={Calendar} />
               <StatTile label="New patients" value={s?.newPatientsToday || 0} icon={Users} />
               <StatTile
-                label="Staff on duty"
+                label="Active staff accounts"
                 value={staff?.totalActiveStaff || 0}
                 icon={UserCog}
-                hint="Manage staff and roles"
+                hint="Not a rota — manage staff and roles"
                 onClick={() => navigate('/admin/users')}
               />
             </StatGrid>
@@ -354,7 +431,7 @@ export default function AdminDashboard() {
                 <PipelineStep label="Results ready" value={s?.visitsResultsReady || 0} attention="info" onClick={() => navigate('/admin/results')} />
                 <PipelineStep label="Pharmacy payment due" value={s?.visitsAwaitingPharmacy || 0} attention="warning" onClick={() => navigate('/admin/orders')} />
                 <PipelineStep label="Dispensing" value={s?.visitsAwaitingDispensing || 0} onClick={() => navigate('/pharmacy')} />
-                <PipelineStep label="Doctor review" value={(s?.visitsAwaitingDoctorReview || 0) + (s?.visitsAdmitted || 0)} onClick={() => handleEnterDoctorMode()} />
+                <PipelineStep label="Doctor review" value={(s?.visitsAwaitingDoctorReview || 0) + (s?.visitsAdmitted || 0)} onClick={() => navigate('/admin/patients')} />
                 <PipelineStep label="Completed" value={s?.visitsCompleted || 0} onClick={() => navigate('/admin/patients')} />
               </div>
             </Panel>
@@ -363,7 +440,7 @@ export default function AdminDashboard() {
               <Panel title="Operational alerts" icon={AlertTriangle} flush className="lg:col-span-2">
                 <AlertRow
                   label="Integration failures"
-                  meta={`${failedLisCount} LIS · ${failedCafCount} CAF`}
+                  meta={integrationJobsError ? 'Could not load integration jobs' : `${failedLisCount} LIS · ${failedCafCount} CAF`}
                   count={failedIntegrationJobs.length}
                   severity={failedIntegrationJobs.length > 0 ? 'critical' : 'ok'}
                   cta={failedIntegrationJobs.length > 0 ? 'Retry jobs' : 'Branches & APIs'}
@@ -371,7 +448,7 @@ export default function AdminDashboard() {
                 />
                 <AlertRow
                   label="Pharmacy low stock"
-                  meta="10 units or fewer"
+                  meta="At or below reorder level (10 units if none set)"
                   count={cafLowStockItems.length}
                   severity={cafLowStockItems.length > 0 ? 'warning' : 'ok'}
                   cta="Stock list"
@@ -418,7 +495,7 @@ export default function AdminDashboard() {
               <StatTile label="Lab tests ordered" value={dept?.labOrdersToday || 0} icon={FlaskConical} />
               <StatTile label="Pharmacy orders" value={dept?.pharmacyOrdersToday || 0} icon={Pill} />
               <StatTile label="Prescriptions" value={dept?.prescriptionsToday || 0} icon={FileText} />
-              <StatTile label="Active admissions" value={s?.visitsAdmitted || 0} icon={BedDouble} />
+              <StatTile label="Active admissions" value={activeAdmissions ?? 0} icon={BedDouble} hint="Currently admitted, any admission date" />
             </StatGrid>
 
             <Panel title="Open a workbench">
@@ -556,7 +633,7 @@ export default function AdminDashboard() {
                 <AdminTool icon={FileText} label="Report templates" to="/admin/report-template" navigate={navigate} />
                 <AdminTool icon={Printer} label="Printers" to="/admin/printers" navigate={navigate} />
                 <AdminTool icon={ClipboardList} label="Audit logs" to="/admin/audit-logs" navigate={navigate} />
-                <AdminTool icon={Settings} label="Settings" to="/admin/settings" navigate={navigate} />
+                <AdminTool icon={Settings} label="System settings" to="/admin/settings" navigate={navigate} />
               </div>
             </Panel>
 
@@ -579,7 +656,7 @@ export default function AdminDashboard() {
                     title={log.action || log.event}
                     meta={
                       <>
-                        {log.user?.fullName || log.userName || 'System'} ·{' '}
+                        {log.userId?.fullName || log.user?.fullName || log.newData?.actorEmail || 'System'} ·{' '}
                         {new Date(log.createdAt).toLocaleString([], {
                           month: 'short',
                           day: 'numeric',
@@ -590,7 +667,7 @@ export default function AdminDashboard() {
                       </>
                     }
                     trailing={
-                      (log.resource || log.module) ? <Badge variant="neutral" className="font-mono">{log.resource || log.module}</Badge> : undefined
+                      log.tableName ? <Badge variant="neutral" className="font-mono">{log.tableName}</Badge> : undefined
                     }
                   />
                 ))
@@ -642,7 +719,22 @@ function BackupsCard() {
       toast.success('Backup deleted');
       qc.invalidateQueries({ queryKey: ['admin', 'backup'] });
     },
+    onError: (e: any) => {
+      toast.error(`Delete failed: ${e?.response?.data?.message || e?.message || 'unknown'}`);
+    },
   });
+
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const handleDownload = async (id: string, filename?: string) => {
+    setDownloadingId(id);
+    try {
+      await adminAPI.downloadBackup(id, filename);
+    } catch (e: any) {
+      toast.error(`Download failed: ${e?.response?.status === 404 ? 'backup no longer on server' : e?.message || 'unknown error'}`);
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   const backups = list?.backups || [];
   const visible = showAll ? backups : backups.slice(0, 5);
@@ -655,7 +747,12 @@ function BackupsCard() {
             <HardDriveDownload className="h-4 w-4 text-muted-foreground" aria-hidden />
             Database backups
           </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Runs daily at 02:00 UTC</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {status?.schedule
+              ? `Schedule: ${status.schedule === '0 2 * * *' ? 'daily at 02:00' : `cron ${status.schedule}`} ${status.scheduleTimeZone || 'UTC'}`
+              : 'Schedule loading…'}
+            {' · '}Server disk is wiped on redeploy — download archives off-box.
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -700,7 +797,7 @@ function BackupsCard() {
           <p className="mt-1 font-medium text-foreground tabular-nums">
             {status?.nextScheduledAt
               ? new Date(status.nextScheduledAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
-              : '02:00 UTC'}
+              : '—'}
           </p>
         </div>
         <div>
@@ -734,14 +831,16 @@ function BackupsCard() {
                   {b.documents > 0 ? ` · ${b.documents} docs` : ''}
                 </p>
               </div>
-              <a
-                href={adminAPI.getBackupDownloadUrl(b.id)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-primary hover:bg-muted hover:underline"
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 gap-1 px-2 text-primary"
+                disabled={downloadingId === b.id}
+                onClick={() => handleDownload(b.id, b.filename)}
               >
-                <Download className="h-3.5 w-3.5" /> Download
-              </a>
+                {downloadingId === b.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                Download
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"
@@ -788,7 +887,7 @@ function DangerZone() {
     mutationFn: () => adminAPI.clearTestData('DISABLED'),
     onSuccess: (data) => {
       setResult(data);
-      toast.success(`Cleared ${Object.values(data.deleted).reduce((s, n) => s + n, 0)} records`);
+      toast.success(`Cleared ${Object.values(data.deleted as Record<string, number>).reduce((s: number, n: number) => s + n, 0)} records`);
       queryClient.invalidateQueries();
     },
     onError: (err: any) => {
@@ -809,12 +908,12 @@ function DangerZone() {
       <div className="flex items-center justify-between gap-3 border-b border-destructive/20 px-4 py-3">
         <div className="min-w-0">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-destructive">
-            <Skull className="h-4 w-4" aria-hidden />
+            <AlertTriangle className="h-4 w-4" aria-hidden />
             Danger zone
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">Destructive operations safeguard policy</p>
         </div>
-        <Badge variant="warning">Claude review required</Badge>
+        <Badge variant="neutral">Bulk delete disabled</Badge>
       </div>
       <div className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between">
         <div className="flex-1">
@@ -826,8 +925,8 @@ function DangerZone() {
             Bulk deletion is disabled per AGENTS.md policy. Use this preview to audit transactional records.
           </p>
         </div>
-        <Button variant="destructive" size="sm" onClick={() => setOpen(true)}>
-          <Trash2 className="w-4 h-4 mr-1.5" />
+        <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+          <Database className="w-4 h-4 mr-1.5" />
           Preview data counts
         </Button>
       </div>
@@ -836,7 +935,7 @@ function DangerZone() {
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-destructive">
-              <Skull className="w-5 h-5" />
+              <AlertTriangle className="w-5 h-5" />
               Clear all test data disabled
             </DialogTitle>
             <DialogDescription>

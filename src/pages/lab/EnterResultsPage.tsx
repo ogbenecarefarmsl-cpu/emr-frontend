@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
-import { useProcessingOrders, useUpdateOrder } from '@/hooks/useOrders';
-import { useCreateResult, useCreateBulkResults, useResults } from '@/hooks/useResults';
+import { useProcessingOrders } from '@/hooks/useOrders';
+import { useCompleteLabOrder } from './labOrderActions';
+import api from '@/services/api';
+import { useCreateBulkResults, useResults } from '@/hooks/useResults';
 import { useAllTests } from '@/hooks/useTestCatalog';
 import { useWebSocket } from '@/context/WebSocketContext';
 import { Button } from '@/components/ui/button';
@@ -311,8 +314,10 @@ export default function EnterResultsPage() {
   const { data: processingOrders, isLoading } = useProcessingOrders();
   const { data: testCatalog } = useAllTests(); // Use ALL tests, not just active ones
   const { socket } = useWebSocket();
-  const updateOrder = useUpdateOrder();
-  const createResult = useCreateResult();
+  const completeOrder = useCompleteLabOrder();
+  const [searchParams] = useSearchParams();
+  const preselectOrderId = searchParams.get('order');
+  const preselectHandled = useRef(false);
   const createBulkResults = useCreateBulkResults();
 
   const searchRef = useRef<HTMLInputElement>(null);
@@ -382,8 +387,35 @@ export default function EnterResultsPage() {
     return selectedOrder.id || (selectedOrder as any)._id;
   }, [selectedOrder?.id, (selectedOrder as any)?._id]);
 
+  // Preselect the order passed as ?order=<id> (e.g. "Enter results" on the dashboard)
+  useEffect(() => {
+    if (preselectHandled.current || !preselectOrderId || !Array.isArray(processingOrders)) return;
+    const match = processingOrders.find(
+      (o: any) => o.id === preselectOrderId || o._id === preselectOrderId,
+    );
+    preselectHandled.current = true;
+    if (match) {
+      setSelectedOrder(match);
+    } else {
+      toast.info('That order is no longer waiting for results');
+    }
+  }, [preselectOrderId, processingOrders]);
+
   // Fetch saved results from database for the selected order
   const { data: savedResults } = useResults(selectedOrderId || undefined);
+
+  // Saved results that are verified/amended are locked: change them via Amend on the report
+  const lockedTestCodes = useMemo(() => {
+    const locked = new Set<string>();
+    if (Array.isArray(savedResults)) {
+      for (const r of savedResults as any[]) {
+        if (r?.status === 'verified' || r?.status === 'amended') {
+          locked.add(r.testCode || r.test_code);
+        }
+      }
+    }
+    return locked;
+  }, [savedResults]);
 
   // Memoize the order tests to prevent infinite loops
   const selectedOrderTests = useMemo(() => {
@@ -819,8 +851,27 @@ export default function EnterResultsPage() {
       const entries = Object.values(resultEntries);
 
       // Filter out entries without values (important for urinalysis where not all tests are filled)
-      const entriesWithValues = entries.filter(entry => 
-        entry?.value?.toString().trim() !== ''
+      // and results already verified (those can only change through Amend).
+      const savedValueByCode = new Map<string, string>(
+        (Array.isArray(savedResults) ? (savedResults as any[]) : []).map((r: any) => [
+          r.testCode || r.test_code,
+          String(r.value ?? ''),
+        ]),
+      );
+      const changedLocked = entries.filter(
+        (entry) =>
+          lockedTestCodes.has(entry?.testCode) &&
+          String(entry?.value ?? '').trim() !== (savedValueByCode.get(entry.testCode) || '').trim(),
+      );
+      if (changedLocked.length > 0) {
+        toast.error(
+          `${changedLocked.map((e) => e.testCode).join(', ')} already verified. Use Amend on the lab report to change a verified result.`,
+        );
+        setIsSubmitting(false);
+        return;
+      }
+      const entriesWithValues = entries.filter(entry =>
+        entry?.value?.toString().trim() !== '' && !lockedTestCodes.has(entry.testCode)
       );
 
       if (entriesWithValues.length === 0) {
@@ -852,7 +903,8 @@ export default function EnterResultsPage() {
           value: normalizedValue,
           unit: normalizedUnit || undefined,
           referenceRange: normalizedReferenceRange || undefined,
-          flag: entry.flag,
+          // 'no_range' is a UI-only flag; let the server compute the flag
+          flag: entry.flag === 'no_range' ? undefined : entry.flag,
           panelCode: entry.panelCode || undefined,
           panelName: entry.panelName || undefined,
           category: entry.category || undefined,
@@ -899,21 +951,9 @@ export default function EnterResultsPage() {
       // Create all results in one bulk operation (much faster!)
       await createBulkResults.mutateAsync(resultsToCreate);
 
-      // Update order status if all tests have results
-      const orderTests = selectedOrderTests;
-      if (entriesWithValues.length >= orderTests.length) {
-        await updateOrder.mutateAsync({
-          id: orderId,
-          updates: { status: 'completed' },
-        });
-      } else {
-        await updateOrder.mutateAsync({
-          id: orderId,
-          updates: { status: 'processing' },
-        });
-      }
-
-      toast.success('Results submitted successfully');
+      // Results are saved as PRELIMINARY. The order completes and the doctor is
+      // notified when the last result is verified (Verify step), not here.
+      toast.success('Results saved. They go to the doctor after verification.');
       localStorage.removeItem(getDraftStorageKey(orderId));
       setShowConfirmModal(false);
       setResultEntries({});
@@ -929,15 +969,35 @@ export default function EnterResultsPage() {
     }
   };
 
-  // Mark an order as completed (removes from processing queue)
+  // Close an order without results for every ordered test (e.g. test not
+  // performed). Unverified results must be verified first, so nothing reaches
+  // the doctor unverified.
   const handleCompleteOrder = async (orderId: string) => {
     if (!orderId) return;
 
     try {
-      await updateOrder.mutateAsync({
-        id: orderId,
-        updates: { status: 'completed' },
-      });
+      const res = await api.get('/results', { params: { orderId, limit: 1000 } });
+      const rows: any[] = Array.isArray(res.data) ? res.data : res.data?.results || [];
+      const unverified = rows.filter(
+        (r) => r.status === 'preliminary' || (r.status === 'amended' && !r.verifiedAt),
+      );
+      if (unverified.length > 0) {
+        toast.error(
+          `${unverified.length} result(s) on this order are not verified yet. Verify them first; the order completes automatically.`,
+        );
+        return;
+      }
+      const orderRow: any = (processingOrders || []).find((o: any) => o.id === orderId || o._id === orderId);
+      const orderedCount = Number((orderRow?.order_tests || orderRow?.tests || []).length) || 0;
+      const missing = Math.max(orderedCount - rows.length, 0);
+      const ok = window.confirm(
+        missing > 0
+          ? `Complete this order with ${missing} test(s) not resulted? The doctor will see only the verified results.`
+          : 'Mark this order as completed?',
+      );
+      if (!ok) return;
+
+      await completeOrder.mutateAsync(orderId);
       toast.success('Order marked as completed');
 
       // If the completed order was selected, clear the selection
