@@ -54,6 +54,66 @@ export function useUsers() {
   });
 }
 
+export interface StaffUser {
+  id: string;
+  email: string;
+  fullName: string;
+  department?: string | null;
+  branchId?: string | null;
+  roles: AppRole[];
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface StaffFilters {
+  page: number;
+  limit: number;
+  search?: string;
+  role?: string;
+  branchId?: string;
+  status?: string;
+}
+
+export interface StaffPage {
+  users: StaffUser[];
+  total: number;
+  page: number;
+  totalPages: number;
+  counts?: { all: number; active: number; inactive: number; byRole: Record<string, number> };
+}
+
+/** One page of staff, filtered on the server (Staff & Roles page). */
+export function usePagedUsers(filters: StaffFilters) {
+  const params: Record<string, string | number> = { page: filters.page, limit: filters.limit };
+  if (filters.search?.trim()) params.search = filters.search.trim();
+  if (filters.role && filters.role !== 'all') params.role = filters.role;
+  if (filters.branchId && filters.branchId !== 'all') params.branchId = filters.branchId;
+  if (filters.status && filters.status !== 'all') params.status = filters.status;
+  return useQuery({
+    queryKey: ['users', 'page', params],
+    placeholderData: (prev) => prev,
+    queryFn: async (): Promise<StaffPage> => {
+      const res = await usersAPI.getAll(params);
+      return {
+        users: (Array.isArray(res?.users) ? res.users : []).map((u: any) => ({
+          id: u.id,
+          email: u.email,
+          fullName: u.fullName,
+          department: u.department ?? null,
+          branchId: u.branchId ?? null,
+          roles: (u.roles || []) as AppRole[],
+          isActive: u.isActive !== false,
+          createdAt: u.createdAt,
+        })),
+        total: Number(res?.total) || 0,
+        page: Number(res?.page) || filters.page,
+        totalPages: Math.max(1, Number(res?.totalPages) || 1),
+        counts: res?.counts,
+      };
+    },
+  });
+}
+
 export function useAssignRole() {
   const queryClient = useQueryClient();
   
