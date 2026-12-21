@@ -106,7 +106,7 @@ export function DoctorPrescriptionModal({
               <p className="mt-0.5 truncate text-xs text-muted-foreground">
                 {patientName}
                 {patientId ? ` · ${patientId}` : ''}
-                <span className="hidden sm:inline"> · Qty = bottle/card/strip · reception prices</span>
+                <span className="hidden sm:inline"> · You set the regimen; the dispenser picks the packaging</span>
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -262,45 +262,15 @@ export function DoctorPrescriptionModal({
                             Check dose, how often and days match the instructions — they set the quantity and the nurses' dose times.
                           </p>
 
-                          <div className="mt-2 flex flex-wrap items-end justify-between gap-3 rounded-lg border border-slate-200 bg-white px-2.5 py-2">
-                            <div>
-                              <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">
-                                Qty to dispense
-                              </p>
-                              <div className="mt-1 flex items-center gap-1.5">
-                                <Input
-                                  type="number"
-                                  min={1}
-                                  step={1}
-                                  value={item.quantity ?? 1}
-                                  onChange={(e) => {
-                                    const raw = Number(e.target.value);
-                                    // CAF catalogue units (bottle/card/strip) are whole
-                                    // containers; the API rejects fractional dispense.
-                                    const next = item.isCafSourced ? Math.floor(raw) : raw;
-                                    onUpdateItem(index, 'quantity', Math.max(1, next || 1));
-                                  }}
-                                  className="h-8 w-20 bg-white text-sm"
-                                />
-                                <span className="text-xs font-medium text-slate-700">
-                                  {item.baseUnit || 'unit'}
-                                </span>
-                                {item.isCafSourced && (
-                                  <Badge
-                                    variant="outline"
-                                    className="border-purple-200 bg-purple-50 text-[10px] text-purple-700"
-                                  >
-                                    catalogue unit
-                                  </Badge>
-                                )}
-                              </div>
-                            </div>
-                            <p className="pb-1 text-right text-[10px] text-muted-foreground">
-                              {item.dosesPerDay ?? 1}×/day · {item.durationDays ?? 1} days
-                              <br />
-                              Dispensary hands over this many {item.baseUnit || 'units'}
-                            </p>
-                          </div>
+                          <p className="mt-2 rounded-md bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600">
+                            Billing estimate: <span className="font-medium tabular-nums text-slate-800">{item.quantity ?? 1} {item.baseUnit || 'unit'}{Number(item.quantity ?? 1) === 1 ? '' : 's'}</span>
+                            {Number(item.unitPrice) > 0 && (
+                              <span className="tabular-nums"> · about Le {(Number(item.unitPrice) * Number(item.quantity ?? 1)).toLocaleString()}</span>
+                            )}
+                            <span className="block text-[10px] text-muted-foreground">
+                              Worked out from the dose, times a day and days. The dispenser chooses cards or loose tablets.
+                            </span>
+                          </p>
 
                           <details className="group mt-2">
                             <summary className="cursor-pointer select-none text-[10px] text-muted-foreground hover:text-slate-700">

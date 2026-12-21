@@ -1000,7 +1000,6 @@ export default function DoctorDashboard() {
           instructions: item.instructions?.trim() || undefined,
           pharmacistNote: item.pharmacistNote?.trim() || undefined,
         })),
-        totalAmount: 0,
       };
       if (selectedVisit) {
         payload.visitId = selectedVisit._id || selectedVisit.id;
@@ -1036,7 +1035,6 @@ export default function DoctorDashboard() {
           instructions: item.instructions?.trim() || undefined,
           pharmacistNote: item.pharmacistNote?.trim() || undefined,
         })),
-        totalAmount: 0,
       });
     },
     onSuccess: () => {

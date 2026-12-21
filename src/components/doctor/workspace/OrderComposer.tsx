@@ -154,7 +154,6 @@ export function OrderComposer({ visit, kind, onClose, onEncounterClosed, onPlanS
       prescriptionService.create({
         patientId: patientMongoId,
         visitId,
-        totalAmount: 0,
         items: rxItems.map(({ unitPrice: _u, sellMode: _s, packSizes: _p, baseUnit, computedQuantity, quantityTouched: _q, isControlled: _c, requiresPrescription: _r, __cafProduct: _caf, isCafSourced: _cafSrc, ...item }) => ({
           ...item,
           quantity: Math.max(1, Number(item.quantity || computedQuantity || computeMedicationQuantity(item, { baseUnit }) || 1)),
