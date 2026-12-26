@@ -38,6 +38,8 @@ interface SyncState {
   isOnline: boolean;
   /** Can we reach the backend API? */
   isApiReachable: boolean;
+  /** False until the first server check has finished. */
+  hasCheckedApi: boolean;
   /** Is a sync currently running? */
   isSyncing: boolean;
   /** Number of queued offline mutations */
@@ -57,6 +59,7 @@ interface SyncState {
 const SyncContext = createContext<SyncState>({
   isOnline: navigator.onLine,
   isApiReachable: false,
+  hasCheckedApi: false,
   isSyncing: false,
   pendingCount: 0,
   lastSyncedAt: null,
@@ -76,6 +79,8 @@ const SYNC_INTERVAL = 60_000;   // full data pull every 60 s
 export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [isApiReachable, setIsApiReachable] = useState(false);
+  const [hasCheckedApi, setHasCheckedApi] = useState(false);
+  const [isSignedIn, setIsSignedIn] = useState(() => !!getAccessToken());
   const [isSyncing, setIsSyncing] = useState(false);
   // Offline write queue is gone; kept in the context shape for existing consumers.
   const pendingCount = 0;
@@ -112,17 +117,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
   // ── Ping the API to verify reachability ────────────────────────
   const pingApi = useCallback(async () => {
-    const token = getAccessToken();
-    if (!token) {
-      setIsApiReachable(false);
-      setConnectionMode('offline');
-      return false;
-    }
-
-    const requestConfig = {
-      timeout: 5_000,
-      headers: { Authorization: `Bearer ${token}` },
-    };
+    // /health is public, so the login page can check the server too.
+    setIsSignedIn(!!getAccessToken());
+    const requestConfig = { timeout: 5_000 };
 
     // 1. Try the configured API URL
     if (!isInsecureTarget(API_BASE_URL)) {
@@ -163,14 +160,14 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    pingApi();
+    pingApi().finally(() => setHasCheckedApi(true));
     const id = setInterval(pingApi, PING_INTERVAL);
     return () => clearInterval(id);
   }, [pingApi]);
 
   // ── Pull remote data into IndexedDB ────────────────────────────
   const pullData = useCallback(async () => {
-    if (syncLock.current) return;
+    if (syncLock.current || !getAccessToken()) return;
     syncLock.current = true;
     setIsSyncing(true);
     const now = Date.now();
@@ -278,16 +275,16 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
   // ── Sync loop ──────────────────────────────────────────────────
   useEffect(() => {
-    if (!isApiReachable) return;
+    if (!isApiReachable || !isSignedIn) return;
 
-    // Immediately sync on becoming reachable
+    // Immediately sync on becoming reachable or signing in
     pullData();
 
     const pullId = setInterval(pullData, SYNC_INTERVAL);
     return () => {
       clearInterval(pullId);
     };
-  }, [isApiReachable, pullData]);
+  }, [isApiReachable, isSignedIn, pullData]);
 
   const syncNow = useCallback(async () => {
     const reachable = await pingApi();
@@ -329,6 +326,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       value={{
         isOnline,
         isApiReachable,
+        hasCheckedApi,
         isSyncing,
         pendingCount,
         lastSyncedAt,

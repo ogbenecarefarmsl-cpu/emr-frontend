@@ -10,7 +10,7 @@ import {
 
 export function ConnectionStatus() {
   const { isConnected } = useWebSocket();
-  const { isOnline, isApiReachable, isSyncing, pendingCount, lastSyncedAt, syncNow, connectionMode, lanBackendUrl } = useSync();
+  const { isOnline, isApiReachable, hasCheckedApi, isSyncing, pendingCount, lastSyncedAt, syncNow, connectionMode, lanBackendUrl } = useSync();
 
   const getStatusInfo = () => {
     if (isSyncing)
@@ -31,6 +31,7 @@ export function ConnectionStatus() {
   // The header already says "Online". Float a badge only when there is a problem or unsynced work.
   const healthy = !isSyncing && connectionMode !== 'lan-only' && isOnline && isApiReachable;
   if (healthy && pendingCount === 0) return null;
+  if (isOnline && !hasCheckedApi) return null;
 
   return (
     <div data-connection-badge className="fixed bottom-4 right-4 z-50 flex items-center gap-2 no-print">
