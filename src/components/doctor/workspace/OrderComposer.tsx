@@ -9,7 +9,8 @@ import { DoctorRdtOrderModal, DOCTOR_RDT_CATALOG, type SelectedRdtsState } from 
 import { DoctorPrescriptionModal, type PrescriptionModalItem } from '@/components/doctor/modals/DoctorPrescriptionModal';
 import { DoctorReferralModal } from '@/components/doctor/modals/DoctorReferralModal';
 import { DoctorAdmissionModal } from '@/components/doctor/modals/DoctorAdmissionModal';
-import { TreatmentPlanBuilder } from '@/pages/shared/TreatmentPlanBuilder';
+import { ProcedureModal } from '@/components/doctor/modals/ProcedureModal';
+import { NurseInstructionModal } from '@/components/doctor/modals/NurseInstructionModal';
 import { admissionsAPI, doctorsAPI, ordersAPI, visitsAPI } from '@/services/api';
 import { prescriptionService } from '@/services/prescriptionService';
 import { medicationService } from '@/services/medicationService';
@@ -29,7 +30,7 @@ import { allergyMatch as matchDrugAllergy } from '@/lib/drugSafety';
 import { patientAllergyList } from '@/lib/drugSafety';
 import { visitKey, visitPatientName, type AnyVisit } from './encounterUtils';
 
-export type OrderKind = 'prescription' | 'lab' | 'rdt' | 'plan' | 'referral' | 'admission';
+export type OrderKind = 'prescription' | 'lab' | 'rdt' | 'procedure' | 'instruction' | 'referral' | 'admission';
 
 interface OrderComposerProps {
   visit: AnyVisit;
@@ -37,8 +38,6 @@ interface OrderComposerProps {
   onClose: () => void;
   /** Referral or admission closed the encounter */
   onEncounterClosed: (visitId: string, how: 'referred' | 'admitted') => void;
-  /** Plain-text summary of a new treatment plan, to append to the plan note */
-  onPlanSummary: (text: string) => void;
   diagnosis: string;
 }
 
@@ -72,13 +71,11 @@ function buildItem(med: MedicationLike, pharmacistNote = ''): PrescriptionModalI
   };
 }
 
-const PLAN_TYPE_LABELS: Record<string, string> = { drug: 'Medicines', iv: 'IV', lab: 'Tests', procedure: 'Procedures', other: 'Other' };
-
 /**
  * The single "orders" area of the consultation: opens the same prescription, lab, rapid test,
- * treatment plan, referral and admission dialogs the classic doctor screen uses.
+ * procedure, nurse instruction, referral and admission dialogs the classic doctor screen uses.
  */
-export function OrderComposer({ visit, kind, onClose, onEncounterClosed, onPlanSummary, diagnosis }: OrderComposerProps) {
+export function OrderComposer({ visit, kind, onClose, onEncounterClosed, diagnosis }: OrderComposerProps) {
   const queryClient = useQueryClient();
   const { user, profile } = useAuth();
   const visitId = visitKey(visit);
@@ -327,41 +324,8 @@ export function OrderComposer({ visit, kind, onClose, onEncounterClosed, onPlanS
         isPending={admit.isPending}
       />
 
-      <Dialog open={kind === 'plan'} onOpenChange={closeAnd()}>
-        <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col overflow-hidden">
-          <DialogHeader className="shrink-0 border-b px-6 pb-3 pt-4">
-            <DialogTitle>Treatment plan</DialogTitle>
-            <DialogDescription>Medicines, IV, tests and procedures for this visit. Reception bills it as one plan.</DialogDescription>
-          </DialogHeader>
-          <div className="flex-1 overflow-y-auto px-6 py-4">
-            <TreatmentPlanBuilder
-              preselectedVisitId={visitId}
-              preselectedPatientId={patientMongoId || undefined}
-              preselectedPatientName={visitPatientName(visit)}
-              preselectedPatientCode={(patient as AnyVisit | null)?.patientId}
-              inline
-              onPlanCreated={(plan) => {
-                queryClient.invalidateQueries({ queryKey: ['visits'] });
-                queryClient.invalidateQueries({ queryKey: ['treatment-plans'] });
-                onClose();
-                if (plan?.items?.length) {
-                  const groups = new Map<string, string[]>();
-                  for (const item of plan.items) {
-                    const key = PLAN_TYPE_LABELS[item.type || 'other'] ?? 'Other';
-                    const label = item.description || item.medicationName || item.testName || 'Item';
-                    groups.set(key, [...(groups.get(key) ?? []), label]);
-                  }
-                  onPlanSummary(
-                    `Treatment plan: ${Array.from(groups.entries())
-                      .map(([k, v]) => `${k}: ${v.join(', ')}`)
-                      .join('. ')}.`,
-                  );
-                }
-              }}
-            />
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ProcedureModal open={kind === 'procedure'} onClose={onClose} visitId={visitId} patientName={visitPatientName(visit)} />
+      <NurseInstructionModal open={kind === 'instruction'} onClose={onClose} visitId={visitId} patientName={visitPatientName(visit)} />
 
       <Dialog
         open={!!allergyHold}

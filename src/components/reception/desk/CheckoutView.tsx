@@ -302,7 +302,7 @@ export function CheckoutView({ patientId, preselect, onPaid, onDone }: CheckoutV
                         <span className="flex min-w-0 flex-col gap-0.5">
                           <span className="flex flex-wrap items-center gap-2">
                             <span className="text-sm font-medium">{g.title}</span>
-                            {meta.label.toLowerCase() !== g.title.toLowerCase() && (
+                            {g.kind !== 'order' && meta.label.toLowerCase() !== g.title.toLowerCase() && (
                               <Badge variant={meta.tone} className="whitespace-nowrap">{meta.label}</Badge>
                             )}
                             {g.isOldBalance && <Badge variant="warning" className="whitespace-nowrap">Earlier visit</Badge>}
@@ -471,7 +471,7 @@ export function CheckoutView({ patientId, preselect, onPaid, onDone }: CheckoutV
                       ? `Take ${formatLe(due)} · one receipt`
                       : 'Take payment'}
             </Button>
-            <p className="text-xs text-muted-foreground">One payment, one receipt. Lab, pharmacy and triage are told straight away.</p>
+            <p className="text-xs text-muted-foreground">One payment, one receipt. Lab, pharmacy and nurses are told straight away.</p>
           </aside>
         </div>
       )}

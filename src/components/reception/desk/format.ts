@@ -31,7 +31,7 @@ export const KIND_META: Record<BillKind, { label: string; tone: Tone }> = {
   treatment_plan: { label: 'Treatment plan', tone: 'neutral' },
   prescription: { label: 'Medicines', tone: 'neutral' },
   lab_order: { label: 'Lab tests', tone: 'neutral' },
-  order: { label: 'Order', tone: 'neutral' },
+  order: { label: 'Procedure or other', tone: 'neutral' },
   balance: { label: 'Old unpaid bill', tone: 'warning' },
 };
 

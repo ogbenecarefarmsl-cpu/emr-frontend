@@ -1,3 +1,4 @@
+import type { NurseInstruction } from '@/services/careTaskService';
 import { useState } from 'react';
 import {
   Activity,
@@ -8,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Syringe,
   Edit3,
   FlaskConical,
   Loader2,
@@ -40,7 +42,7 @@ interface VisitContextDrawerProps {
   triageOverride: string;
   setTriageOverride: (val: string) => void;
   currentVisitOrders: any[];
-  currentVisitPlans: any[];
+  instructions: NurseInstruction[];
   currentVisitPrescriptions?: any[];
   latestResult?: any;
   onOpenResults?: () => void;
@@ -50,7 +52,8 @@ interface VisitContextDrawerProps {
   onOpenPrescribe: () => void;
   onOpenRdt: () => void;
   onOpenLab: () => void;
-  onOpenTreatmentPlan: () => void;
+  onOpenProcedure: () => void;
+  onOpenInstruction: () => void;
   onOpenAdmit: () => void;
   onOpenRefer: () => void;
 }
@@ -101,7 +104,7 @@ export function VisitContextDrawer({
   triageOverride,
   setTriageOverride,
   currentVisitOrders = [],
-  currentVisitPlans = [],
+  instructions,
   currentVisitPrescriptions = [],
   latestResult,
   onOpenResults,
@@ -111,7 +114,8 @@ export function VisitContextDrawer({
   onOpenPrescribe,
   onOpenRdt,
   onOpenLab,
-  onOpenTreatmentPlan,
+  onOpenProcedure,
+  onOpenInstruction,
   onOpenAdmit,
 }: VisitContextDrawerProps) {
   const [editingVitals, setEditingVitals] = useState(false);
@@ -133,7 +137,10 @@ export function VisitContextDrawer({
         <Button variant="ghost" size="icon" onClick={onOpenPrescribe} disabled={disabled} className="h-8 w-8 text-muted-foreground hover:text-foreground" title="Prescribe">
           <Pill className="h-4 w-4" />
         </Button>
-        <Button variant="ghost" size="icon" onClick={onOpenTreatmentPlan} disabled={disabled} className="h-8 w-8 text-muted-foreground hover:text-foreground" title="Treatment plan">
+        <Button variant="ghost" size="icon" onClick={onOpenProcedure} disabled={disabled} className="h-8 w-8 text-muted-foreground hover:text-foreground" title="Order a procedure">
+          <Syringe className="h-4 w-4" />
+        </Button>
+        <Button variant="ghost" size="icon" onClick={onOpenInstruction} disabled={disabled} className="h-8 w-8 text-muted-foreground hover:text-foreground" title="Nurse instruction">
           <ClipboardList className="h-4 w-4" />
         </Button>
         <Button variant="ghost" size="icon" onClick={onOpenAdmit} disabled={disabled} className="h-8 w-8 text-muted-foreground hover:text-foreground" title="Admit inpatient">
@@ -323,12 +330,25 @@ export function VisitContextDrawer({
                 </div>
               ))}
             </div>
-          ) : currentVisitPlans.length > 0 ? (
-            <p className="text-xs text-foreground">
-              {currentVisitPlans.length} bundled treatment plan{currentVisitPlans.length === 1 ? '' : 's'} sent to reception.
-            </p>
           ) : (
-            <p className="text-xs text-muted-foreground">No medications or bundled plans ordered yet.</p>
+            <p className="text-xs text-muted-foreground">No medications ordered yet.</p>
+          )}
+
+          {instructions.some((i) => i.status !== 'cancelled') && (
+            <ul aria-label="Nurse instructions" className="mt-3 space-y-1.5 border-t pt-3">
+              {instructions
+                .filter((i) => i.status !== 'cancelled')
+                .map((i) => (
+                  <li key={i._id} className="text-xs">
+                    <span className="font-medium">{i.text}</span>
+                    <span className="block text-muted-foreground">
+                      {i.status === 'open'
+                        ? 'With nurse'
+                        : [i.status === 'done' ? 'Done' : 'Not done', i.closingNote, i.closedByName].filter(Boolean).join(' · ')}
+                    </span>
+                  </li>
+                ))}
+            </ul>
           )}
 
           {selectedVisit?.insurance?.programCode && (

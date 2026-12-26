@@ -70,7 +70,7 @@ export const ROLE_NAV: Record<WorkspaceArea, RoleNav> = {
         items: [
           { to: '/reception/payments', label: 'Payments', icon: CreditCard },
           { to: '/reception/walk-in-receipt', label: 'Walk-in sale', icon: Receipt },
-          { to: '/reception/treatment-plans', label: 'Treatment plans', icon: ClipboardList },
+          { to: '/reception/treatment-plans', label: 'Old treatment plans', icon: ClipboardList },
           { to: '/reception/orders', label: 'Lab orders', icon: FlaskConical },
           { to: '/reception/expenditures', label: 'Expenses', icon: Wallet },
         ],
@@ -114,7 +114,6 @@ export const ROLE_NAV: Record<WorkspaceArea, RoleNav> = {
         items: [
           { to: '/nurse/lab-requests', label: 'Lab requests', icon: FlaskConical },
           { to: '/nurse/prescriptions', label: 'Bedside prescriptions', icon: Pill },
-          { to: '/nurse/treatment-plans', label: 'Treatment plans', icon: ClipboardList },
         ],
       },
     ],
@@ -122,7 +121,6 @@ export const ROLE_NAV: Record<WorkspaceArea, RoleNav> = {
   doctor: {
     rail: [
       { to: '/doctor', label: 'Queue', icon: Users, end: true },
-      { to: '/doctor/treatment-plans', label: 'Plans', icon: ClipboardList },
       { to: '/patient/search', label: 'Patients', icon: Search },
     ],
     more: [],

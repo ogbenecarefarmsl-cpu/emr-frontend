@@ -1,6 +1,7 @@
 import { ReactNode, useState } from 'react';
 import { RoleSidebar } from './RoleSidebar';
 import { Header } from './Header';
+import { AdminSectionTabs } from './AdminSectionTabs';
 import { UpdateBanner } from './UpdateBanner';
 import { UserRole } from '@/types/lis';
 import { Menu } from 'lucide-react';
@@ -117,6 +118,8 @@ function ClassicLayout({ children, title, subtitle, role, userName, doctorMode, 
         </div>
 
         <UpdateBanner />
+
+        {role === 'admin' && <AdminSectionTabs />}
 
         <main className="flex-1 p-4 md:p-6">
           {children}

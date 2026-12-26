@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { LoadError } from '@/components/dashboard/LoadError';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { Loader2, FileDown, Search, Stethoscope, Users, Banknote, Tag, ClipboardList } from 'lucide-react';
@@ -34,7 +35,7 @@ export default function DoctorReferralReport() {
     doctorId: undefined,
   });
 
-  const { data: report, isLoading } = useDoctorReferralReport({
+  const { data: report, isLoading, isLoadingError, error, refetch } = useDoctorReferralReport({
     startDate: appliedParams.startDate,
     endDate: appliedParams.endDate,
     doctor: appliedParams.doctor || undefined,
@@ -111,7 +112,7 @@ export default function DoctorReferralReport() {
       </style>
     </head><body>
       <div class="header">
-        <h2>Harbour EMR - Doctor Activity</h2>
+        <h2>Harbour EMR - Doctor activity</h2>
         <div class="sub">${dateRange}${doctorName ? ` | Doctor: ${doctorName}` : ''}</div>
       </div>
 
@@ -153,7 +154,7 @@ export default function DoctorReferralReport() {
 
   return (
     <RoleLayout
-      title="Doctor Activity"
+      title="Doctor activity"
       subtitle="Clinical orders grouped by doctor - patient, services, discounts, and payments"
       role={role as any}
       userName={profile?.fullName}
@@ -221,10 +222,14 @@ export default function DoctorReferralReport() {
         <div className="flex items-center justify-center py-20">
           <Loader2 className="w-8 h-8 animate-spin text-primary" />
         </div>
+      ) : isLoadingError ? (
+        <div className="rounded-lg border bg-card">
+          <LoadError title="Doctor activity could not be loaded" error={error} onRetry={() => refetch()} />
+        </div>
       ) : !report || report.rows.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground gap-2">
           <Stethoscope className="w-10 h-10 opacity-30" />
-          <p>No referral orders found for the selected period.</p>
+          <p>No orders linked to a doctor in these dates.</p>
         </div>
       ) : (
         <div ref={reportRef} className="space-y-5">

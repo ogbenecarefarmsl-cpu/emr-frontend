@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { ordersAPI, visitsAPI } from '@/services/api';
 import { cn } from '@/lib/utils';
+import { showLisSyncResult } from '@/utils/lisSyncResult';
 import { Check, ChevronsUpDown, FlaskConical, Loader2, RefreshCw, Search, Send, X } from 'lucide-react';
 
 /** "awaiting_payment" -> "Awaiting payment" */
@@ -162,8 +163,8 @@ export default function NurseLabRequestsPage() {
 
   const retryLisSync = useMutation({
     mutationFn: (orderId: string) => ordersAPI.syncToLis(orderId),
-    onSuccess: () => {
-      toast.success('Sending to the lab again');
+    onSuccess: (result) => {
+      showLisSyncResult(result);
       queryClient.invalidateQueries({ queryKey: ['orders', 'visit', visitId], exact: false });
     },
     onError: (error: any) => {

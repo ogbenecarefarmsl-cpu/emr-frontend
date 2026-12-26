@@ -4,11 +4,11 @@ import {
   CalendarDays,
   CheckCircle2,
   ClipboardList,
+  Syringe,
   FlaskConical,
   Loader2,
   PanelRightOpen,
   Pill,
-  RefreshCw,
   Save,
   Stethoscope,
 } from 'lucide-react';
@@ -109,13 +109,12 @@ interface ClinicalNoteEditorProps {
     weight?: string | number;
   };
   visit?: any;
-  treatmentPlanCount?: number;
-  onSyncTreatmentPlan?: () => void;
   drawerCollapsed?: boolean;
   onOpenContext?: () => void;
   onOpenLab?: () => void;
   onOpenPrescribe?: () => void;
-  onOpenTreatmentPlan?: () => void;
+  onOpenProcedure?: () => void;
+  onOpenInstruction?: () => void;
   onSaveDraft?: () => void;
   onCompleteVisit?: () => void;
   savePending?: boolean;
@@ -151,13 +150,12 @@ export function ClinicalNoteEditor({
   triagePriority,
   vitals,
   visit,
-  treatmentPlanCount = 0,
-  onSyncTreatmentPlan,
   drawerCollapsed,
   onOpenContext,
   onOpenLab,
   onOpenPrescribe,
-  onOpenTreatmentPlan,
+  onOpenProcedure,
+  onOpenInstruction,
   onSaveDraft,
   onCompleteVisit,
   savePending,
@@ -231,9 +229,14 @@ export function ClinicalNoteEditor({
                       <Pill className="h-3.5 w-3.5 text-teal-700" /> Prescribe
                     </Button>
                   )}
-                  {onOpenTreatmentPlan && (
-                    <Button type="button" variant="outline" size="sm" onClick={onOpenTreatmentPlan} className="hidden sm:inline-flex h-8 gap-1 text-xs">
-                      <ClipboardList className="h-3.5 w-3.5 text-indigo-600" /> Care Plan
+                  {onOpenProcedure && (
+                    <Button type="button" variant="outline" size="sm" onClick={onOpenProcedure} className="h-8 gap-1 text-xs">
+                      <Syringe className="h-3.5 w-3.5" /> Procedure
+                    </Button>
+                  )}
+                  {onOpenInstruction && (
+                    <Button type="button" variant="outline" size="sm" onClick={onOpenInstruction} className="h-8 gap-1 text-xs">
+                      <ClipboardList className="h-3.5 w-3.5" /> Nurse instruction
                     </Button>
                   )}
                 </div>
@@ -434,19 +437,7 @@ export function ClinicalNoteEditor({
               className={cn(noteFieldClass, 'min-h-36')}
               disabled={disabled}
             />
-            {treatmentPlanCount > 0 && onSyncTreatmentPlan && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={onSyncTreatmentPlan}
-                disabled={disabled}
-                className="h-8 gap-1.5 text-xs text-teal-800 border-teal-200 bg-teal-50/50 hover:bg-teal-50"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Insert {treatmentPlanCount} bundled treatment plan{treatmentPlanCount === 1 ? '' : 's'} into note
-              </Button>
-            )}
+            <p className="text-xs text-muted-foreground">This is a note only; nobody is alerted. For care someone must give, use Procedure or Nurse instruction above.</p>
           </section>
         </div>
 

@@ -29,6 +29,7 @@ import { format } from 'date-fns';
 import { useAddPayment } from '@/hooks/useOrders';
 import { usePatientWallet } from '@/hooks/usePatients';
 import { useMyBranch } from '@/hooks/useBranch';
+import { apiErrorMessage } from '@/lib/apiError';
 
 interface PaymentDialogProps {
   open: boolean;
@@ -49,6 +50,8 @@ interface PaymentDialogProps {
     discount: number;
     discountType: 'percentage' | 'fixed';
     total: number;
+    /** Paid before this payment, for part-paid orders. */
+    amountPaid?: number;
   };
   cashierName: string;
 }
@@ -68,8 +71,11 @@ export function PaymentDialog({
   const patientReceiptRef = useRef<HTMLDivElement>(null);
   const labReceiptRef = useRef<HTMLDivElement>(null);
 
+  const alreadyPaid = Math.max(0, Number(order.amountPaid || 0));
+  const amountDue = Math.max(0, Math.round((order.total - alreadyPaid) * 100) / 100);
+
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'orange_money' | 'afrimoney' | 'wallet'>('cash');
-  const [amountPaid, setAmountPaid] = useState<string>(order.total.toString());
+  const [amountPaid, setAmountPaid] = useState<string>(amountDue.toString());
   const [isProcessing, setIsProcessing] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
   const [paymentComplete, setPaymentComplete] = useState(false);
@@ -77,7 +83,7 @@ export function PaymentDialog({
 
   const receiptNumber = `RCP-${format(new Date(), 'yyyyMMdd')}-${order.id.slice(0, 3).toUpperCase()}`;
   const walletBalance = Number(wallet?.balance || 0);
-  const canUseWallet = !!order.patientObjectId && walletBalance >= order.total;
+  const canUseWallet = !!order.patientObjectId && walletBalance >= amountDue;
 
   useEffect(() => {
     if (!open) {
@@ -85,9 +91,9 @@ export function PaymentDialog({
       setPaymentMethod('cash');
       return;
     }
-    setAmountPaid(order.total.toString());
+    setAmountPaid(amountDue.toString());
     setPaymentComplete(false);
-  }, [open, order.id, order.total]);
+  }, [open, order.id, amountDue]);
 
   useEffect(() => {
     if (open && !walletLoading && canUseWallet && !hasUserSelectedMethodRef.current) {
@@ -95,6 +101,8 @@ export function PaymentDialog({
     }
   }, [open, walletLoading, canUseWallet]);
   
+  const amountTendered = parseFloat(amountPaid) || 0;
+
   const receiptData = {
     receiptNumber,
     orderNumber: order.orderNumber,
@@ -106,7 +114,8 @@ export function PaymentDialog({
     discount: order.discount,
     discountType: order.discountType,
     total: order.total,
-    amountPaid: parseFloat(amountPaid) || 0,
+    // The receipt compares Paid with the order total, so it includes earlier payments.
+    amountPaid: alreadyPaid + amountTendered,
     paymentMethod,
     paymentDate: new Date().toISOString(),
     cashier: cashierName,
@@ -125,8 +134,8 @@ export function PaymentDialog({
       : undefined,
   };
 
-  const appliedAmount = Math.min(receiptData.amountPaid, order.total);
-  const change = receiptData.amountPaid - order.total;
+  const appliedAmount = Math.min(amountTendered, amountDue);
+  const change = Math.round((amountTendered - amountDue) * 100) / 100;
 
   const handlePrintReceipts = async () => {
     if (import.meta.env.DEV) {
@@ -176,8 +185,13 @@ export function PaymentDialog({
       return;
     }
 
-    if (receiptData.amountPaid < order.total) {
-      toast.error('Amount paid is less than total');
+    if (amountDue <= 0) {
+      toast.error('Nothing is left to pay on this order');
+      return;
+    }
+
+    if (amountTendered < amountDue) {
+      toast.error(`Amount is less than the Le ${amountDue.toLocaleString()} still to pay`);
       return;
     }
 
@@ -203,7 +217,7 @@ export function PaymentDialog({
         }, 300);
       }
     } catch (error) {
-      toast.error('Failed to process payment');
+      toast.error(apiErrorMessage(error, 'Failed to process payment'));
       console.error('Payment error:', error);
     } finally {
       setIsProcessing(false);
@@ -264,6 +278,18 @@ export function PaymentDialog({
                 <span>Total:</span>
                 <span>Le {order.total.toLocaleString()}</span>
               </div>
+              {alreadyPaid > 0 && (
+                <>
+                  <div className="flex justify-between text-sm">
+                    <span>Already paid:</span>
+                    <span>-Le {alreadyPaid.toLocaleString()}</span>
+                  </div>
+                  <div className="flex justify-between font-bold text-lg">
+                    <span>Still to pay:</span>
+                    <span>Le {amountDue.toLocaleString()}</span>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
@@ -314,7 +340,7 @@ export function PaymentDialog({
                     variant={paymentMethod === 'wallet' ? 'default' : 'outline'}
                     className="h-20 flex flex-col gap-2"
                     disabled={!canUseWallet}
-                    onClick={() => { hasUserSelectedMethodRef.current = true; setPaymentMethod('wallet'); setAmountPaid(order.total.toString()); }}
+                    onClick={() => { hasUserSelectedMethodRef.current = true; setPaymentMethod('wallet'); setAmountPaid(amountDue.toString()); }}
                   >
                     <Wallet className="w-6 h-6" />
                     <span>Wallet</span>
@@ -348,7 +374,7 @@ export function PaymentDialog({
               {/* Process Payment Button */}
               <Button
                 onClick={handleProcessPayment}
-                disabled={isProcessing || receiptData.amountPaid < order.total}
+                disabled={isProcessing || amountDue <= 0 || amountTendered < amountDue}
                 className="w-full"
                 size="lg"
               >

@@ -27,101 +27,26 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
+import { apiErrorMessage } from '@/lib/apiError';
+import { LoadError } from '@/components/dashboard/LoadError';
 import { Input } from '@/components/ui/input';
 
-export default function ReconciliationReview() {
-  const { profile } = useAuth();
-  const [statusFilter, setStatusFilter] = useState('pending');
-  const [selectedRec, setSelectedRec] = useState<any>(null);
-  const [showReviewDialog, setShowReviewDialog] = useState(false);
-  const [showDetailDialog, setShowDetailDialog] = useState(false);
-  const [reviewNotes, setReviewNotes] = useState('');
-  const [reviewAction, setReviewAction] = useState<'approve' | 'reject' | null>(null);
+/** The day's expenses, with flagging. Its own component so typing a reason does not remount the input. */
+function ExpendituresSection({ date }: { date: string }) {
+  const day = new Date(date).toISOString().split('T')[0];
+  const start = new Date(day);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(day);
+  end.setHours(23, 59, 59, 999);
 
-  // Expenditures for the selected reconciliation date
-  const selectedDateStr = selectedRec ? new Date(selectedRec.reconciliationDate).toISOString().split('T')[0] : '';
-  const startDate = selectedDateStr ? (() => { const d = new Date(selectedDateStr); d.setHours(0,0,0,0); return d.toISOString(); })() : '';
-  const endDate = selectedDateStr ? (() => { const d = new Date(selectedDateStr); d.setHours(23,59,59,999); return d.toISOString(); })() : '';
-  
-  const { data: expenditures, isLoading: loadingExp } = useExpenditures(
-    selectedRec ? { startDate, endDate } : undefined
-  );
-  
+  const { data: expenditures, isLoading: loadingExp, isLoadingError, error, refetch } = useExpenditures({
+    startDate: start.toISOString(),
+    endDate: end.toISOString(),
+  });
   const flagExpenditure = useFlagExpenditure();
   const unflagExpenditure = useUnflagExpenditure();
   const [flaggingId, setFlaggingId] = useState<string | null>(null);
   const [flagReason, setFlagReason] = useState('');
-
-  const { data: reconciliations, isLoading } = useReconciliations(statusFilter);
-  const reviewReconciliation = useReviewReconciliation();
-
-  const statusStyles = {
-    pending: 'bg-status-warning/10 text-status-warning border-status-warning/20',
-    approved: 'bg-status-normal/10 text-status-normal border-status-normal/20',
-    rejected: 'bg-status-critical/10 text-status-critical border-status-critical/20',
-  };
-
-  const allRecs = reconciliations || [];
-  const pendingCount = allRecs.filter((r: any) => r.status === 'pending').length;
-  const approvedCount = allRecs.filter((r: any) => r.status === 'approved').length;
-  const rejectedCount = allRecs.filter((r: any) => r.status === 'rejected').length;
-  const totalExpected = allRecs.reduce((s: number, r: any) => s + (r.expectedTotal || 0), 0);
-  const totalActual = allRecs.reduce((s: number, r: any) => s + (r.actualTotal || 0), 0);
-  const totalVarianceSum = allRecs.reduce((s: number, r: any) => s + (r.totalVariance || 0), 0);
-  const varianceCount = allRecs.filter((r: any) => Math.abs(r.totalVariance || 0) > 0.01).length;
-
-  // Helper: check if the per-method breakdown sums match the reported totals
-  const getCalcErrors = (rec: any): string[] => {
-    const errors: string[] = [];
-    const expBreakdown = (rec.expectedCash || 0) + (rec.expectedOrangeMoney || 0) + (rec.expectedAfrimoney || 0);
-    const actBreakdown = (rec.actualCash || 0) + (rec.actualOrangeMoney || 0) + (rec.actualAfrimoney || 0);
-    if (Math.abs(expBreakdown - (rec.expectedTotal || 0)) > 0.01) {
-      errors.push(`Expected breakdown (Le ${expBreakdown.toLocaleString()}) ≠ Expected total (Le ${(rec.expectedTotal || 0).toLocaleString()})`);
-    }
-    if (Math.abs(actBreakdown - (rec.actualTotal || 0)) > 0.01) {
-      errors.push(`Actual breakdown (Le ${actBreakdown.toLocaleString()}) ≠ Actual total (Le ${(rec.actualTotal || 0).toLocaleString()})`);
-    }
-    // Variance is stored as expected − actual: positive = shortage, negative = surplus
-    const computedVariance = (rec.expectedTotal || 0) - (rec.actualTotal || 0);
-    if (Math.abs(computedVariance - (rec.totalVariance || 0)) > 0.01) {
-      errors.push(`Stored variance (Le ${(rec.totalVariance || 0).toLocaleString()}) ≠ Computed variance (Le ${computedVariance.toLocaleString()})`);
-    }
-    return errors;
-  };
-  const calcErrorCount = allRecs.filter((r: any) => getCalcErrors(r).length > 0).length;
-
-  const handleReview = async () => {
-    if (!selectedRec || !reviewAction) return;
-
-    try {
-      await reviewReconciliation.mutateAsync({
-        id: selectedRec._id || selectedRec.id,
-        approved: reviewAction === 'approve',
-        notes: reviewNotes || undefined,
-      });
-
-      toast.success(
-        `Reconciliation ${reviewAction === 'approve' ? 'approved' : 'rejected'} successfully`
-      );
-      setShowReviewDialog(false);
-      setSelectedRec(null);
-      setReviewNotes('');
-      setReviewAction(null);
-    } catch (error) {
-      toast.error('Failed to review reconciliation');
-    }
-  };
-
-  const openReviewDialog = (rec: any, action: 'approve' | 'reject') => {
-    setSelectedRec(rec);
-    setReviewAction(action);
-    setShowReviewDialog(true);
-  };
-
-  const openDetailDialog = (rec: any) => {
-    setSelectedRec(rec);
-    setShowDetailDialog(true);
-  };
 
   const handleFlag = async (id: string) => {
     if (!flagReason) {
@@ -147,7 +72,7 @@ export default function ReconciliationReview() {
     }
   };
 
-  const ExpendituresSection = () => (
+  return (
     <div className="mt-6 border-t pt-4">
       <h4 className="flex items-center gap-2 font-medium text-sm mb-3">
         <Receipt className="w-4 h-4 text-muted-foreground" />
@@ -155,6 +80,8 @@ export default function ReconciliationReview() {
       </h4>
       {loadingExp ? (
         <div className="flex justify-center"><Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /></div>
+      ) : isLoadingError ? (
+        <LoadError title="Expenses for this day could not be loaded" error={error} onRetry={() => refetch()} />
       ) : !expenditures || expenditures.length === 0 ? (
         <p className="text-sm text-muted-foreground italic">No expenditures logged for this day.</p>
       ) : (
@@ -214,6 +141,148 @@ export default function ReconciliationReview() {
       )}
     </div>
   );
+}
+
+const le = (value: number) => `Le ${Number(value || 0).toLocaleString()}`;
+
+/** Variance is stored as expected − actual: positive = shortage. */
+const varianceText = (value: number) =>
+  Math.abs(value || 0) < 0.01 ? 'no difference' : `${le(Math.abs(value))} ${value > 0 ? 'short' : 'over'}`;
+
+/** The cashier's explanation, and any earlier counts for the day that were rejected. */
+function SubmissionNotes({ rec }: { rec: any }) {
+  const earlier: any[] = rec.rejectedSubmissions || [];
+  return (
+    <div className="space-y-3 text-sm">
+      <div className="rounded-lg border p-3">
+        <p className="text-xs font-medium text-muted-foreground">Cashier's notes</p>
+        <p className="mt-1 whitespace-pre-wrap">{rec.notes || 'None'}</p>
+      </div>
+      {rec.status !== 'pending' && (
+        <div className="rounded-lg border p-3">
+          <p className="text-xs font-medium text-muted-foreground">
+            {rec.status === 'rejected' ? 'Rejected' : 'Approved'} by {rec.reviewedBy?.fullName || 'unknown'}
+            {rec.reviewedAt && ` on ${format(new Date(rec.reviewedAt), 'MMM dd, yyyy HH:mm')}`}
+          </p>
+          <p className="mt-1 whitespace-pre-wrap">{rec.reviewNotes || 'No review notes'}</p>
+        </div>
+      )}
+      {earlier.length > 0 && (
+        <div className="rounded-lg border p-3">
+          <p className="text-xs font-medium text-muted-foreground">Earlier counts for this day that were rejected</p>
+          <ul className="mt-2 space-y-3">
+            {[...earlier].reverse().map((old, index) => (
+              <li key={index} className="border-l-2 pl-3">
+                <p className="tabular-nums">
+                  Counted {le(old.actualTotal)}, expected {le(old.expectedTotal)} ({varianceText(old.totalVariance)})
+                </p>
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  Cash {le(old.actualCash)} · Orange Money {le(old.actualOrangeMoney)} · Afrimoney {le(old.actualAfrimoney)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Submitted by {old.submittedBy?.fullName || 'unknown'}, {format(new Date(old.submittedAt), 'MMM dd, HH:mm')}
+                  {old.notes && `: ${old.notes}`}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Rejected by {old.reviewedBy?.fullName || 'unknown'}
+                  {old.reviewedAt && `, ${format(new Date(old.reviewedAt), 'MMM dd, HH:mm')}`}
+                  {old.reviewNotes && `: ${old.reviewNotes}`}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function ReconciliationReview() {
+  const { profile } = useAuth();
+  const [statusFilter, setStatusFilter] = useState('pending');
+  const [selectedRec, setSelectedRec] = useState<any>(null);
+  const [showReviewDialog, setShowReviewDialog] = useState(false);
+  const [showDetailDialog, setShowDetailDialog] = useState(false);
+  const [reviewNotes, setReviewNotes] = useState('');
+  const [reviewAction, setReviewAction] = useState<'approve' | 'reject' | null>(null);
+
+  // Always load every record: the counters describe all days, the filter only narrows the table.
+  const { data: reconciliations, isLoading, isLoadingError, error, refetch } = useReconciliations('all');
+  const reviewReconciliation = useReviewReconciliation();
+
+  const statusStyles = {
+    pending: 'bg-status-warning/10 text-status-warning border-status-warning/20',
+    approved: 'bg-status-normal/10 text-status-normal border-status-normal/20',
+    rejected: 'bg-status-critical/10 text-status-critical border-status-critical/20',
+  };
+
+  const allRecs: any[] = Array.isArray(reconciliations) ? reconciliations : [];
+  const visibleRecs = statusFilter === 'all' ? allRecs : allRecs.filter((r) => r.status === statusFilter);
+  // Rejected counts were not accepted, so they stay out of the money totals.
+  const countedRecs = allRecs.filter((r) => r.status !== 'rejected');
+  const pendingCount = allRecs.filter((r: any) => r.status === 'pending').length;
+  const approvedCount = allRecs.filter((r: any) => r.status === 'approved').length;
+  const rejectedCount = allRecs.filter((r: any) => r.status === 'rejected').length;
+  const totalExpected = countedRecs.reduce((s: number, r: any) => s + (r.expectedTotal || 0), 0);
+  const totalActual = countedRecs.reduce((s: number, r: any) => s + (r.actualTotal || 0), 0);
+  const totalVarianceSum = countedRecs.reduce((s: number, r: any) => s + (r.totalVariance || 0), 0);
+
+  // Helper: check if the per-method breakdown sums match the reported totals
+  const getCalcErrors = (rec: any): string[] => {
+    const errors: string[] = [];
+    const expBreakdown = (rec.expectedCash || 0) + (rec.expectedOrangeMoney || 0) + (rec.expectedAfrimoney || 0);
+    const actBreakdown = (rec.actualCash || 0) + (rec.actualOrangeMoney || 0) + (rec.actualAfrimoney || 0);
+    if (Math.abs(expBreakdown - (rec.expectedTotal || 0)) > 0.01) {
+      errors.push(`Expected breakdown (Le ${expBreakdown.toLocaleString()}) ≠ Expected total (Le ${(rec.expectedTotal || 0).toLocaleString()})`);
+    }
+    if (Math.abs(actBreakdown - (rec.actualTotal || 0)) > 0.01) {
+      errors.push(`Actual breakdown (Le ${actBreakdown.toLocaleString()}) ≠ Actual total (Le ${(rec.actualTotal || 0).toLocaleString()})`);
+    }
+    // Variance is stored as expected − actual: positive = shortage, negative = surplus
+    const computedVariance = (rec.expectedTotal || 0) - (rec.actualTotal || 0);
+    if (Math.abs(computedVariance - (rec.totalVariance || 0)) > 0.01) {
+      errors.push(`Stored variance (Le ${(rec.totalVariance || 0).toLocaleString()}) ≠ Computed variance (Le ${computedVariance.toLocaleString()})`);
+    }
+    return errors;
+  };
+  const calcErrorCount = allRecs.filter((r: any) => getCalcErrors(r).length > 0).length;
+
+  const handleReview = async () => {
+    if (!selectedRec || !reviewAction) return;
+    if (reviewAction === 'reject' && !reviewNotes.trim()) {
+      toast.error('Say why you are rejecting it, so reception knows what to count again');
+      return;
+    }
+
+    try {
+      await reviewReconciliation.mutateAsync({
+        id: selectedRec._id || selectedRec.id,
+        approved: reviewAction === 'approve',
+        notes: reviewNotes || undefined,
+      });
+
+      toast.success(
+        `Reconciliation ${reviewAction === 'approve' ? 'approved' : 'rejected'} successfully`
+      );
+      setShowReviewDialog(false);
+      setSelectedRec(null);
+      setReviewNotes('');
+      setReviewAction(null);
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Failed to review reconciliation'));
+    }
+  };
+
+  const openReviewDialog = (rec: any, action: 'approve' | 'reject') => {
+    setSelectedRec(rec);
+    setReviewAction(action);
+    setShowReviewDialog(true);
+  };
+
+  const openDetailDialog = (rec: any) => {
+    setSelectedRec(rec);
+    setShowDetailDialog(true);
+  };
 
   return (
     <RoleLayout
@@ -222,6 +291,12 @@ export default function ReconciliationReview() {
       role="admin"
       userName={profile?.fullName}
     >
+      {isLoadingError ? (
+        <div className="rounded-lg border bg-card">
+          <LoadError title="Reconciliations could not be loaded" error={error} onRetry={() => refetch()} />
+        </div>
+      ) : (
+      <>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         <div className="bg-card border-l-4 border-l-primary border rounded-lg p-5 flex items-start gap-4">
           <div className="p-3 rounded-lg bg-primary/10">
@@ -233,7 +308,7 @@ export default function ReconciliationReview() {
               Le {totalExpected.toLocaleString()}
             </p>
             <p className="text-xs text-muted-foreground mt-1">
-              System-calculated from {allRecs.length} reconciliation(s)
+              All days, pending and approved ({countedRecs.length})
             </p>
           </div>
         </div>
@@ -248,7 +323,7 @@ export default function ReconciliationReview() {
               Le {totalActual.toLocaleString()}
             </p>
             <p className="text-xs text-muted-foreground mt-1">
-              Counted and reported by receptionists
+              Counted by reception, pending and approved
             </p>
           </div>
         </div>
@@ -327,7 +402,7 @@ export default function ReconciliationReview() {
               </tr>
             </thead>
             <tbody>
-              {allRecs.map((rec: any) => {
+              {visibleRecs.map((rec: any) => {
                 const hasVariance = Math.abs(rec.totalVariance) > 0.01;
                 const calcErrors = getCalcErrors(rec);
                 return (
@@ -340,7 +415,11 @@ export default function ReconciliationReview() {
                         <p className="font-medium">{rec.submittedBy?.fullName}</p>
                         <p className="text-xs text-muted-foreground">
                           {format(new Date(rec.submittedAt), 'MMM dd, HH:mm')}
+                          {rec.rejectedSubmissions?.length > 0 && ' · submitted again'}
                         </p>
+                        {rec.notes && (
+                          <p className="max-w-[220px] truncate text-xs text-muted-foreground" title={rec.notes}>Notes: {rec.notes}</p>
+                        )}
                       </div>
                     </td>
                     <td>
@@ -450,7 +529,7 @@ export default function ReconciliationReview() {
                   </tr>
                 );
               })}
-              {allRecs.length === 0 && (
+              {visibleRecs.length === 0 && (
                 <tr>
                   <td colSpan={8} className="text-center py-8 text-muted-foreground">
                     No reconciliations found
@@ -461,6 +540,8 @@ export default function ReconciliationReview() {
           </table>
         )}
       </div>
+      </>
+      )}
 
       <Dialog open={showReviewDialog} onOpenChange={setShowReviewDialog}>
         <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
@@ -549,7 +630,9 @@ export default function ReconciliationReview() {
                 </div>
               )}
 
-              <ExpendituresSection />
+              <SubmissionNotes rec={selectedRec} />
+
+              <ExpendituresSection key={selectedRec._id || selectedRec.id} date={selectedRec.reconciliationDate} />
 
               <div className="mt-6 border-t pt-4">
                 <div className="flex justify-end gap-2 mb-4 mt-2">                  <Button
@@ -571,7 +654,7 @@ export default function ReconciliationReview() {
                   Review Notes
                 </label>
                 <Textarea
-                  placeholder={`Optional notes for ${reviewAction}...`}
+                  placeholder={reviewAction === 'reject' ? 'Why is it rejected? Reception will see this.' : 'Optional notes'}
                   value={reviewNotes}
                   onChange={(e) => setReviewNotes(e.target.value)}
                   rows={2}
@@ -586,7 +669,6 @@ export default function ReconciliationReview() {
               onClick={() => {
                 setShowReviewDialog(false);
                 setReviewNotes('');
-                setFlaggingId(null);
               }}
             >
               Cancel
@@ -696,11 +778,13 @@ export default function ReconciliationReview() {
                 </div>
               </div>
 
-              <ExpendituresSection />
+              <SubmissionNotes rec={selectedRec} />
+
+              <ExpendituresSection key={selectedRec._id || selectedRec.id} date={selectedRec.reconciliationDate} />
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setShowDetailDialog(false); setFlaggingId(null); }}>Close</Button>
+            <Button variant="outline" onClick={() => setShowDetailDialog(false)}>Close</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

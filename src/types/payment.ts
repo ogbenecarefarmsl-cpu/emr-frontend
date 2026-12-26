@@ -3,6 +3,7 @@ export enum PaymentTypeEnum {
   CONSULTATION = 'consultation',
   PRESCRIPTION = 'prescription',
   PHARMACY_ORDER = 'pharmacy_order',
+  PROCEDURE = 'procedure',
   OTHER = 'other',
 }
 

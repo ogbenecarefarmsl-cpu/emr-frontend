@@ -86,8 +86,6 @@ import NursePrescriptionPage from "./pages/nurse/NursePrescriptionPage";
 import NurseObservationPage from "./pages/nurse/NurseObservationPage";
 import NurseProceduresPage from "./pages/nurse/NurseProceduresPage";
 import NurseTriagePage from "./pages/nurse/NurseTriagePage";
-import NurseTreatmentPlanPage from "./pages/nurse/NurseTreatmentPlanPage";
-import DoctorTreatmentPlanPage from "./pages/doctor/DoctorTreatmentPlanPage";
 
 // Pharmacy Pages
 import PharmacyDashboard from "./pages/pharmacy/PharmacyDashboard";
@@ -126,8 +124,9 @@ const queryClient = new QueryClient({
       placeholderData: (previousData: unknown) => previousData,
     },
     mutations: {
-      retry: 2,
-      retryDelay: (attempt) => Math.min(1000 * Math.pow(2, attempt), 5000),
+      // Never re-send a write automatically: one that timed out may already have been
+      // saved, so a retry could record a payment, deposit or patient twice.
+      retry: false,
     },
   },
 });
@@ -419,9 +418,8 @@ function AppRoutes() {
       <Route path="/doctor/prescription/:consultationId" element={
         <RoleGuard allowedRoles={['doctor', 'specialist', 'admin']}><Navigate to="/doctor" replace /></RoleGuard>
       } />
-      <Route path="/doctor/treatment-plans" element={
-        <RoleGuard allowedRoles={['doctor', 'specialist', 'admin']}><DoctorTreatmentPlanPage /></RoleGuard>
-      } />
+      {/* Plans are retired: old bookmarks go to the home screen */}
+      <Route path="/doctor/treatment-plans" element={<Navigate to="/doctor" replace />} />
 
       {/* Nurse Routes */}
       <Route path="/nurse" element={
@@ -442,9 +440,8 @@ function AppRoutes() {
       <Route path="/nurse/prescriptions" element={
         <RoleGuard allowedRoles={['nurse', 'admin']}><NursePrescriptionPage /></RoleGuard>
       } />
-      <Route path="/nurse/treatment-plans" element={
-        <RoleGuard allowedRoles={['nurse', 'admin']}><NurseTreatmentPlanPage /></RoleGuard>
-      } />
+      {/* Plans are retired: old bookmarks go to the home screen */}
+      <Route path="/nurse/treatment-plans" element={<Navigate to="/nurse" replace />} />
       <Route path="/nurse/observation" element={
         <RoleGuard allowedRoles={['nurse', 'admin']}><NurseObservationPage /></RoleGuard>
       } />

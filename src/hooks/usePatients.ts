@@ -41,6 +41,7 @@ interface Patient {
   };
   corporateEmployer?: string;
   corporateStaffId?: string;
+  walletBalance?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -163,6 +164,24 @@ export function usePatients() {
       return list.map((patient: any) => normalizePatient(patient));
     },
     staleTime: 2 * 60 * 1000, // 2 minutes — avoid refetch on every mount
+  });
+}
+
+/** One page of the patient list, searched on the server. Errors are thrown so the page can show them. */
+export function usePatientPage(page: number, limit: number, search: string) {
+  const term = search.trim();
+  return useQuery({
+    queryKey: ['patients', 'page', page, limit, term],
+    placeholderData: (prev) => prev,
+    queryFn: async () => {
+      const response = await patientsAPI.getAll({ page, limit, ...(term ? { search: term } : {}) });
+      const list: any[] = Array.isArray(response) ? response : response?.data || [];
+      return {
+        patients: list.map((patient) => normalizePatient(patient)),
+        total: Number(response?.total ?? list.length),
+      };
+    },
+    staleTime: 30 * 1000,
   });
 }
 

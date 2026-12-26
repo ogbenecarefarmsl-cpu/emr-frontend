@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
-import { Loader2, CreditCard, FlaskConical, Pill, CheckCircle, ArrowRight, User, Shield } from 'lucide-react';
+import { Loader2, CreditCard, FlaskConical, Syringe, Pill, CheckCircle, ArrowRight, User, Shield } from 'lucide-react';
 import { prescriptionService } from '@/services/prescriptionService';
 import { insuranceClaimsAPI, insuranceBlocksAPI } from '@/services/api';
 import { InsuranceStatusBadge } from '@/components/insurance/InsuranceStatusBadge';
@@ -35,6 +35,7 @@ export function PendingOrders() {
   const { data: allOrders = [], isLoading, refetch } = usePendingClinicalOrders();
   const { data: labOrders = [] } = usePendingClinicalOrders('lab');
   const { data: pharmacyOrders = [] } = usePendingClinicalOrders('pharmacy');
+  const procedureOrders = (allOrders as any[]).filter((o) => o.orderType === 'procedure');
   const { data: pendingPrescriptions = [], isLoading: prescriptionsLoading } = useQuery({
     queryKey: ['prescriptions', 'pending-payment'],
     queryFn: () => prescriptionService.findPendingPayment(),
@@ -163,6 +164,13 @@ export function PendingOrders() {
           <Badge variant="neutral" className="gap-1">
             <Pill className="h-3 w-3" />
             Pharmacy order
+          </Badge>
+        );
+      case 'procedure':
+        return (
+          <Badge variant="neutral" className="gap-1">
+            <Syringe className="h-3 w-3" />
+            Procedure
           </Badge>
         );
       default:
@@ -327,7 +335,7 @@ export function PendingOrders() {
                 </p>
                 {item.order_tests && item.order_tests.length > 0 && (
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Tests:{' '}
+                    {item.orderType === 'procedure' ? 'Procedures' : 'Tests'}:{' '}
                     <span className="text-foreground">
                       {item.order_tests.map((test: any) => test.testName).join(', ')}
                     </span>
@@ -383,6 +391,11 @@ export function PendingOrders() {
     );
   };
 
+  // Everyone with something to pay, whether for medicines or for an order
+  const payingPatients = new Set(
+    [...(pendingPrescriptions as any[]), ...(allOrders as any[])].map((bill) => String(bill.patientId?._id ?? bill.patientId)),
+  ).size;
+
   if (isLoading || prescriptionsLoading) {
     return (
       <div className="flex items-center justify-center p-8">
@@ -395,10 +408,10 @@ export function PendingOrders() {
     <>
     <Panel
       title="Payments to collect"
-      description={`${patientGroups.length} patient${patientGroups.length !== 1 ? 's' : ''}, ${pendingPrescriptions.length + allOrders.length} items`}
+      description={`${payingPatients} patient${payingPatients !== 1 ? 's' : ''}, ${pendingPrescriptions.length + allOrders.length} items`}
     >
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 h-auto">
+        <TabsList className="grid w-full grid-cols-2 sm:grid-cols-5 h-auto">
           <TabsTrigger value="all">
             All ({pendingPrescriptions.length + allOrders.length})
           </TabsTrigger>
@@ -407,6 +420,9 @@ export function PendingOrders() {
           </TabsTrigger>
           <TabsTrigger value="prescription">
             Medicines ({pendingPrescriptions.length})
+          </TabsTrigger>
+          <TabsTrigger value="procedure">
+            Procedures ({procedureOrders.length})
           </TabsTrigger>
           <TabsTrigger value="pharmacy">
             Pharmacy orders ({pharmacyOrders.length})
@@ -421,7 +437,7 @@ export function PendingOrders() {
           )}
           {allOrders.length > 0 && (
             <div className="space-y-2">
-              <SectionHeading title="Lab and pharmacy orders" />
+              <SectionHeading title="Tests, procedures and pharmacy orders" />
               {renderOrderList(allOrders)}
             </div>
           )}
@@ -434,6 +450,9 @@ export function PendingOrders() {
         </TabsContent>
         <TabsContent value="prescription" className="mt-4">
           {renderPatientGroups(patientGroups)}
+        </TabsContent>
+        <TabsContent value="procedure" className="mt-4">
+          {renderOrderList(procedureOrders)}
         </TabsContent>
         <TabsContent value="pharmacy" className="mt-4">
           {renderOrderList(pharmacyOrders)}

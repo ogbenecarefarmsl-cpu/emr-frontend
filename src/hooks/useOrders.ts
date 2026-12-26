@@ -1,5 +1,5 @@
 import { ordersAPI } from '@/services/api';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 interface Patient {
   id?: string;
@@ -189,6 +189,79 @@ export function useOrders(status?: string) {
   });
 }
 
+export interface OrdersPageParams {
+  page: number;
+  limit: number;
+  /** One status, or several separated by commas. */
+  status?: string;
+  paymentStatus?: string;
+  orderType?: string;
+  /** Order number, LIS number, or patient name/code; matched on the server. */
+  search?: string;
+}
+
+/** One page of orders from the server, with the total number that match. */
+export function useOrdersPage(params: OrdersPageParams) {
+  return useQuery({
+    queryKey: ['orders', 'page', params],
+    queryFn: async () => {
+      const result = await ordersAPI.getPage({ ...params });
+      const orders: OrderWithDetails[] = (result?.data || []).map((order: any) => normalizeOrder(order));
+      return { orders, total: Number(result?.total ?? orders.length) };
+    },
+    placeholderData: keepPreviousData,
+    staleTime: 30 * 1000,
+  });
+}
+
+export interface RevenueReport {
+  collected: number;
+  paymentCount: number;
+  byMethod: Array<{ key: string; total: number; count: number }>;
+  bySource: Array<{ key: string; total: number; count: number }>;
+  daily: Array<{
+    date: string;
+    dateKey?: string;
+    totalIncome: number;
+    paymentCount: number;
+    cashPayments: number;
+    orangeMoneyPayments: number;
+    afrimoneyPayments: number;
+  }>;
+  orders: { total: number; paid: number; billed: number; averageBill: number; byStatus: Array<{ status: string; count: number }> };
+  tests: { total: number; top: Array<{ code: string; name: string; count: number }> };
+  patientsSeen: number;
+}
+
+export function useRevenueReport(startDate: string, endDate: string) {
+  return useQuery({
+    queryKey: ['revenue-report', startDate, endDate],
+    queryFn: async (): Promise<RevenueReport> => ordersAPI.getRevenueReport(startDate, endDate),
+    staleTime: 60 * 1000,
+  });
+}
+
+/** Every order for one patient (Mongo id), not just the latest page of all orders. */
+export function usePatientOrders(patientId?: string) {
+  return useQuery({
+    queryKey: ['orders', 'patient', patientId],
+    queryFn: async (): Promise<OrderWithDetails[]> => {
+      const PAGE_SIZE = 100;
+      const all: any[] = [];
+      for (let page = 1; page <= 50; page += 1) {
+        const batch = await ordersAPI.getAll({ patientId, page, limit: PAGE_SIZE });
+        const rows: any[] = Array.isArray(batch) ? batch : [];
+        all.push(...rows);
+        if (rows.length < PAGE_SIZE) break;
+      }
+      return all.map((order) => normalizeOrder(order));
+    },
+    // The API ignores a patientId that is not a Mongo id and would return everyone's orders.
+    enabled: /^[a-f0-9]{24}$/i.test(patientId || ''),
+    staleTime: 30 * 1000,
+  });
+}
+
 export function useOrder(id: string) {
   return useQuery({
     queryKey: ['orders', id],
@@ -321,6 +394,8 @@ export function useAddPayment() {
       queryClient.invalidateQueries({ queryKey: ['payment-stats'] });
       queryClient.invalidateQueries({ queryKey: ['daily-income'] });
       queryClient.invalidateQueries({ queryKey: ['payment-history'] });
+      queryClient.invalidateQueries({ queryKey: ['outstanding-balances'] });
+      queryClient.invalidateQueries({ queryKey: ['revenue-report'] });
     },
   });
 }
@@ -377,6 +452,7 @@ export function useDeleteOrder() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['orders'] });
+      queryClient.invalidateQueries({ queryKey: ['outstanding-balances'] });
     },
   });
 }

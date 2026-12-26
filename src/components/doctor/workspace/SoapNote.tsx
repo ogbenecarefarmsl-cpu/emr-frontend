@@ -189,6 +189,9 @@ export function SoapNote({ note, onChange, complaint, vitals, vitalsWhen, readOn
           placeholder="Advice given, follow-up, warning signs to return"
           className="min-h-[64px] text-base md:text-sm"
         />
+        {!readOnly && (
+          <p className="text-xs text-muted-foreground">This is a note only; nobody is alerted. For care someone must give, add an order or a nurse instruction below.</p>
+        )}
       </Field>
     </div>
   );

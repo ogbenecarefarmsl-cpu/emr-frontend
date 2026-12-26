@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useOrders, useDeleteOrder } from '@/hooks/useOrders';
+import { useOrdersPage, useDeleteOrder } from '@/hooks/useOrders';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/dashboard/DashboardKit';
+import { LoadError } from '@/components/dashboard/LoadError';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Search, CreditCard, Loader2, Eye, Trash2, FlaskConical, Pill, Stethoscope, ClipboardList, BedDouble, ReceiptText, RefreshCw, Cloud } from 'lucide-react';
@@ -18,6 +20,8 @@ import { getPatientName, getGroupedTestsByPanel, getPanelTestCount } from '@/uti
 import { PaymentDialog } from '@/components/orders/PaymentDialog';
 import { toast } from 'sonner';
 import { ordersAPI } from '@/services/api';
+import { apiErrorMessage } from '@/lib/apiError';
+import { showLisSyncResult } from '@/utils/lisSyncResult';
 
 export default function OrdersPage() {
   const { profile, primaryRole } = useAuth();
@@ -34,16 +38,23 @@ export default function OrdersPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
   
-  const { data: orders, isLoading } = useOrders(statusFilter as any);
+  const search = useDebouncedValue(searchTerm.trim());
+  const { data, isLoading, isLoadingError, error, refetch } = useOrdersPage({
+    page: currentPage,
+    limit: pageSize,
+    status: statusFilter !== 'all' ? statusFilter : undefined,
+    orderType: typeFilter !== 'all' ? typeFilter : undefined,
+    search: search || undefined,
+  });
   const deleteOrder = useDeleteOrder();
   const queryClient = useQueryClient();
   const syncToLis = useMutation({
     mutationFn: (orderId: string) => ordersAPI.syncToLis(orderId),
-    onSuccess: () => {
-      toast.success('Order synced to LIS');
+    onSuccess: (result) => {
+      showLisSyncResult(result);
       queryClient.invalidateQueries({ queryKey: ['orders'] });
     },
-    onError: () => toast.error('Failed to sync order to LIS'),
+    onError: (syncError) => toast.error(apiErrorMessage(syncError, 'Could not send the order to the lab system (LIS)')),
   });
 
   const handleDeleteOrder = async () => {
@@ -52,37 +63,20 @@ export default function OrdersPage() {
       await deleteOrder.mutateAsync(deleteConfirmId);
       toast.success('Order deleted');
       setDeleteConfirmId(null);
-    } catch {
-      toast.error('Failed to delete order');
+    } catch (deleteError) {
+      toast.error(apiErrorMessage(deleteError, 'Failed to delete order'));
     }
   };
 
-  const filteredOrders = Array.isArray(orders) ? orders.filter(order => {
-    if (typeFilter !== 'all' && (order.orderType || 'lab') !== typeFilter) return false;
-    if (!searchTerm) return true;
-    const search = searchTerm.toLowerCase();
-    const orderNum = (order.orderNumber || order.order_number || '').toLowerCase();
-    const firstName = (order.patientId?.firstName || order.patients?.first_name || '').toLowerCase();
-    const lastName = (order.patientId?.lastName || order.patients?.last_name || '').toLowerCase();
-    const patientId = (order.patientId?.patientId || order.patients?.patient_id || '').toLowerCase();
-    const orderType = (order.orderType || '').toLowerCase();
-    const lisOrderNumber = (order.lisOrderNumber || '').toLowerCase();
-    
-    return (
-      orderNum.includes(search) ||
-      firstName.includes(search) ||
-      lastName.includes(search) ||
-      patientId.includes(search) ||
-      orderType.includes(search) ||
-      lisOrderNumber.includes(search)
-    );
-  }) : [];
-
-  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
+  const paginatedOrders: any[] = data?.orders ?? [];
+  const totalOrders = data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalOrders / pageSize));
+  // Deleting the last row of the last page would otherwise leave an empty page.
+  useEffect(() => {
+    if (data && currentPage > totalPages) setCurrentPage(totalPages);
+  }, [data, currentPage, totalPages]);
   const safePage = Math.min(currentPage, totalPages);
   const startIndex = (safePage - 1) * pageSize;
-  const endIndex = startIndex + pageSize;
-  const paginatedOrders = filteredOrders.slice(startIndex, endIndex);
 
   type BadgeTone = 'neutral' | 'success' | 'warning' | 'critical' | 'info';
 
@@ -197,14 +191,14 @@ export default function OrdersPage() {
           <div className="relative min-w-0 flex-1 basis-full sm:basis-auto sm:max-w-xs">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input
-              placeholder="Filter orders"
-              aria-label="Filter orders"
+              placeholder="Order number or patient"
+              aria-label="Search orders"
               className="h-10 pl-10"
               value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
+              onChange={e => { setSearchTerm(e.target.value); setCurrentPage(1); }}
             />
           </div>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value); setCurrentPage(1); }}>
             <SelectTrigger className="h-10 w-[calc(50%-0.375rem)] sm:w-44" aria-label="Status">
               <SelectValue placeholder="All statuses" />
             </SelectTrigger>
@@ -216,9 +210,10 @@ export default function OrdersPage() {
               <SelectItem value="collected">Collected</SelectItem>
               <SelectItem value="processing">Processing</SelectItem>
               <SelectItem value="completed">Completed</SelectItem>
+              <SelectItem value="cancelled">Cancelled</SelectItem>
             </SelectContent>
           </Select>
-          <Select value={typeFilter} onValueChange={setTypeFilter}>
+          <Select value={typeFilter} onValueChange={(value) => { setTypeFilter(value); setCurrentPage(1); }}>
             <SelectTrigger className="h-10 w-[calc(50%-0.375rem)] sm:w-40" aria-label="Type">
               <SelectValue placeholder="All types" />
             </SelectTrigger>
@@ -257,7 +252,9 @@ export default function OrdersPage() {
             <div className="space-y-2 p-4">
               {[0, 1, 2, 3, 4].map(i => <Skeleton key={i} className="h-12 w-full" />)}
             </div>
-          ) : !paginatedOrders || paginatedOrders.length === 0 ? (
+          ) : isLoadingError ? (
+            <LoadError title="Orders could not be loaded" error={error} onRetry={() => refetch()} />
+          ) : paginatedOrders.length === 0 ? (
             <EmptyState
               icon={ReceiptText}
               title="No clinical orders found"
@@ -268,7 +265,7 @@ export default function OrdersPage() {
                 <Button
                   variant="outline"
                   className="h-10"
-                  onClick={() => { setSearchTerm(''); setStatusFilter('all'); setTypeFilter('all'); }}
+                  onClick={() => { setSearchTerm(''); setStatusFilter('all'); setTypeFilter('all'); setCurrentPage(1); }}
                 >
                   Clear filters
                 </Button>
@@ -353,7 +350,7 @@ export default function OrdersPage() {
                           <Button variant="ghost" size="sm" aria-label="View order" onClick={() => setViewOrder(order)}>
                             <Eye className="h-4 w-4" aria-hidden />
                           </Button>
-                          {paymentStatus !== 'paid' && (
+                          {paymentStatus !== 'paid' && order.status !== 'cancelled' && (
                             <Button
                               variant="outline"
                               size="sm"
@@ -402,10 +399,10 @@ export default function OrdersPage() {
           )}
         </section>
 
-        {filteredOrders.length > 0 && (
+        {totalOrders > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground tabular-nums">
-              Showing {startIndex + 1}-{Math.min(endIndex, filteredOrders.length)} of {filteredOrders.length} orders
+              Showing {startIndex + 1}-{Math.min(startIndex + pageSize, totalOrders)} of {totalOrders.toLocaleString()} orders
             </p>
             <div className="flex items-center gap-2">
               <Button
@@ -457,6 +454,7 @@ export default function OrdersPage() {
             discount: selectedOrder.discount || 0,
             discountType: (selectedOrder.discountType || 'fixed') as 'percentage' | 'fixed',
             total: selectedOrder.total || selectedOrder.totalAmount || 0,
+            amountPaid: selectedOrder.amountPaid || 0,
           }}
           cashierName={profile?.fullName || 'Receptionist'}
         />
@@ -516,7 +514,7 @@ export default function OrdersPage() {
           <DialogHeader>
             <DialogTitle>Delete order</DialogTitle>
             <DialogDescription>
-              Permanently delete clinical order <strong>{deleteConfirmNum}</strong>? This will also remove associated items and payments.
+              Permanently delete clinical order <strong>{deleteConfirmNum}</strong> and its items? Only orders with no payments can be deleted.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

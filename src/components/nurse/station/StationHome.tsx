@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { NurseTaskList } from '@/components/nurse/NurseTaskList';
 import { StatGrid, StatTile } from '@/components/dashboard/DashboardKit';
 import { NEWS2_BAND_LABEL } from '@/lib/earlyWarning';
 import { cn } from '@/lib/utils';
@@ -93,13 +94,15 @@ export function StationHome({
         <StatTile label="NEWS2 5 or more" value={highBeds.length} tone={highBeds.length ? 'warning' : 'default'} onClick={() => onTab('beds')} />
       </StatGrid>
 
+      <NurseTaskList hideWhenEmpty />
+
       <section className="rounded-lg border bg-card">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 pb-2 pt-4">
           <h2 className="text-sm font-semibold">Needs you first</h2>
           <span className="text-xs text-muted-foreground">Sickest and most overdue on top</span>
         </div>
         {first.length === 0 ? (
-          <p className="px-4 pb-4 text-sm text-muted-foreground">All caught up. The next task is on the Due list.</p>
+          <p className="px-4 pb-4 text-sm text-muted-foreground">No child under 5 waiting, no high-risk patient and nothing overdue.</p>
         ) : (
           <ul>
             {first.slice(0, 10).map((f) => (

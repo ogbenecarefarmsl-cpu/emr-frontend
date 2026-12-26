@@ -43,11 +43,11 @@ export interface InsurancePatient {
 
 // ── Programs ──
 
-export function useInsurancePrograms() {
+export function useInsurancePrograms(includeInactive = false) {
   return useQuery<InsuranceProgram[]>({
-    queryKey: ['insurance-programs'],
+    queryKey: ['insurance-programs', { includeInactive }],
     queryFn: async () => {
-      const data = await insuranceAPI.getPrograms();
+      const data = await insuranceAPI.getPrograms(includeInactive);
       return Array.isArray(data) ? data : [];
     },
     staleTime: 60 * 1000,

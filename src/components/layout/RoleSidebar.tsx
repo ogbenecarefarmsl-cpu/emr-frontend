@@ -5,15 +5,11 @@ import {
   ClipboardList,
   FileText,
   Cpu,
-  Settings,
   FlaskConical,
   UserPlus,
   CreditCard,
   TestTube,
   FileCheck,
-  BarChart3,
-  Shield,
-  ShieldOff,
   LucideIcon,
   LogOut,
   Calculator,
@@ -30,11 +26,9 @@ import {
   ClipboardCheck,
   BedDouble,
   HeartPulse,
-  Building2,
   Receipt,
   ArrowLeftToLine,
   Activity,
-  Wifi,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { LIS_LOGO_ALT, LIS_LOGO_URL } from '@/lib/branding';
@@ -42,6 +36,7 @@ import { UserRole } from '@/types/lis';
 import { useAuth } from '@/context/AuthContext';
 import { useMyBranch } from '@/hooks/useBranch';
 import { Button } from '@/components/ui/button';
+import { ADMIN_NAV, isAdminItemActive } from './adminNav';
 
 interface NavItem {
   to: string;
@@ -54,64 +49,7 @@ interface NavGroup {
   items: NavItem[];
 }
 
-const adminGroupedNav: NavGroup[] = [
-  {
-    label: 'Executive & Flow',
-    items: [
-      { to: '/admin', icon: LayoutDashboard, label: 'Executive Hub' },
-      { to: '/admin/management-kpis', icon: BarChart3, label: 'Management KPIs' },
-      { to: '/admin/patients', icon: Users, label: 'Patient Registry' },
-      { to: '/admin/orders', icon: ClipboardList, label: 'Orders & LIS Sync' },
-      { to: '/admin/results', icon: FileText, label: 'Imported Lab Reports' },
-    ],
-  },
-  {
-    label: 'Finance & Insurance',
-    items: [
-      { to: '/admin/payments', icon: CreditCard, label: 'Billing & Payments' },
-      { to: '/admin/reconciliation', icon: Calculator, label: 'Cash Reconciliation' },
-      { to: '/admin/service-pricing', icon: Tag, label: 'Service Pricing' },
-      { to: '/admin/insurance', icon: Shield, label: 'Insurance Programs' },
-      { to: '/admin/insurance-claims', icon: FileCheck, label: 'Insurance Claims' },
-      { to: '/admin/insurance-blocks', icon: ShieldOff, label: 'Insurance Block List' },
-    ],
-  },
-  {
-    label: 'Reports',
-    items: [
-      { to: '/admin/reports', icon: FileBarChart, label: 'Revenue & Reports' },
-      { to: '/admin/daily-report', icon: FileText, label: 'Daily Report' },
-      { to: '/admin/doctor-referral-report', icon: Stethoscope, label: 'Doctor Referral Report' },
-    ],
-  },
-  {
-    label: 'Lab & Integrations',
-    items: [
-      { to: '/admin/machines', icon: Cpu, label: 'Analyzers' },
-      { to: '/admin/test-catalog', icon: BookOpen, label: 'Test Catalog' },
-      { to: '/admin/communication-logs', icon: Activity, label: 'Communication Logs' },
-    ],
-  },
-  {
-    label: 'Facility & Staff',
-    items: [
-      { to: '/admin/users', icon: Shield, label: 'Staff & Roles' },
-      { to: '/admin/doctors', icon: UserRoundCog, label: 'Doctors' },
-      { to: '/admin/rooms', icon: BedDouble, label: 'Wards & Beds' },
-      { to: '/admin/branches', icon: Building2, label: 'Branches & LIS/CAF APIs' },
-    ],
-  },
-  {
-    label: 'System & Audit',
-    items: [
-      { to: '/admin/printers', icon: Printer, label: 'Printers' },
-      { to: '/admin/report-template', icon: FileEdit, label: 'Report Templates' },
-      { to: '/admin/audit-logs', icon: FileCheck, label: 'Audit Logs' },
-      { to: '/admin/settings', icon: Settings, label: 'System Settings' },
-      { to: '/admin/connection-settings', icon: Wifi, label: 'Connection' },
-    ],
-  },
-];
+const adminGroupedNav: NavGroup[] = ADMIN_NAV;
 
 const receptionistGroupedNav: NavGroup[] = [
   {
@@ -134,7 +72,7 @@ const receptionistGroupedNav: NavGroup[] = [
     items: [
       { to: '/reception/payments', icon: CreditCard, label: 'Collect Payments' },
       { to: '/reception/walk-in-receipt', icon: Receipt, label: 'Walk-in Sale' },
-      { to: '/reception/treatment-plans', icon: ClipboardList, label: 'Treatment Plans' },
+      { to: '/reception/treatment-plans', icon: ClipboardList, label: 'Old Treatment Plans' },
       { to: '/reception/orders', icon: ClipboardList, label: 'Orders & LIS Sync' },
     ],
   },
@@ -174,7 +112,6 @@ const nurseGroupedNav: NavGroup[] = [
     items: [
       { to: '/nurse/lab-requests', icon: FlaskConical, label: 'LIS Lab Orders' },
       { to: '/nurse/prescriptions', icon: Pill, label: 'Bedside Prescriptions' },
-      { to: '/nurse/treatment-plans', icon: ClipboardList, label: 'Treatment Plans' },
       { to: '/patient/search', icon: Users, label: 'Patient Lookup' },
     ],
   },
@@ -205,12 +142,10 @@ const roleNavItems: Record<UserRole, NavItem[]> = {
   ],
   doctor: [
     { to: '/doctor', icon: Stethoscope, label: 'Consultations' },
-    { to: '/doctor/treatment-plans', icon: ClipboardList, label: 'Treatment Plans' },
     { to: '/patient/search', icon: Users, label: 'Patient History' },
   ],
   specialist: [
     { to: '/doctor', icon: Stethoscope, label: 'Consultations' },
-    { to: '/doctor/treatment-plans', icon: ClipboardList, label: 'Treatment Plans' },
     { to: '/patient/search', icon: Users, label: 'Patient History' },
   ],
   pharmacist: [
@@ -305,14 +240,14 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
             size="sm"
             variant="ghost"
             onClick={() => { navigate('/admin'); onClose?.(); }}
-            title="Return to Admin Hub"
+            title="Return to admin"
             className={cn(
               "w-full h-8 gap-2 text-xs font-semibold text-warning hover:bg-warning/15 hover:text-warning",
               collapsed ? "lg:justify-center lg:px-0 justify-start" : "justify-start"
             )}
           >
             <ArrowLeftToLine className="w-4 h-4 shrink-0" />
-            <span className={cn(collapsed && "lg:hidden")}>Back to Admin Hub</span>
+            <span className={cn(collapsed && "lg:hidden")}>Back to admin</span>
           </Button>
         </div>
       )}
@@ -328,7 +263,7 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
                 </p>
                 <div className="space-y-0.5">
                   {group.items.map(({ to, icon: Icon, label }) => {
-                    const isActive = location.pathname === to;
+                    const isActive = role === 'admin' ? isAdminItemActive(to, location.pathname) : location.pathname === to;
                     return (
                       <NavLink
                         key={to}
@@ -353,7 +288,7 @@ export function RoleSidebar({ role, userName, onClose, collapsed = false, doctor
         ) : (
           <>
             {navItems.map(({ to, icon: Icon, label }) => {
-              const isActive = location.pathname === to;
+              const isActive = role === 'admin' ? isAdminItemActive(to, location.pathname) : location.pathname === to;
               return (
                 <NavLink
                   key={to}

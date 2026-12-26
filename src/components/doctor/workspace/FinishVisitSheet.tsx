@@ -17,6 +17,10 @@ export interface FinishChecklist {
   blockers?: string[];
   /** The completion check is still loading */
   checking?: boolean;
+  /** Nurse instructions nobody has done yet */
+  openInstructions?: number;
+  /** A plan is typed but no order or instruction was sent, so nobody will act on it */
+  planWithoutAction?: boolean;
 }
 
 interface FinishVisitSheetProps {
@@ -26,6 +30,7 @@ interface FinishVisitSheetProps {
   subtitle?: string;
   checklist: FinishChecklist;
   pending: boolean;
+  onAddInstruction?: () => void;
   /** home / follow_up complete the visit here; refer / admit open their dialogs */
   onFinish: (outcome: EncounterOutcome, extra: Pick<CompleteEncounterInput, 'followUpDate' | 'followUpTime' | 'followUpNotes'>) => void;
 }
@@ -62,7 +67,7 @@ function Item({ ok, blocking, title, detail }: { ok: boolean; blocking?: boolean
   );
 }
 
-export function FinishVisitSheet({ open, onOpenChange, patientName, subtitle, checklist, pending, onFinish }: FinishVisitSheetProps) {
+export function FinishVisitSheet({ open, onOpenChange, patientName, subtitle, checklist, pending, onAddInstruction, onFinish }: FinishVisitSheetProps) {
   const base = useId();
   const [outcome, setOutcome] = useState<EncounterOutcome>('home');
   const [date, setDate] = useState(() => isoDate(new Date(Date.now() + 7 * 86_400_000)));
@@ -142,6 +147,25 @@ export function FinishVisitSheet({ open, onOpenChange, patientName, subtitle, ch
                 title={checklist.unpaidCount ? `Le ${checklist.unpaidTotal.toLocaleString()} unpaid` : 'Bill settled'}
                 detail={checklist.unpaidCount ? 'Medicines do not stop you finishing: reception collects, then pharmacy dispenses.' : 'Nothing owed for this visit'}
               />
+              {!!checklist.openInstructions && (
+                <Item
+                  ok={false}
+                  title={`${checklist.openInstructions} nurse instruction${checklist.openInstructions > 1 ? 's' : ''} not done yet`}
+                  detail="They stay on the nurses' list after you finish."
+                />
+              )}
+              {checklist.planWithoutAction && (
+                <li className="space-y-2">
+                  <ul>
+                    <Item ok={false} title="Does anyone need to act on your plan?" detail="You typed a plan but sent no order or instruction, so nobody has been told." />
+                  </ul>
+                  {onAddInstruction && (
+                    <Button variant="outline" className="ml-9 h-10" onClick={onAddInstruction}>
+                      Tell the nurse
+                    </Button>
+                  )}
+                </li>
+              )}
             </ul>
           </section>
 

@@ -54,28 +54,3 @@ export interface TreatmentPlan {
   createdAt: string;
   updatedAt: string;
 }
-
-export interface CreateTreatmentPlanItemInput {
-  type: TreatmentPlanItemType;
-  medicationId?: string;
-  medicationName?: string;
-  strengthPerDose?: string;
-  dosesPerDay?: number;
-  durationDays?: number;
-  quantity?: number;
-  route?: string;
-  testCode?: string;
-  testName?: string;
-  testPrice?: number;
-  testId?: string;
-  description?: string;
-  amount?: number;
-  notes?: string;
-}
-
-export interface CreateTreatmentPlanInput {
-  patientId: string;
-  visitId?: string;
-  items: CreateTreatmentPlanItemInput[];
-  notes?: string;
-}

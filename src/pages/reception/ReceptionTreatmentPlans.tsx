@@ -10,6 +10,17 @@ import { EmptyState, Panel } from '@/components/dashboard/DashboardKit';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { apiErrorMessage } from '@/lib/apiError';
 import { treatmentPlanService } from '@/services/treatmentPlanService';
 import { patientsAPI } from '@/services/api';
 import { useMyBranch } from '@/hooks/useBranch';
@@ -50,6 +61,7 @@ export default function ReceptionTreatmentPlans() {
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('cash');
   const [payNotes, setPayNotes] = useState('');
+  const [cancelPlan, setCancelPlan] = useState<TreatmentPlan | null>(null);
   const [isPrinting, setIsPrinting] = useState(false);
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   const [splits, setSplits] = useState<{ amount: string; method: string }[]>([]);
@@ -58,6 +70,15 @@ export default function ReceptionTreatmentPlans() {
     queryKey: ['treatment-plans', 'reception'],
     queryFn: () => treatmentPlanService.findAll(),
     staleTime: 10_000,
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: (id: string) => treatmentPlanService.cancel(id),
+    onSuccess: () => toast.success('Plan cancelled'),
+    onError: (err) => toast.error(apiErrorMessage(err, 'Could not cancel the plan')),
+    onSettled: () => {
+      for (const key of ['treatment-plans', 'orders', 'prescriptions', 'billing']) queryClient.invalidateQueries({ queryKey: [key] });
+    },
   });
 
   const markPrintedMutation = useMutation({
@@ -324,6 +345,11 @@ export default function ReceptionTreatmentPlans() {
             )}
             Print
           </Button>
+          {['draft', 'sent_to_reception'].includes(plan.status) && !plan.amountPaid && (
+            <Button variant="ghost" className="h-10 text-critical" disabled={cancelMutation.isPending} onClick={() => setCancelPlan(plan)}>
+              Cancel plan
+            </Button>
+          )}
           {showPayButton && remaining > 0.01 && (
             <Button className="h-10 gap-1.5" onClick={() => openPayDialog(plan)}>
               <DollarSign className="h-4 w-4" aria-hidden /> Collect
@@ -338,7 +364,7 @@ export default function ReceptionTreatmentPlans() {
   const closePay = () => { setPayPlan(null); setSplits([]); };
 
   return (
-    <RoleLayout title="Treatment plans" subtitle="View, collect payment for and print treatment plans" role="receptionist">
+    <RoleLayout title="Old treatment plans" subtitle="Doctors no longer make plans. Collect payment for, print or cancel the ones already made." role="receptionist">
       <div className="space-y-4">
         {/* Sent plans queue */}
         <Panel title="Waiting for payment" icon={Send} count={sentPlans.length} flush>
@@ -347,7 +373,7 @@ export default function ReceptionTreatmentPlans() {
               {[0, 1, 2].map((i) => <Skeleton key={i} className="h-14 w-full" />)}
             </div>
           ) : sentPlans.length === 0 ? (
-            <EmptyState title="No plans waiting" description="Plans a doctor sends to reception show up here." />
+            <EmptyState title="No plans waiting" description="Everything doctors order now appears under Payments." />
           ) : (
             <div>{sentPlans.map((plan) => renderPlanRow(plan, true))}</div>
           )}
@@ -355,12 +381,27 @@ export default function ReceptionTreatmentPlans() {
 
         {/* Other plans */}
         {otherPlans.length > 0 && (
-          <Panel title="All treatment plans" count={otherPlans.length} flush>
+          <Panel title="Other plans" count={otherPlans.length} flush>
             <div>
               {otherPlans.map((plan) => renderPlanRow(plan, plan.status === 'paid' || plan.paymentStatus === 'partial'))}
             </div>
           </Panel>
         )}
+
+        <AlertDialog open={!!cancelPlan} onOpenChange={(open) => !open && setCancelPlan(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Cancel plan {cancelPlan?.planNumber}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Its unpaid medicines and orders (Le {(cancelPlan?.totalAmount || 0).toLocaleString()}) are cancelled too. This cannot be undone, but the plan stays in the patient's history.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep plan</AlertDialogCancel>
+              <AlertDialogAction onClick={() => cancelPlan && cancelMutation.mutate(cancelPlan._id)}>Cancel plan</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {/* View plan dialog */}
         <Dialog open={!!viewPlan} onOpenChange={(open) => { if (!open) setViewPlan(null); }}>

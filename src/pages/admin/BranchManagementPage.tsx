@@ -12,6 +12,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { LoadError } from '@/components/dashboard/LoadError';
+import { apiErrorMessage } from '@/lib/apiError';
 import { toast } from 'sonner';
 import {
   Building2, MapPin, Phone, Mail, Globe, Clock, Tag, FileText,
@@ -20,10 +22,31 @@ import {
 import BranchSetupWizard from './BranchSetupWizard';
 import { LIS_LOGO_ALT, LIS_LOGO_URL } from '@/lib/branding';
 
+/** Everything saveEdit sends. Also used to tell whether the form differs from what is saved. */
+const EDITABLE_TEXT = [
+  'name', 'address', 'phone', 'email', 'logoUrl', 'tagline', 'website', 'footerText', 'operatingHours',
+  'cafBaseUrl', 'cafUsername', 'cafPassword', 'cafBranchId', 'cafTerminalId',
+  'lisBaseUrl', 'labApiKey', 'labFacilityId',
+] as const;
+const EDITABLE_FLAGS = ['cafEnabled', 'lisEnabled'] as const;
+
+const hasUnsavedChanges = (form: any, saved: any): boolean =>
+  !!saved && (
+    EDITABLE_TEXT.some((key) => (form[key] || '') !== (saved[key] || '')) ||
+    EDITABLE_FLAGS.some((key) => !!form[key] !== !!saved[key])
+  );
+
+const isBranchActive = (branch: any): boolean => branch?.isActive !== false;
+
 export default function BranchManagementPage() {
   const { profile } = useAuth();
-  const { data: branches = [], isLoading: branchesLoading } = useAllBranches();
-  const { data: users = [], isLoading: usersLoading } = useUsers();
+  const branchesQuery = useAllBranches(true);
+  const usersQuery = useUsers();
+  const branches = branchesQuery.data ?? [];
+  const activeBranches = branches.filter(isBranchActive);
+  const users = usersQuery.data ?? [];
+  const branchesLoading = branchesQuery.isLoading;
+  const usersLoading = usersQuery.isLoading;
   const updateBranch = useUpdateBranch();
   const assignUserBranch = useAssignUserBranch();
   const testCaf = useTestBranchCaf();
@@ -34,6 +57,9 @@ export default function BranchManagementPage() {
   const [editForm, setEditForm] = useState<any>({});
   const [showWizard, setShowWizard] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [assignTo, setAssignTo] = useState('');
+  const [showInactive, setShowInactive] = useState(false);
+  const [statusTarget, setStatusTarget] = useState<any | null>(null);
 
   const openEdit = (branch: any) => {
     setEditingBranch(branch);
@@ -70,7 +96,21 @@ export default function BranchManagementPage() {
       toast.success('Branch updated');
       setEditingBranch(null);
     } catch (e: any) {
-      toast.error(e?.response?.data?.message || e?.message || 'Failed to update branch');
+      toast.error(apiErrorMessage(e, 'Failed to update branch'));
+    }
+  };
+
+  const toggleActive = async () => {
+    if (!statusTarget) return;
+    const activate = !isBranchActive(statusTarget);
+    try {
+      await updateBranch.mutateAsync({ id: statusTarget._id, data: { isActive: activate } });
+      toast.success(activate ? `${statusTarget.name} is active again` : `${statusTarget.name} deactivated`);
+      // Keep any typed but unsaved changes; only the status was saved.
+      setEditingBranch((prev: any) => (prev?._id === statusTarget._id ? { ...prev, isActive: activate } : prev));
+      setStatusTarget(null);
+    } catch (e) {
+      toast.error(apiErrorMessage(e, 'Failed to change branch status'));
     }
   };
 
@@ -90,7 +130,7 @@ export default function BranchManagementPage() {
         toast.error(result?.message || `${kind.toUpperCase()} connection failed`);
       }
     } catch (e: any) {
-      toast.error(e?.response?.data?.message || e?.message || `${kind.toUpperCase()} connection failed`);
+      toast.error(apiErrorMessage(e, `${kind.toUpperCase()} connection failed`));
     }
   };
 
@@ -98,26 +138,38 @@ export default function BranchManagementPage() {
     if (!editingBranch) return;
     try {
       const result = await provisionCaf.mutateAsync({ branchId: editingBranch._id });
-      setEditForm({ ...editForm, ...(result?.branch || {}) });
+      const saved = { ...editingBranch, ...(result?.branch || {}) };
+      setEditingBranch(saved);
+      setEditForm({ ...saved });
       const passwordNote = result?.generatedPassword ? ` Password: ${result.generatedPassword}` : '';
       toast.success(`CAF provisioned. Username: ${result?.cafUsername || 'saved'}.${passwordNote}`);
     } catch (e: any) {
-      toast.error(e?.response?.data?.message || e?.message || 'CAF provisioning failed');
+      toast.error(apiErrorMessage(e, 'CAF provisioning failed'));
     }
   };
 
+  const unsaved = hasUnsavedChanges(editForm, editingBranch);
   const cafReady = !!(editForm.cafEnabled && editForm.cafBaseUrl && editForm.cafUsername && (editForm.hasCafPassword || editForm.cafPassword) && editForm.cafBranchId);
   const lisReady = !!(editForm.lisEnabled && editForm.lisBaseUrl && (editForm.hasLabApiKey || editForm.labApiKey));
+
+  const closeAssign = () => {
+    setSelectedUserId(null);
+    setAssignTo('');
+  };
 
   const handleAssignUser = async (userId: string, branchId: string | null) => {
     try {
       await assignUserBranch.mutateAsync({ userId, branchId });
       toast.success(branchId ? 'User assigned to branch' : 'User unassigned from branch');
-      setSelectedUserId(null);
+      closeAssign();
     } catch (e: any) {
-      toast.error(e?.response?.data?.message || e?.message || 'Failed to assign user');
+      toast.error(apiErrorMessage(e, 'Failed to assign user'));
     }
   };
+
+  const selectedUser = users.find((u) => u.id === selectedUserId);
+  const selectedIsAdmin = !!selectedUser?.user_roles.some((r) => r.role === 'admin');
+  const unassigning = assignTo === 'unassign';
 
   // Group users by their branch
   const usersByBranch: Record<string, any[]> = { unassigned: [] };
@@ -141,25 +193,37 @@ export default function BranchManagementPage() {
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="flex items-center gap-2">
               <Building2 className="w-5 h-5" />
-              Outlets ({branches.length})
+              Outlets{branchesQuery.isSuccess ? ` (${activeBranches.length})` : ''}
             </CardTitle>
-            <Button size="sm" onClick={() => setShowWizard(true)}>
-              <Plus className="w-4 h-4 mr-1" />
-              New Branch
-            </Button>
+            <div className="flex items-center gap-2">
+              {branches.length > activeBranches.length && (
+                <Button size="sm" variant="outline" onClick={() => setShowInactive((v) => !v)}>
+                  {showInactive ? 'Hide inactive' : `Show inactive (${branches.length - activeBranches.length})`}
+                </Button>
+              )}
+              <Button size="sm" onClick={() => setShowWizard(true)}>
+                <Plus className="w-4 h-4 mr-1" />
+                New Branch
+              </Button>
+            </div>
           </CardHeader>
           <CardContent>
             {branchesLoading ? (
               <div className="text-center py-8 text-muted-foreground">
                 <Loader2 className="w-5 h-5 mx-auto animate-spin" />
               </div>
+            ) : branchesQuery.isError ? (
+              <LoadError title="Could not load branches" error={branchesQuery.error} onRetry={() => branchesQuery.refetch()} />
             ) : branches.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground">
                 No branches yet. Click "New Branch" to add one.
               </div>
             ) : (
               <div className="space-y-2">
-                {branches.map((branch: any) => (
+                {activeBranches.length === 0 && !showInactive && (
+                  <p className="py-6 text-center text-sm text-muted-foreground">Every branch is inactive.</p>
+                )}
+                {(showInactive ? branches : activeBranches).map((branch: any) => (
                   <div
                     key={branch._id}
                     className="flex items-center justify-between border rounded-lg p-3 hover:bg-muted/30"
@@ -171,6 +235,7 @@ export default function BranchManagementPage() {
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="font-semibold">{branch.name}</p>
+                          {!isBranchActive(branch) && <Badge variant="neutral" className="text-[10px]">Inactive</Badge>}
                           <Badge
                             variant="outline"
                             className={branch.cafEnabled && branch.cafBranchId ? 'border-emerald-200 bg-emerald-50 text-emerald-700 text-[10px]' : 'border-amber-200 bg-amber-50 text-amber-800 text-[10px]'}
@@ -188,7 +253,7 @@ export default function BranchManagementPage() {
                           {branch.code} · {branch.address || 'No address set'}
                         </p>
                         <p className="text-[10px] text-muted-foreground">
-                          {branch.tagline || 'No tagline'} · {usersByBranch[branch._id]?.length || 0} user(s)
+                          {branch.tagline || 'No tagline'} · {usersQuery.isSuccess ? usersByBranch[branch._id]?.length || 0 : '–'} user(s)
                         </p>
                       </div>
                     </div>
@@ -215,6 +280,8 @@ export default function BranchManagementPage() {
               <div className="text-center py-6 text-muted-foreground">
                 <Loader2 className="w-5 h-5 mx-auto animate-spin" />
               </div>
+            ) : usersQuery.isError ? (
+              <LoadError title="Could not load staff" error={usersQuery.error} onRetry={() => usersQuery.refetch()} />
             ) : (
               <div className="space-y-2">
                 {/* Unassigned */}
@@ -228,11 +295,12 @@ export default function BranchManagementPage() {
                     </div>
                   </div>
                 )}
-                {branches.map((branch: any) => (
+                {branches.filter((b: any) => isBranchActive(b) || usersByBranch[b._id]?.length).map((branch: any) => (
                   <div key={branch._id} className="border rounded-lg p-3">
                     <p className="font-semibold mb-2 flex items-center gap-2">
                       <Store className="w-4 h-4 text-primary" />
                       {branch.name}
+                      {!isBranchActive(branch) && <Badge variant="neutral" className="text-[10px]">Inactive</Badge>}
                       <Badge variant="outline" className="text-[10px]">
                         {usersByBranch[branch._id]?.length || 0} user(s)
                       </Badge>
@@ -269,6 +337,17 @@ export default function BranchManagementPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2 flex items-center justify-between gap-3 rounded-lg border p-3">
+              <div>
+                <p className="text-sm font-medium">{isBranchActive(editingBranch) ? 'This branch is active' : 'This branch is inactive'}</p>
+                <p className="text-xs text-muted-foreground">
+                  {isBranchActive(editingBranch) ? 'It is offered in branch lists.' : 'It is hidden from branch lists.'}
+                </p>
+              </div>
+              <Button type="button" variant="outline" size="sm" onClick={() => setStatusTarget(editingBranch)}>
+                {isBranchActive(editingBranch) ? 'Deactivate' : 'Reactivate'}
+              </Button>
+            </div>
             <div className="col-span-2 border-b pb-2">
               <p className="font-semibold flex items-center gap-2"><Building2 className="w-4 h-4" /> Branch Identity</p>
             </div>
@@ -389,16 +468,17 @@ export default function BranchManagementPage() {
             </div>
             <div className="flex items-end">
               <div className="flex gap-2">
-                <Button type="button" variant="outline" onClick={runCafProvision} disabled={provisionCaf.isPending}>
+                <Button type="button" variant="outline" onClick={runCafProvision} disabled={provisionCaf.isPending || unsaved}>
                   {provisionCaf.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Pill className="w-4 h-4 mr-2" />}
                   Provision CAF
                 </Button>
-                <Button type="button" variant="outline" onClick={() => runTest('caf')} disabled={testCaf.isPending}>
+                <Button type="button" variant="outline" onClick={() => runTest('caf')} disabled={testCaf.isPending || unsaved}>
                   {testCaf.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <PlugZap className="w-4 h-4 mr-2" />}
                   Test CAF
                 </Button>
               </div>
             </div>
+            <SavedSettingsNote unsaved={unsaved} />
 
             <div className="col-span-2 border-b pb-2 pt-3">
               <div className="flex items-center justify-between">
@@ -433,11 +513,12 @@ export default function BranchManagementPage() {
               <Input value={editForm.labFacilityId || ''} onChange={(e) => setEditForm({ ...editForm, labFacilityId: e.target.value })} />
             </div>
             <div className="flex items-end">
-              <Button type="button" variant="outline" onClick={() => runTest('lis')} disabled={testLis.isPending}>
+              <Button type="button" variant="outline" onClick={() => runTest('lis')} disabled={testLis.isPending || unsaved}>
                 {testLis.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <PlugZap className="w-4 h-4 mr-2" />}
                 Test LIS
               </Button>
             </div>
+            <SavedSettingsNote unsaved={unsaved} />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditingBranch(null)}>Cancel</Button>
@@ -449,28 +530,59 @@ export default function BranchManagementPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Deactivate / reactivate branch */}
+      <Dialog open={!!statusTarget} onOpenChange={(o) => !o && !updateBranch.isPending && setStatusTarget(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{isBranchActive(statusTarget) ? 'Deactivate' : 'Reactivate'} {statusTarget?.name}?</DialogTitle>
+            <DialogDescription>
+              {isBranchActive(statusTarget)
+                ? 'The branch disappears from branch lists, so nobody can be assigned to it or switch to it. Its records are kept.'
+                : 'The branch appears in branch lists again.'}
+            </DialogDescription>
+          </DialogHeader>
+          {statusTarget && isBranchActive(statusTarget) && (
+            <Alert className="border-amber-200 bg-amber-50">
+              <AlertTitle>
+                {usersQuery.isSuccess ? `${usersByBranch[statusTarget._id]?.length || 0} staff assigned here` : 'Staff assigned here'}
+              </AlertTitle>
+              <AlertDescription className="text-amber-800">
+                Deactivating does not sign them out: they can still sign in and record work in this branch. To stop that, move them to another branch or unassign them.
+              </AlertDescription>
+            </Alert>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setStatusTarget(null)} disabled={updateBranch.isPending}>Cancel</Button>
+            <Button variant={isBranchActive(statusTarget) ? 'destructive' : 'default'} onClick={toggleActive} disabled={updateBranch.isPending}>
+              {updateBranch.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+              {isBranchActive(statusTarget) ? 'Deactivate' : 'Reactivate'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Branch setup wizard */}
       <BranchSetupWizard open={showWizard} onOpenChange={setShowWizard} />
 
       {/* Assign user to branch dialog */}
-      <Dialog open={!!selectedUserId} onOpenChange={(o) => !o && setSelectedUserId(null)}>
+      <Dialog open={!!selectedUserId} onOpenChange={(o) => !o && !assignUserBranch.isPending && closeAssign()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Assign user to branch</DialogTitle>
+            <DialogTitle>{unassigning ? 'Remove from branch' : 'Assign to branch'}{selectedUser ? `: ${selectedUser.full_name}` : ''}</DialogTitle>
             <DialogDescription>
-              The user will be assigned to the selected branch on next login.
-              All receipts they print will carry that branch's letterhead.
+              The change applies at once: from their next action they work in the new branch and see only its records.
+              Receipts they print carry that branch's letterhead.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
             <Label>Branch</Label>
-            <Select onValueChange={(v) => handleAssignUser(selectedUserId!, v === 'unassign' ? null : v)}>
+            <Select value={assignTo} onValueChange={setAssignTo}>
               <SelectTrigger>
                 <SelectValue placeholder="Choose a branch..." />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="unassign">— Unassign —</SelectItem>
-                {branches.map((b: any) => (
+                {selectedUser?.branchId && <SelectItem value="unassign">No branch (unassign)</SelectItem>}
+                {activeBranches.filter((b: any) => b._id !== selectedUser?.branchId).map((b: any) => (
                   <SelectItem key={b._id} value={b._id}>
                     {b.name} ({b.code})
                   </SelectItem>
@@ -478,12 +590,40 @@ export default function BranchManagementPage() {
               </SelectContent>
             </Select>
           </div>
+          {unassigning && (
+            <Alert variant="destructive">
+              <AlertTitle>{selectedIsAdmin ? 'This admin will have no branch' : 'They will be locked out immediately'}</AlertTitle>
+              <AlertDescription>
+                {selectedIsAdmin
+                  ? 'Admins can still sign in without a branch and choose one to work in.'
+                  : `${selectedUser?.full_name || 'This person'} cannot use the system or sign in again until you assign them to a branch.`}
+              </AlertDescription>
+            </Alert>
+          )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setSelectedUserId(null)}>Cancel</Button>
+            <Button variant="outline" onClick={closeAssign} disabled={assignUserBranch.isPending}>Cancel</Button>
+            <Button
+              variant={unassigning ? 'destructive' : 'default'}
+              disabled={!assignTo || !selectedUserId || assignUserBranch.isPending}
+              onClick={() => selectedUserId && handleAssignUser(selectedUserId, unassigning ? null : assignTo)}
+            >
+              {assignUserBranch.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+              {unassigning ? 'Unassign' : 'Assign'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </RoleLayout>
+  );
+}
+
+function SavedSettingsNote({ unsaved }: { unsaved: boolean }) {
+  return (
+    <p className="col-span-2 text-xs text-muted-foreground">
+      {unsaved
+        ? 'You have unsaved changes. Save them first: these buttons use the saved settings, not what is typed here.'
+        : 'These buttons use the saved settings.'}
+    </p>
   );
 }
 

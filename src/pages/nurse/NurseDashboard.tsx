@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { InsuranceStatusBadge } from '@/components/insurance/InsuranceStatusBadge';
 import { cn } from '@/lib/utils';
+import { NurseTaskList } from '@/components/nurse/NurseTaskList';
 import { EmptyState, ListRow, Panel, StatGrid, StatTile } from '@/components/dashboard/DashboardKit';
 
 // Nurse Modals & Utilities
@@ -469,6 +470,8 @@ export default function NurseDashboard() {
             onClick={() => setActiveTab('ward')}
           />
         </StatGrid>
+
+        <NurseTaskList hideWhenEmpty />
 
         {/* 2. Urgent triage (only visible when urgent/emergency patients exist) */}
         {urgentPatients.length > 0 && (

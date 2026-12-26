@@ -26,6 +26,11 @@ export const paymentService = {
     return response.data;
   },
 
+  async findByVisit(visitId: string): Promise<any[]> {
+    const response = await api.get(`/payments/visit/${visitId}`);
+    return response.data;
+  },
+
   async findByPrescription(prescriptionId: string): Promise<any[]> {
     const response = await api.get(`/payments/prescription/${prescriptionId}`);
     return response.data;

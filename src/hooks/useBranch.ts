@@ -48,11 +48,11 @@ export function useMyBranch(enabled = true) {
   });
 }
 
-export function useAllBranches() {
+export function useAllBranches(includeInactive = false) {
   return useQuery<Branch[]>({
-    queryKey: ['branches', 'all'],
+    queryKey: includeInactive ? ['branches', 'all', 'with-inactive'] : ['branches', 'all'],
     queryFn: async () => {
-      const data = await branchesAPI.getAll();
+      const data = await branchesAPI.getAll(includeInactive);
       return Array.isArray(data) ? data : [];
     },
     staleTime: 60 * 1000,

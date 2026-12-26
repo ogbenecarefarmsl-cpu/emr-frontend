@@ -10,6 +10,7 @@ interface UserWithRoles {
   department: string | null;
   avatar_url: string | null;
   created_at: string;
+  is_active: boolean;
   user_roles: Array<{
     id: string;
     role: AppRole;
@@ -17,9 +18,10 @@ interface UserWithRoles {
   }>;
 }
 
-export function useUsers() {
+export function useUsers(enabled = true) {
   return useQuery({
     queryKey: ['users'],
+    enabled,
     queryFn: async () => {
       // The API pages (default 10). Fetch every page so Staff & Roles, doctor
       // linking and branch assignment see all accounts, not just the first 10.
@@ -42,6 +44,7 @@ export function useUsers() {
         department: user.department || null,
         avatar_url: user.avatarUrl || null,
         created_at: user.createdAt,
+        is_active: user.isActive !== false,
         user_roles: (user.roles || []).map((role: string) => ({
           id: `${user.id}-${role}`,
           role: role as AppRole,

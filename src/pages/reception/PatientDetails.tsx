@@ -4,7 +4,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
 import { usePatient, usePatientResults, useUpdatePatient, usePatientWallet, useWalletTransactions, useDepositWallet, useWithdrawWallet } from '@/hooks/usePatients';
-import { useOrders } from '@/hooks/useOrders';
+import { usePatientOrders } from '@/hooks/useOrders';
 import { useInsuranceLookup } from '@/hooks/useInsurance';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,6 +17,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Checkbox } from '@/components/ui/checkbox';
+import { LoadError } from '@/components/dashboard/LoadError';
+import { apiErrorMessage, apiErrorStatus } from '@/lib/apiError';
 import { toast } from 'sonner';
 import {
   ArrowLeft, Edit, Eye, Loader2, Save, X, Wallet, ArrowDownToLine, ArrowUpFromLine,
@@ -131,15 +133,6 @@ const normalizePatient = (patient: any): NormalizedPatient => {
   };
 };
 
-const resolveOrderPatientId = (order: any): string | undefined => {
-  const candidates = [
-    typeof order?.patientId === 'string' ? order.patientId : undefined,
-    typeof order?.patientId === 'object' ? order.patientId?.id || order.patientId?._id : undefined,
-    order?.patient?.id, order?.patient?._id, order?.patients?.id, order?.patients?._id, order?.patient_id,
-  ];
-  return candidates.find((c) => typeof c === 'string');
-};
-
 const getOrderId = (order: any): string | undefined => order?.id || order?._id;
 const getOrderNumber = (order: any): string => order?.orderNumber || order?.order_number || '-';
 const getOrderDate = (order: any): string | undefined => order?.createdAt || order?.created_at;
@@ -183,9 +176,10 @@ export default function PatientDetails() {
   const currentRole = primaryRole === 'admin' ? 'admin' : primaryRole === 'lab_tech' ? 'lab_tech' : 'receptionist';
   const canEditPatient = currentRole === 'admin' || currentRole === 'receptionist';
 
-  const { data: patient, isLoading } = usePatient(id || '');
-  const { data: orders } = useOrders('all');
-  const { data: patientResults, isLoading: isLoadingResults } = usePatientResults(id || '');
+  const patientQuery = usePatient(id || '');
+  const { data: patient, isLoading } = patientQuery;
+  const resultsQuery = usePatientResults(id || '');
+  const { data: patientResults, isLoading: isLoadingResults } = resultsQuery;
   const { data: wallet } = usePatientWallet(id || '');
   const { data: insuranceLookup = [] } = useInsuranceLookup();
   const updatePatient = useUpdatePatient();
@@ -198,10 +192,9 @@ export default function PatientDetails() {
     return normalizePatient(patient);
   }, [patient]);
 
-  const patientOrders = useMemo(() => {
-    if (!id || !orders) return [];
-    return orders.filter((order) => resolveOrderPatientId(order) === id);
-  }, [id, orders]);
+  const ordersQuery = usePatientOrders(normalizedPatient?.id);
+  const patientOrders = useMemo(() => ordersQuery.data ?? [], [ordersQuery.data]);
+  const ordersLoaded = !!ordersQuery.data;
 
   const totalSpent = useMemo(() => {
     return patientOrders.reduce((sum, o) => sum + Number(o.total || o.totalAmount || 0), 0);
@@ -291,7 +284,7 @@ export default function PatientDetails() {
       });
       toast.success('Patient details updated');
       setIsEditing(false);
-    } catch { toast.error('Failed to update patient details'); }
+    } catch (e) { toast.error(apiErrorMessage(e, 'Failed to update patient details')); }
   };
 
   const getReportPath = (orderId: string) =>
@@ -313,6 +306,17 @@ export default function PatientDetails() {
           <Skeleton className="h-24 w-full rounded-lg" />
           <Skeleton className="h-24 w-full rounded-lg" />
         </div>
+      </RoleLayout>
+    );
+  }
+
+  // A missing or malformed id means "not found"; anything else is a failed load worth retrying.
+  if (!normalizedPatient && patientQuery.isError && ![400, 404].includes(apiErrorStatus(patientQuery.error) ?? 0)) {
+    return (
+      <RoleLayout title="Patient details" subtitle="" role={currentRole} userName={profile?.fullName}>
+        <section className="rounded-lg border bg-card">
+          <LoadError title="Could not load this patient" error={patientQuery.error} onRetry={() => patientQuery.refetch()} />
+        </section>
       </RoleLayout>
     );
   }
@@ -426,10 +430,10 @@ export default function PatientDetails() {
         {/* Quick stats */}
         <dl className="grid grid-cols-2 border-t md:grid-cols-4">
           {[
-            { label: 'Total orders', value: patientOrders.length, icon: ShoppingCart },
-            { label: 'Total spent', value: `Le ${totalSpent.toLocaleString()}`, icon: Wallet },
-            { label: 'Wallet balance', value: `Le ${Number(wallet?.balance || 0).toLocaleString()}`, icon: Wallet },
-            { label: 'Last visit', value: lastOrderDate ? formatDateSafe(lastOrderDate) : 'Never', icon: Calendar },
+            { label: 'Total orders', value: ordersLoaded ? patientOrders.length : '—', icon: ShoppingCart },
+            { label: 'Total spent', value: ordersLoaded ? `Le ${totalSpent.toLocaleString()}` : '—', icon: Wallet },
+            { label: 'Wallet balance', value: wallet ? `Le ${Number(wallet.balance || 0).toLocaleString()}` : '—', icon: Wallet },
+            { label: 'Last visit', value: !ordersLoaded ? '—' : lastOrderDate ? formatDateSafe(lastOrderDate) : 'Never', icon: Calendar },
           ].map((stat, i) => (
             <div key={stat.label} className={`px-4 py-3 sm:px-5 ${i % 2 === 0 ? 'border-r' : ''} ${i < 2 ? 'border-b md:border-b-0' : ''} ${i === 1 ? 'md:border-r' : ''}`}>
               <div className="flex items-center justify-between gap-2">
@@ -615,10 +619,10 @@ export default function PatientDetails() {
         <div className="overflow-x-auto border-b">
         <TabsList className="mb-0 h-auto min-w-max rounded-none bg-transparent p-0">
           <TabsTrigger value="orders" className="h-10 rounded-none border-b-2 border-transparent px-4 data-[state=active]:border-primary data-[state=active]:shadow-none">
-            Orders <Badge variant="neutral" className="ml-1.5 tabular-nums">{patientOrders.length}</Badge>
+            Orders <Badge variant="neutral" className="ml-1.5 tabular-nums">{ordersLoaded ? patientOrders.length : '—'}</Badge>
           </TabsTrigger>
           <TabsTrigger value="history" className="h-10 rounded-none border-b-2 border-transparent px-4 data-[state=active]:border-primary data-[state=active]:shadow-none">
-            Results <Badge variant="neutral" className="ml-1.5 tabular-nums">{patientResults?.length || 0}</Badge>
+            Results <Badge variant="neutral" className="ml-1.5 tabular-nums">{patientResults ? patientResults.length : '—'}</Badge>
           </TabsTrigger>
           <TabsTrigger value="wallet" className="h-10 rounded-none border-b-2 border-transparent px-4 data-[state=active]:border-primary data-[state=active]:shadow-none">
             Wallet
@@ -636,7 +640,15 @@ export default function PatientDetails() {
 
         {/* Orders Tab */}
         <TabsContent value="orders" className="mt-4">
-          {patientOrders.length === 0 ? (
+          {ordersQuery.isLoading ? (
+            <div className="space-y-2">
+              {[0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full rounded-lg" />)}
+            </div>
+          ) : ordersQuery.isError ? (
+            <section className="rounded-lg border bg-card">
+              <LoadError title="Could not load this patient’s orders" error={ordersQuery.error} onRetry={() => ordersQuery.refetch()} />
+            </section>
+          ) : patientOrders.length === 0 ? (
             <section className="rounded-lg border bg-card">
               <EmptyState icon={ShoppingCart} title="No orders yet" description="Orders show up here once a doctor or nurse creates them." />
             </section>
@@ -656,7 +668,7 @@ export default function PatientDetails() {
                             {status.replace(/_/g, ' ')}
                           </Badge>
                           <Badge variant="neutral" className="capitalize">
-                            {order.orderType || order.order_type || 'lab'}
+                            {(order as { orderType?: string }).orderType || 'lab'}
                           </Badge>
                         </div>
                         <p className="mt-1 text-xs text-muted-foreground tabular-nums">{formatDateSafe(getOrderDate(order))}</p>
@@ -693,6 +705,10 @@ export default function PatientDetails() {
             <div className="space-y-2">
               {[0, 1, 2].map((i) => <Skeleton key={i} className="h-16 w-full rounded-lg" />)}
             </div>
+          ) : resultsQuery.isError ? (
+            <section className="rounded-lg border bg-card">
+              <LoadError title="Could not load results" error={resultsQuery.error} onRetry={() => resultsQuery.refetch()} />
+            </section>
           ) : groupedResultsByDate.length === 0 ? (
             <section className="rounded-lg border bg-card">
               <EmptyState icon={FlaskConical} title="No results yet" description="Test results show up here once the lab releases them." />
@@ -781,8 +797,10 @@ export default function PatientDetails() {
 }
 
 function WalletPanel({ patientId }: { patientId: string }) {
-  const { data: wallet, isLoading: walletLoading } = usePatientWallet(patientId);
-  const { data: txData, isLoading: txLoading } = useWalletTransactions(patientId);
+  const walletQuery = usePatientWallet(patientId);
+  const { data: wallet, isLoading: walletLoading } = walletQuery;
+  const txQuery = useWalletTransactions(patientId);
+  const { data: txData, isLoading: txLoading } = txQuery;
   const deposit = useDepositWallet();
   const withdraw = useWithdrawWallet();
   const [depositOpen, setDepositOpen] = useState(false);
@@ -819,6 +837,15 @@ function WalletPanel({ patientId }: { patientId: string }) {
         <Skeleton className="h-28 w-full rounded-lg" />
         <Skeleton className="h-40 w-full rounded-lg" />
       </div>
+    );
+  }
+
+  // Never show a balance of Le 0 when the balance is simply unknown.
+  if (walletQuery.isError) {
+    return (
+      <section className="rounded-lg border bg-card">
+        <LoadError title="Could not load the wallet" error={walletQuery.error} onRetry={() => walletQuery.refetch()} />
+      </section>
     );
   }
 
@@ -908,6 +935,8 @@ function WalletPanel({ patientId }: { patientId: string }) {
           <div className="space-y-2 p-4">
             {[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full" />)}
           </div>
+        ) : txQuery.isError ? (
+          <LoadError title="Could not load wallet transactions" error={txQuery.error} onRetry={() => txQuery.refetch()} />
         ) : !Array.isArray(transactions) || transactions.length === 0 ? (
           <EmptyState icon={Wallet} title="No transactions yet" description="Deposits, withdrawals and wallet payments show up here." />
         ) : (

@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Clock, FlaskConical, Pill, Plus, Send, BedDouble, ClipboardList, TestTube } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, ArrowLeft, Clock, FlaskConical, Pill, Plus, Send, BedDouble, ClipboardList, Syringe, TestTube } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PatientBanner } from '@/components/clinical/PatientBanner';
 import { patientService } from '@/services/patientService';
 import { apiErrorMessage, encounterService, type CompleteEncounterInput, type EncounterOutcome } from '@/services/encounterService';
+import { careTaskService } from '@/services/careTaskService';
+import { ordersAPI } from '@/services/api';
+import { useRefreshCareTasks, useVisitInstructions } from '@/hooks/useCareTasks';
 import { getVisitPatient } from '@/lib/visitStatus';
 import { cn } from '@/lib/utils';
 import { SoapNote } from './SoapNote';
@@ -46,10 +49,21 @@ const ORDER_BUTTONS: Array<{ kind: OrderKind; label: string; icon: typeof Pill }
   { kind: 'prescription', label: 'Prescription', icon: Pill },
   { kind: 'lab', label: 'Lab test', icon: FlaskConical },
   { kind: 'rdt', label: 'Rapid test', icon: TestTube },
-  { kind: 'plan', label: 'Treatment plan', icon: ClipboardList },
+  { kind: 'procedure', label: 'Procedure', icon: Syringe },
+  { kind: 'instruction', label: 'Nurse instruction', icon: ClipboardList },
   { kind: 'referral', label: 'Refer', icon: Send },
   { kind: 'admission', label: 'Admit', icon: BedDouble },
 ];
+
+/** These add something to the visit; refer and admit end it. */
+const ENDS_VISIT: OrderKind[] = ['referral', 'admission'];
+
+const INSTRUCTION_STATUS = {
+  open: { label: 'With nurse', tone: 'info' },
+  done: { label: 'Done', tone: 'success' },
+  not_done: { label: 'Not done', tone: 'warning' },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
+} as const;
 
 type Tab = 'notes' | 'results';
 
@@ -82,6 +96,18 @@ export function ConsultationWorkspace({ visit, now, onBack, onPark, onCallBack, 
     queryFn: () => encounterService.completionCheck(visitId, 'home'),
     enabled: finishOpen && !!visitId,
     staleTime: 0,
+  });
+
+  const instructionsQuery = useVisitInstructions(visitId);
+  const instructions = instructionsQuery.data ?? [];
+  const refreshCareTasks = useRefreshCareTasks();
+  const withdraw = useMutation({
+    mutationFn: ({ kind, id }: { kind: 'instruction' | 'procedure'; id: string }) =>
+      kind === 'instruction' ? careTaskService.cancelInstruction(id) : ordersAPI.cancel(id, 'Cancelled by the doctor before payment'),
+    onSuccess: () => toast.success('Cancelled.'),
+    onError: (err) => toast.error(apiErrorMessage(err, 'Could not cancel')),
+    // Also after a refusal: it usually means a nurse or reception just acted on it
+    onSettled: refreshCareTasks,
   });
 
   const vitals = useMemo(() => readVitals(visit), [visit]);
@@ -305,7 +331,8 @@ export function ConsultationWorkspace({ visit, now, onBack, onPark, onCallBack, 
                 </h2>
                 {unpaid.length > 0 && <span className="text-xs text-warning tabular-nums">Le {unpaidTotal.toLocaleString()} awaiting payment</span>}
               </div>
-              {orders.length === 0 ? (
+              {instructionsQuery.isError && <p className="mt-2 text-sm text-critical">Nurse instructions could not be loaded.</p>}
+              {orders.length === 0 && instructions.length === 0 ? (
                 <p className="mt-2 text-sm text-muted-foreground">Nothing ordered yet.</p>
               ) : (
                 <ul className="mt-2 divide-y">
@@ -314,6 +341,30 @@ export function ConsultationWorkspace({ visit, now, onBack, onPark, onCallBack, 
                       <span className="w-20 shrink-0 text-xs text-muted-foreground">{o.category}</span>
                       <span className="min-w-0 flex-1 basis-40 text-sm">{o.name}</span>
                       <Badge variant={o.tone}>{o.status}</Badge>
+                      {o.cancellable && !readOnly && (
+                        <Button variant="ghost" size="sm" className="h-9" disabled={withdraw.isPending} aria-label={`Cancel ${o.name}`} onClick={() => withdraw.mutate({ kind: 'procedure', id: o.id })}>
+                          Cancel
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                  {instructions.map((i) => (
+                    <li key={i._id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                      <span className="w-20 shrink-0 text-xs text-muted-foreground">Nurse</span>
+                      <span className="min-w-0 flex-1 basis-40 text-sm">
+                        {i.text}
+                        {i.closedByName && i.status !== 'cancelled' && (
+                          <span className="block text-xs text-muted-foreground">
+                            {[i.closingNote, i.closedByName, clockTime(i.closedAt)].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </span>
+                      <Badge variant={INSTRUCTION_STATUS[i.status].tone}>{INSTRUCTION_STATUS[i.status].label}</Badge>
+                      {i.status === 'open' && !readOnly && (
+                        <Button variant="ghost" size="sm" className="h-9" disabled={withdraw.isPending} aria-label={`Cancel instruction: ${i.text}`} onClick={() => withdraw.mutate({ kind: 'instruction', id: i._id })}>
+                          Cancel
+                        </Button>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -322,7 +373,7 @@ export function ConsultationWorkspace({ visit, now, onBack, onPark, onCallBack, 
                 <div className="mt-3 flex flex-wrap gap-2" aria-label="Add orders">
                   {ORDER_BUTTONS.map(({ kind, label, icon: Icon }) => (
                     <Button key={kind} variant="outline" className="h-10" onClick={() => setComposer(kind)}>
-                      {kind === 'prescription' || kind === 'lab' || kind === 'rdt' || kind === 'plan' ? (
+                      {!ENDS_VISIT.includes(kind) ? (
                         <Plus className="mr-1 h-4 w-4" aria-hidden="true" />
                       ) : (
                         <Icon className="mr-1 h-4 w-4" aria-hidden="true" />
@@ -415,6 +466,18 @@ export function ConsultationWorkspace({ visit, now, onBack, onPark, onCallBack, 
           unpaidTotal,
           blockers: completionCheck.data?.blockers ?? [],
           checking: completionCheck.isFetching && !completionCheck.data,
+          openInstructions: instructions.filter((i) => i.status === 'open').length,
+          // Only when both lists really loaded: a failed load must not claim nothing was sent
+          planWithoutAction:
+            !!note.plan.trim() &&
+            !!chart &&
+            instructionsQuery.isSuccess &&
+            !orders.some((o) => o.status !== 'Cancelled') &&
+            !instructions.some((i) => i.status !== 'cancelled'),
+        }}
+        onAddInstruction={() => {
+          setFinishOpen(false);
+          setComposer('instruction');
         }}
         pending={finishing}
         onFinish={finish}
@@ -425,7 +488,6 @@ export function ConsultationWorkspace({ visit, now, onBack, onPark, onCallBack, 
         kind={composer}
         onClose={() => setComposer(null)}
         diagnosis={note.diagnoses.join('; ')}
-        onPlanSummary={(text) => draft.update({ plan: note.plan ? `${note.plan}\n${text}` : text })}
         onEncounterClosed={(id) => {
           forgetDraft(id);
           onClosed(id);

@@ -15,6 +15,8 @@ export function useBranchServicePrices(branchId?: string) {
     queryFn: () => servicePricesAPI.getForBranch(branchId),
     enabled: !!branchId,
     staleTime: 60_000,
+    // Never show another branch's prices while this branch loads: they could be saved to it.
+    placeholderData: undefined,
   });
 }
 

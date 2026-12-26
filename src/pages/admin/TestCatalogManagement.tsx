@@ -14,6 +14,8 @@ import { toast } from 'sonner';
 import { useAuth } from '@/context/AuthContext';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import api from '@/services/api';
+import { apiErrorMessage } from '@/lib/apiError';
+import { LoadError } from '@/components/dashboard/LoadError';
 
 interface ReferenceRange {
   ageGroup?: string;
@@ -42,7 +44,8 @@ interface Test {
   panelName?: string;
   linkedTests?: string[];
   turnaroundTime?: number;
-  machineId?: string;
+  /** Populated by the API; an id string when it was never linked. */
+  machineId?: string | { _id?: string } | null;
   isActive: boolean;
   description?: string;
 }
@@ -57,14 +60,45 @@ const CATEGORIES = [
   { value: 'other', label: 'Other', color: 'bg-gray-100 text-gray-800 border-gray-200' },
 ];
 
+/** Same values as SampleTypeEnum on the server; anything else is refused. */
 const SAMPLE_TYPES = [
-  { value: 'serum', label: 'Serum' },
-  { value: 'plasma', label: 'Plasma' },
-  { value: 'whole blood', label: 'Whole Blood' },
+  { value: 'blood', label: 'Blood (whole blood, serum or plasma)' },
   { value: 'urine', label: 'Urine' },
-  { value: 'csf', label: 'CSF' },
-  { value: 'other', label: 'Other' },
+  { value: 'stool', label: 'Stool' },
+  { value: 'swab', label: 'Swab' },
+  { value: 'other', label: 'Other (e.g. CSF)' },
 ];
+
+const RANGE_FIELDS = ['ageGroup', 'ageMin', 'ageMax', 'gender', 'pregnancy', 'condition', 'range', 'unit', 'criticalLow', 'criticalHigh'] as const;
+
+/** Only the fields the server accepts: it refuses _id, __v, timestamps and anything unknown. */
+const toPayload = (form: Partial<Test>, ranges: ReferenceRange[], isNew: boolean) => {
+  const payload: Record<string, unknown> = {
+    code: form.code?.trim(),
+    name: form.name?.trim(),
+    category: form.category,
+    price: form.price,
+    unit: form.unit,
+    referenceRange: form.referenceRange,
+    referenceRanges: ranges.map((range) =>
+      Object.fromEntries(RANGE_FIELDS.filter((f) => range[f] !== undefined && range[f] !== null).map((f) => [f, range[f]])),
+    ),
+    turnaroundTime: Number.isFinite(form.turnaroundTime) ? form.turnaroundTime : undefined,
+    isActive: form.isActive !== false,
+    description: form.description,
+    panelCode: form.panelCode,
+    panelName: form.panelName,
+  };
+  // An old record may hold a sample type the server no longer accepts; leave it as it is unless changed.
+  if (SAMPLE_TYPES.some((t) => t.value === form.sampleType)) payload.sampleType = form.sampleType;
+  if (isNew) {
+    // Fields this form does not show, carried over when duplicating a test.
+    const machineId = typeof form.machineId === 'object' ? form.machineId?._id : form.machineId;
+    if (machineId) payload.machineId = machineId;
+    if (form.linkedTests?.length) payload.linkedTests = form.linkedTests;
+  }
+  return Object.fromEntries(Object.entries(payload).filter(([, value]) => value !== undefined && value !== null));
+};
 
 export default function TestCatalogManagement() {
   const queryClient = useQueryClient();
@@ -78,7 +112,7 @@ export default function TestCatalogManagement() {
   const [referenceRanges, setReferenceRanges] = useState<ReferenceRange[]>([]);
 
   // Fetch all tests
-  const { data: tests = [], isLoading } = useQuery({
+  const { data: tests = [], isLoading, isError, error: loadError, refetch } = useQuery({
     queryKey: ['tests'],
     queryFn: async () => {
       const response = await api.get('/test-catalog');
@@ -88,33 +122,35 @@ export default function TestCatalogManagement() {
 
   // Create test mutation
   const createTest = useMutation({
-    mutationFn: async (data: Partial<Test>) => {
+    mutationFn: async (data: Record<string, unknown>) => {
       const response = await api.post('/test-catalog', data);
       return response.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tests'] });
+      queryClient.invalidateQueries({ queryKey: ['test-catalog'] });
       toast.success('Test created successfully');
       handleCloseDialog();
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Failed to create test');
+      toast.error(apiErrorMessage(error, 'Failed to create test'));
     },
   });
 
   // Update test mutation
   const updateTest = useMutation({
-    mutationFn: async ({ id, data }: { id: string; data: Partial<Test> }) => {
+    mutationFn: async ({ id, data }: { id: string; data: Record<string, unknown> }) => {
       const response = await api.patch(`/test-catalog/${id}`, data);
       return response.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tests'] });
+      queryClient.invalidateQueries({ queryKey: ['test-catalog'] });
       toast.success('Test updated successfully');
       handleCloseDialog();
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Failed to update test');
+      toast.error(apiErrorMessage(error, 'Failed to update test'));
     },
   });
 
@@ -125,10 +161,11 @@ export default function TestCatalogManagement() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tests'] });
+      queryClient.invalidateQueries({ queryKey: ['test-catalog'] });
       toast.success('Test deleted successfully');
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Failed to delete test');
+      toast.error(apiErrorMessage(error, 'Failed to delete test'));
     },
   });
 
@@ -153,10 +190,19 @@ export default function TestCatalogManagement() {
   };
 
   const handleSubmit = () => {
-    const data = {
-      ...formData,
-      referenceRanges: referenceRanges.length > 0 ? referenceRanges : undefined,
-    };
+    if (!Number.isFinite(formData.price) || Number(formData.price) < 0) {
+      toast.error('Enter a price of Le 0 or more');
+      return;
+    }
+    if (!editingTest && !SAMPLE_TYPES.some((t) => t.value === formData.sampleType)) {
+      toast.error('Choose a sample type');
+      return;
+    }
+    if (referenceRanges.some((r) => !r.range?.trim())) {
+      toast.error('Every reference range needs a range value');
+      return;
+    }
+    const data = toPayload(formData, referenceRanges, !editingTest);
 
     if (editingTest) {
       updateTest.mutate({ id: editingTest._id, data });
@@ -172,13 +218,11 @@ export default function TestCatalogManagement() {
   };
 
   const handleDuplicate = (test: Test) => {
-    const duplicated = {
-      ...test,
-      code: `${test.code}_COPY`,
-      name: `${test.name} (Copy)`,
-    };
-    delete (duplicated as any)._id;
-    handleOpenDialog(duplicated as Test);
+    // A copy is a new test: nothing is saved until the form is submitted.
+    setEditingTest(null);
+    setFormData({ ...test, _id: undefined, code: `${test.code}_COPY`, name: `${test.name} (Copy)` });
+    setReferenceRanges(test.referenceRanges || []);
+    setIsDialogOpen(true);
   };
 
   const addReferenceRange = () => {
@@ -218,8 +262,8 @@ export default function TestCatalogManagement() {
     }
     setPanelSaving(true);
     try {
-      const matchedTests = tests.filter((t: Test) => testCodeList.includes(t.code));
-      const missing = testCodeList.filter(c => !matchedTests.find((t: Test) => t.code === c));
+      const matchedTests = tests.filter((t: Test) => testCodeList.includes(t.code.toUpperCase()));
+      const missing = testCodeList.filter(c => !matchedTests.find((t: Test) => t.code.toUpperCase() === c));
       if (missing.length) {
         toast.error(`Tests not found in catalog: ${missing.join(', ')}`);
         return;
@@ -230,15 +274,15 @@ export default function TestCatalogManagement() {
         description: panelForm.description,
         price: parseFloat(panelForm.price) || 0,
         isActive: true,
-        tests: matchedTests.map((t: Test) => ({ testId: t._id, testCode: t.code, testName: t.name })),
+        testIds: matchedTests.map((t: Test) => t._id),
       });
       toast.success(`Panel "${panelForm.name}" created successfully`);
       setPanelForm({ name: '', code: '', description: '', price: '' });
       setPanelTestCodes('');
       queryClient.invalidateQueries({ queryKey: ['tests'] });
+      queryClient.invalidateQueries({ queryKey: ['test-catalog'] });
     } catch (err: unknown) {
-      const axiosError = err as { response?: { data?: { message?: string } } };
-      toast.error(axiosError?.response?.data?.message || 'Failed to create panel');
+      toast.error(apiErrorMessage(err, 'Failed to create panel'));
     } finally {
       setPanelSaving(false);
     }
@@ -262,7 +306,7 @@ export default function TestCatalogManagement() {
 
   return (
     <RoleLayout 
-      title="Test Pricing" 
+      title="Test prices" 
       subtitle="Manage tests, prices, reference ranges, and categories"
       role={primaryRole || 'admin'} 
       userName={profile?.fullName}
@@ -278,8 +322,8 @@ export default function TestCatalogManagement() {
         </Button>
       </div>
 
-      {/* Stats row */}
-      <div className="grid grid-cols-3 gap-4">
+      {/* Stats row: hidden when the list failed, so it never reads as zero tests */}
+      {!isError && <div className="grid grid-cols-3 gap-4">
         <Card>
           <CardContent className="pt-4 pb-4">
             <div className="flex items-center gap-3">
@@ -315,7 +359,7 @@ export default function TestCatalogManagement() {
             </div>
           </CardContent>
         </Card>
-      </div>
+      </div>}
 
       {/* Search + filter */}
       <div className="flex gap-3 items-center">
@@ -342,6 +386,8 @@ export default function TestCatalogManagement() {
       {/* Tests grouped by category */}
       {isLoading ? (
         <div className="text-center py-12 text-muted-foreground">Loading tests...</div>
+      ) : isError ? (
+        <Card><LoadError title="Could not load tests" error={loadError} onRetry={() => refetch()} /></Card>
       ) : testsByCategory.length === 0 ? (
         <div className="text-center py-12 text-muted-foreground">No tests found</div>
       ) : (
@@ -386,13 +432,13 @@ export default function TestCatalogManagement() {
                                 <span className="ml-2 text-xs text-muted-foreground">({test.panelName})</span>
                               )}
                             </td>
-                            <td className="px-5 py-2.5 text-muted-foreground">{test.unit || '�'}</td>
+                            <td className="px-5 py-2.5 text-muted-foreground">{test.unit || '—'}</td>
                             <td className="px-5 py-2.5 text-muted-foreground">
                               {test.referenceRanges && test.referenceRanges.length > 0
                                 ? test.referenceRanges.map((r, i) => (
                                     <span key={i} className="block text-xs">{r.range} {r.unit}</span>
                                   ))
-                                : test.referenceRange || '�'
+                                : test.referenceRange || '—'
                               }
                             </td>
                             <td className="px-5 py-2.5">Le {test.price?.toLocaleString()}</td>
@@ -403,10 +449,10 @@ export default function TestCatalogManagement() {
                             </td>
                             <td className="px-5 py-2.5">
                               <div className="flex justify-end gap-1">
-                                <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => handleDuplicate(test)}>
+                                <Button size="sm" variant="ghost" className="h-7 w-7 p-0" aria-label={`Duplicate ${test.name}`} title="Duplicate" onClick={() => handleDuplicate(test)}>
                                   <Copy className="h-3.5 w-3.5" />
                                 </Button>
-                                <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => handleOpenDialog(test)}>
+                                <Button size="sm" variant="ghost" className="h-7 w-7 p-0" aria-label={`Edit ${test.name}`} title="Edit" onClick={() => handleOpenDialog(test)}>
                                   <Edit className="h-3.5 w-3.5" />
                                 </Button>
                                 {isAdmin && (
@@ -438,10 +484,10 @@ export default function TestCatalogManagement() {
           </DialogHeader>
 
           <Tabs defaultValue="basic" className="w-full">
-            <TabsList className="grid w-full grid-cols-4">
+            <TabsList className={`grid w-full ${isAdmin ? 'grid-cols-4' : 'grid-cols-3'}`}>
               <TabsTrigger value="basic">Basic Info</TabsTrigger>
               <TabsTrigger value="ranges">Ref. Ranges</TabsTrigger>
-              <TabsTrigger value="advanced">Create Panel</TabsTrigger>
+              {isAdmin && <TabsTrigger value="advanced">Create Panel</TabsTrigger>}
               <TabsTrigger value="preview">Report Preview</TabsTrigger>
             </TabsList>
 
@@ -506,7 +552,7 @@ export default function TestCatalogManagement() {
                   <Label>Price *</Label>
                   <Input
                     type="number"
-                    value={formData.price || ''}
+                    value={Number.isFinite(formData.price) ? formData.price : ''}
                     onChange={(e) => setFormData({ ...formData, price: parseFloat(e.target.value) })}
                     placeholder="0.00"
                   />
@@ -646,7 +692,7 @@ export default function TestCatalogManagement() {
                             <Label>Min Age (years)</Label>
                             <Input
                               type="number"
-                              value={range.ageMin || ''}
+                              value={range.ageMin ?? ''}
                               onChange={(e) => updateReferenceRange(index, 'ageMin', e.target.value ? parseInt(e.target.value) : undefined)}
                               placeholder="Optional"
                             />
@@ -655,7 +701,7 @@ export default function TestCatalogManagement() {
                             <Label>Max Age (years)</Label>
                             <Input
                               type="number"
-                              value={range.ageMax || ''}
+                              value={range.ageMax ?? ''}
                               onChange={(e) => updateReferenceRange(index, 'ageMax', e.target.value ? parseInt(e.target.value) : undefined)}
                               placeholder="Optional"
                             />
@@ -777,10 +823,10 @@ export default function TestCatalogManagement() {
                 {/* Tips */}
                 <div className="bg-blue-50 border border-blue-200 rounded p-3 text-xs text-blue-800 space-y-1">
                   <p className="font-semibold">Tips:</p>
-                  <p>� Assign a <strong>Panel Code</strong> (Basic Info tab) to group this test under a panel sub-header on the report.</p>
-                  <p>� Tests with no panel code appear as individual rows under the category heading.</p>
-                  <p>� Use the <strong>Panel</strong> tab to create a new orderable panel combining multiple tests.</p>
-                  <p>� Age/gender-specific ranges (Reference Ranges tab) are automatically matched to the patient at report time.</p>
+                  <p>• Assign a <strong>Panel Code</strong> (Basic Info tab) to group this test under a panel sub-header on the report.</p>
+                  <p>• Tests with no panel code appear as individual rows under the category heading.</p>
+                  <p>• Use the <strong>Panel</strong> tab to create a new orderable panel combining multiple tests.</p>
+                  <p>• Age/gender-specific ranges (Reference Ranges tab) are automatically matched to the patient at report time.</p>
                 </div>
               </div>
             </TabsContent>
@@ -831,7 +877,7 @@ export default function TestCatalogManagement() {
               <X className="h-4 w-4 mr-2" />
               Cancel
             </Button>
-            <Button onClick={handleSubmit} disabled={!formData.code || !formData.name || !formData.category}>
+            <Button onClick={handleSubmit} disabled={!formData.code || !formData.name || !formData.category || createTest.isPending || updateTest.isPending}>
               <Save className="h-4 w-4 mr-2" />
               {editingTest ? 'Update Test' : 'Create Test'}
             </Button>

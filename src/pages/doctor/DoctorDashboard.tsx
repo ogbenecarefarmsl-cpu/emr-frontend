@@ -43,7 +43,6 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 
 // Dashboard & Extracted Components
-import { TreatmentPlanBuilder } from '@/pages/shared/TreatmentPlanBuilder';
 import { PatientTimeline } from '@/components/doctor/PatientTimeline';
 import { DoctorTopBar } from '@/components/doctor/DoctorTopBar';
 import { ClinicalRibbon } from '@/components/doctor/ClinicalRibbon';
@@ -55,6 +54,8 @@ import { ClinicalNoteEditor } from '@/components/doctor/ClinicalNoteEditor';
 import { DoctorLabOrderModal, TestItem } from '@/components/doctor/modals/DoctorLabOrderModal';
 import { DoctorRdtOrderModal, DOCTOR_RDT_CATALOG, type SelectedRdtsState } from '@/components/doctor/modals/DoctorRdtOrderModal';
 import { DoctorPrescriptionModal, PrescriptionModalItem } from '@/components/doctor/modals/DoctorPrescriptionModal';
+import { ProcedureModal } from '@/components/doctor/modals/ProcedureModal';
+import { NurseInstructionModal } from '@/components/doctor/modals/NurseInstructionModal';
 import { DoctorReferralModal } from '@/components/doctor/modals/DoctorReferralModal';
 import { DoctorAdmissionModal } from '@/components/doctor/modals/DoctorAdmissionModal';
 import { DoctorAllPatientsModal } from '@/components/doctor/modals/DoctorAllPatientsModal';
@@ -73,36 +74,8 @@ import {
   Loader2, CheckCircle, AlertTriangle, RefreshCw,
   Save, FlaskConical
 } from 'lucide-react';
-import { type CreateTreatmentPlanItemInput } from '@/types/treatment-plan';
-import { treatmentPlanService } from '@/services/treatmentPlanService';
-
-const TYPE_LABELS: Record<string, string> = { drug: 'Drug', iv: 'IV', lab: 'Test', procedure: 'Procedure', other: 'Other' };
-
-function generatePlanSummary(items: CreateTreatmentPlanItemInput[], notes?: string): string {
-  const lines: string[] = [];
-  const grouped: Record<string, CreateTreatmentPlanItemInput[]> = {};
-  for (const item of items) {
-    const key = item.type || 'other';
-    if (!grouped[key]) grouped[key] = [];
-    grouped[key].push(item);
-  }
-  for (const [type, group] of Object.entries(grouped)) {
-    lines.push(`--- ${TYPE_LABELS[type] || type} ---`);
-    for (const item of group) {
-      const desc = item.description || item.medicationName || item.testName || 'Untitled';
-      const dose = item.strengthPerDose ? ` ${item.strengthPerDose}` : '';
-      const freq = item.dosesPerDay ? ` ${item.dosesPerDay}x/d` : '';
-      const dur = item.durationDays ? ` x${item.durationDays}d` : '';
-      const qty = item.quantity ? ` (qty: ${item.quantity})` : '';
-      const route = item.route && item.route !== 'oral' ? ` [${item.route}]` : '';
-      const cost = item.amount ? ` Le${item.amount}` : '';
-      lines.push(`  ${desc}${dose}${freq}${dur}${route}${qty}${cost}`);
-    }
-    lines.push('');
-  }
-  if (notes) lines.push(notes);
-  return lines.join('\n').trim();
-}
+import { useVisitInstructions } from '@/hooks/useCareTasks';
+import { showLisSyncResult } from '@/utils/lisSyncResult';
 
 // Types
 interface Visit {
@@ -315,7 +288,7 @@ export default function DoctorDashboard() {
     notes: '',
   });
 
-  const [treatmentPlanOpen, setTreatmentPlanOpen] = useState(false);
+  const [careModal, setCareModal] = useState<'procedure' | 'instruction' | null>(null);
   const [confirmCompleteOpen, setConfirmCompleteOpen] = useState(false);
 
   const [allPatientsOpen, setAllPatientsOpen] = useState(false);
@@ -359,12 +332,8 @@ export default function DoctorDashboard() {
       .sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())[0];
   }, [patientVisits, currentVisitId]);
 
-  // Current visit treatment plans
-  const { data: currentVisitPlans = [] } = useQuery({
-    queryKey: ['treatment-plans', currentVisitId],
-    queryFn: () => currentVisitId ? treatmentPlanService.getForVisit(currentVisitId) : Promise.resolve([]),
-    enabled: !!currentVisitId,
-  });
+  const careModalPatient = patientDisplayName(selectedVisit || ({ patientId: contextPatient } as Visit));
+  const instructionsQuery = useVisitInstructions(currentVisitId);
 
   // Current visit orders
   const currentVisitOrders = useMemo(() => {
@@ -940,12 +909,12 @@ export default function DoctorDashboard() {
   const handleRetryOrderLisSync = async (orderId: string) => {
     setLisActionPendingId(orderId);
     try {
-      await ordersAPI.syncToLis(orderId);
+      const syncResult = await ordersAPI.syncToLis(orderId);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['patient-chart'] }),
         queryClient.invalidateQueries({ queryKey: ['orders'] }),
       ]);
-      toast.success('Order synced to external LIS');
+      showLisSyncResult(syncResult);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || 'LIS sync retry failed');
     } finally {
@@ -1417,16 +1386,6 @@ export default function DoctorDashboard() {
                           respiratoryRate: vitalsForm.respiratoryRate || selectedVisit?.respiratoryRate,
                           oxygenSaturation: vitalsForm.oxygenSaturation || selectedVisit?.oxygenSaturation,
                         }}
-                        treatmentPlanCount={currentVisitPlans.length}
-                        onSyncTreatmentPlan={() => {
-                          const allItems = currentVisitPlans.flatMap((plan: any) => plan.items || []);
-                          const summary = generatePlanSummary(allItems);
-                          setSoapForm((previous) => ({
-                            ...previous,
-                            plan: previous.plan ? `${previous.plan}\n${summary}` : summary,
-                          }));
-                          toast.success('Treatment plan added to the clinical note');
-                        }}
                         drawerCollapsed={drawerCollapsed}
                         onOpenContext={() => setDrawerCollapsed(false)}
                         onOpenLab={() => {
@@ -1439,7 +1398,8 @@ export default function DoctorDashboard() {
                           setPrescriptionItems([]);
                           setPrescriptionModalOpen(true);
                         }}
-                        onOpenTreatmentPlan={() => setTreatmentPlanOpen(true)}
+                        onOpenProcedure={() => setCareModal('procedure')}
+                        onOpenInstruction={() => setCareModal('instruction')}
                         onSaveDraft={handleSaveVitalsAndSOAP}
                         onCompleteVisit={() => setConfirmCompleteOpen(true)}
                         savePending={updateVisit.isPending}
@@ -1588,7 +1548,7 @@ export default function DoctorDashboard() {
                 triageOverride={triageOverride}
                 setTriageOverride={setTriageOverride}
                 currentVisitOrders={currentVisitOrders}
-                currentVisitPlans={currentVisitPlans}
+                instructions={instructionsQuery.data ?? []}
                 currentVisitPrescriptions={currentVisitPrescriptions}
                 latestResult={latestLabResult}
                 onOpenResults={() => setActiveTab('lab-results')}
@@ -1609,7 +1569,8 @@ export default function DoctorDashboard() {
                   setSelectedTests([]);
                   setLabOrderModalOpen(true);
                 }}
-                onOpenTreatmentPlan={() => setTreatmentPlanOpen(true)}
+                onOpenProcedure={() => setCareModal('procedure')}
+                onOpenInstruction={() => setCareModal('instruction')}
                 onOpenAdmit={() => setAdmitOpen(true)}
                 onOpenRefer={() => setReferralOpen(true)}
               />
@@ -1736,37 +1697,8 @@ export default function DoctorDashboard() {
         selectedPatientId={contextPatientId}
       />
 
-      {/* Treatment Plan Builder Dialog */}
-      <Dialog open={treatmentPlanOpen} onOpenChange={setTreatmentPlanOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
-          <DialogHeader className="shrink-0 border-b px-6 pb-3 pt-4">
-            <DialogTitle>Create Treatment Plan</DialogTitle>
-            <DialogDescription>Build a plan of drugs, IVs, labs, and procedures for this encounter.</DialogDescription>
-          </DialogHeader>
-          <div className="flex-1 overflow-y-auto py-4 px-6">
-            <TreatmentPlanBuilder
-              preselectedVisitId={selectedVisit?._id || selectedVisit?.id}
-              preselectedPatientId={contextPatientId}
-              preselectedPatientName={patientDisplayName(selectedVisit || ({ patientId: contextPatient } as Visit))}
-              preselectedPatientCode={typeof contextPatient === 'object' ? contextPatient?.patientId : undefined}
-              onPlanCreated={(plan) => {
-                setTreatmentPlanOpen(false);
-                queryClient.invalidateQueries({ queryKey: ['visits'] });
-                queryClient.invalidateQueries({ queryKey: ['treatment-plans'] });
-                if (plan?.items && plan.items.length > 0) {
-                  const summary = generatePlanSummary(plan.items, plan.notes);
-                  setSoapForm((prev) => ({
-                    ...prev,
-                    plan: prev.plan ? prev.plan + '\n' + summary : summary,
-                  }));
-                  toast.success('Plan summary added to SOAP notes');
-                }
-              }}
-              inline
-            />
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ProcedureModal open={careModal === 'procedure'} onClose={() => setCareModal(null)} visitId={currentVisitId} patientName={careModalPatient} />
+      <NurseInstructionModal open={careModal === 'instruction'} onClose={() => setCareModal(null)} visitId={currentVisitId} patientName={careModalPatient} />
 
       {/* Complete Visit Alert Dialog */}
       <AlertDialog open={confirmCompleteOpen} onOpenChange={setConfirmCompleteOpen}>
@@ -1782,6 +1714,26 @@ export default function DoctorDashboard() {
               {closureBlockers.length === 1 ? closureBlockers[0] : `${closureBlockers.length} blocker(s) remain`}
             </div>
           )}
+          {soapForm.plan.trim() &&
+            instructionsQuery.isSuccess &&
+            !instructionsQuery.data.some((i) => i.status !== 'cancelled') &&
+            !currentVisitOrders.some((o: any) => o.status !== 'cancelled') &&
+            currentVisitPrescriptions.length === 0 && (
+              <div className="space-y-2 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm">
+                <p>Does anyone need to act on your plan? You sent no order or instruction, so nobody has been told.</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-9"
+                  onClick={() => {
+                    setConfirmCompleteOpen(false);
+                    setCareModal('instruction');
+                  }}
+                >
+                  Tell the nurse
+                </Button>
+              </div>
+            )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={completeVisit.isPending}>Cancel</AlertDialogCancel>
             <AlertDialogAction

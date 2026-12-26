@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
-import { useSearchPatients, useCreatePatient, useDeletePatient } from '@/hooks/usePatients';
+import { usePatientPage, useCreatePatient, useDeletePatient } from '@/hooks/usePatients';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -10,7 +10,9 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { Search, Plus, Eye, ClipboardList, Loader2, Trash2, User } from 'lucide-react';
+import { LoadError } from '@/components/dashboard/LoadError';
+import { apiErrorMessage } from '@/lib/apiError';
+import { ChevronLeft, ChevronRight, Search, Plus, Eye, ClipboardList, Loader2, Trash2, User } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/dashboard/DashboardKit';
 import { format } from 'date-fns';
@@ -36,6 +38,8 @@ const formatAgeDisplay = (patient: { age: number; ageValue?: number; ageUnit?: A
   return getPatientAgeDisplay(patient);
 };
 
+const PAGE_SIZE = 50;
+
 export default function PatientsPage() {
   const { profile, primaryRole } = useAuth();
   const currentRole = primaryRole === 'admin' ? 'admin' : primaryRole === 'lab_tech' ? 'lab_tech' : 'receptionist';
@@ -47,7 +51,27 @@ export default function PatientsPage() {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [deleteConfirmName, setDeleteConfirmName] = useState('');
   
-  const { data: patients, isLoading } = useSearchPatients(searchTerm);
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
+  // Search on the server once typing pauses.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQuery(searchTerm.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  const patientsQuery = usePatientPage(page, PAGE_SIZE, query);
+  const { isLoading } = patientsQuery;
+  const patients = patientsQuery.data?.patients;
+  const total = patientsQuery.data?.total ?? 0;
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // Deleting the last patient on the last page would otherwise leave an empty page.
+  useEffect(() => {
+    if (patientsQuery.isSuccess && !patientsQuery.isPlaceholderData && page > lastPage) setPage(lastPage);
+  }, [lastPage, page, patientsQuery.isPlaceholderData, patientsQuery.isSuccess]);
+
   const createPatient = useCreatePatient();
   const deletePatient = useDeletePatient();
 
@@ -106,7 +130,7 @@ export default function PatientsPage() {
         address: '',
       });
     } catch (error) {
-      toast.error('Failed to register patient');
+      toast.error(apiErrorMessage(error, 'Failed to register patient'));
     }
   };
 
@@ -116,8 +140,8 @@ export default function PatientsPage() {
       await deletePatient.mutateAsync(deleteConfirmId);
       toast.success('Patient deleted');
       setDeleteConfirmId(null);
-    } catch {
-      toast.error('Failed to delete patient');
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Failed to delete patient'));
     }
   };
 
@@ -167,12 +191,14 @@ export default function PatientsPage() {
             <div className="space-y-2 p-4">
               {[0, 1, 2, 3, 4].map(i => <Skeleton key={i} className="h-12 w-full" />)}
             </div>
+          ) : patientsQuery.isError ? (
+            <LoadError title="Could not load patients" error={patientsQuery.error} onRetry={() => patientsQuery.refetch()} />
           ) : !patients || patients.length === 0 ? (
             <EmptyState
               icon={User}
-              title={searchTerm ? 'No patients match this search' : 'No patients registered yet'}
-              description={searchTerm ? 'Check the spelling, or search by patient ID or phone.' : 'Register the first patient to get started.'}
-              action={!searchTerm ? (
+              title={query ? 'No patients match this search' : 'No patients registered yet'}
+              description={query ? 'Check the spelling, or search by patient ID or phone.' : 'Register the first patient to get started.'}
+              action={!query ? (
                 <Button className="h-10" onClick={() => setShowAddDialog(true)}>
                   <Plus className="mr-2 h-4 w-4" aria-hidden />Register patient
                 </Button>
@@ -183,7 +209,7 @@ export default function PatientsPage() {
               {/* Phone: stacked rows */}
               <div className="divide-y md:hidden">
                 {patients.map(patient => {
-                  const patientObjectId = patient.id || patient._id;
+                  const patientObjectId = patient.id;
                   return (
                     <div key={patientObjectId} className="space-y-2 p-4">
                       <div className="flex items-start justify-between gap-3">
@@ -244,7 +270,7 @@ export default function PatientsPage() {
                   <tbody>
                     {patients.map(patient => {
                       const initials = `${(patient.firstName?.[0] || '').toUpperCase()}${(patient.lastName?.[0] || '').toUpperCase()}` || '?';
-                      const patientObjectId = patient.id || patient._id;
+                      const patientObjectId = patient.id;
                       return (
                       <tr key={patientObjectId}>
                         <td className="font-mono text-sm">{patient.patientId}</td>
@@ -300,6 +326,23 @@ export default function PatientsPage() {
                     })}
                   </tbody>
                 </table>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3">
+                <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
+                  {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total.toLocaleString()} patients
+                </p>
+                {lastPage > 1 && (
+                  <div className="flex items-center gap-2">
+                    <Button variant="outline" className="h-10" onClick={() => setPage((p) => p - 1)} disabled={page <= 1 || patientsQuery.isFetching}>
+                      <ChevronLeft className="mr-1 h-4 w-4" aria-hidden />Previous
+                    </Button>
+                    <span className="text-sm tabular-nums">Page {page} of {lastPage}</span>
+                    <Button variant="outline" className="h-10" onClick={() => setPage((p) => p + 1)} disabled={page >= lastPage || patientsQuery.isFetching}>
+                      Next<ChevronRight className="ml-1 h-4 w-4" aria-hidden />
+                    </Button>
+                  </div>
+                )}
               </div>
             </>
           )}
@@ -410,7 +453,7 @@ export default function PatientsPage() {
           <DialogHeader>
             <DialogTitle>Delete patient</DialogTitle>
             <DialogDescription>
-              Are you sure you want to permanently delete <strong>{deleteConfirmName}</strong>? This action cannot be undone and will remove all associated records.
+              Permanently delete <strong>{deleteConfirmName}</strong>? This cannot be undone. Only a patient registered by mistake can be deleted: if the record has visits, orders, payments, prescriptions, admissions, insurance claims or wallet money, the system will refuse.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

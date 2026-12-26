@@ -151,12 +151,21 @@ export interface VisitOrderLine {
   tone: StatusTone;
   unpaid: boolean;
   amount: number;
+  /** An unpaid procedure nobody has started: the doctor can still withdraw it */
+  cancellable?: boolean;
 }
 
 function orderStatusMeta(order: AnyVisit): { status: string; tone: StatusTone; unpaid: boolean } {
   const status = String(order.status ?? '');
   const paid = order.paymentStatus === 'paid' || (status && !['awaiting_payment', 'pending'].includes(status));
   if (status === 'cancelled') return { status: 'Cancelled', tone: 'neutral', unpaid: false };
+  if (order.orderType === 'procedure') {
+    // Emergencies are done before payment, so "done" and "paid" are separate facts here.
+    const owes = order.paymentStatus !== 'paid';
+    if (status === 'completed') return { status: owes ? 'Done · not paid' : 'Done', tone: owes ? 'warning' : 'success', unpaid: owes };
+    if (!owes) return { status: 'Paid · with nurse', tone: 'info', unpaid: false };
+    return { status: order.priority === 'stat' ? 'Emergency · with nurse' : 'Awaiting payment', tone: 'warning', unpaid: true };
+  }
   if (!paid) return { status: 'Awaiting payment', tone: 'warning', unpaid: true };
   if (status === 'completed' || status === 'dispensed') return { status: 'Done', tone: 'success', unpaid: false };
   if (status === 'processing') return { status: 'Paid · in lab', tone: 'info', unpaid: false };
@@ -179,6 +188,7 @@ export function visitOrderLines(chart: AnyVisit | null | undefined, visitId: str
       category: type === 'lab' ? 'Lab' : type === 'pharmacy' ? 'Medicine' : type === 'procedure' ? 'Procedure' : 'Other',
       name,
       ...meta,
+      cancellable: type === 'procedure' && order.status === 'awaiting_payment' && !Number(order.amountPaid) && !tests.some((t) => t.status === 'completed'),
       amount: Number(order.balance ?? order.total ?? 0) || 0,
     });
   }

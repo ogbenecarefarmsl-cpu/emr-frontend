@@ -1,12 +1,7 @@
 import api from './api';
-import type { TreatmentPlan, CreateTreatmentPlanInput } from '@/types/treatment-plan';
+import type { TreatmentPlan } from '@/types/treatment-plan';
 
 export const treatmentPlanService = {
-  async create(data: CreateTreatmentPlanInput): Promise<TreatmentPlan> {
-    const response = await api.post('/treatment-plans', data);
-    return response.data;
-  },
-
   async findAll(): Promise<TreatmentPlan[]> {
     const response = await api.get('/treatment-plans');
     return response.data;

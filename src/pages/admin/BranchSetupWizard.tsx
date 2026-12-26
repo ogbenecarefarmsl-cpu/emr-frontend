@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { useCreateBranch, useBatchCreateUsers } from '@/hooks/useBranch';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCreateBranch, useBatchCreateUsers, useProvisionBranchCaf } from '@/hooks/useBranch';
+import { apiErrorMessage, apiErrorStatus } from '@/lib/apiError';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -94,6 +96,37 @@ const ROLE_OPTIONS = [
   { value: 'inventory_manager', label: 'Inventory Manager', color: 'bg-amber-500/10 text-amber-600 border-amber-500/20' },
 ];
 
+const MIN_PASSWORD = 8;
+
+/** What is wrong with a staff row, or null. Mirrors the server's rules. */
+const staffRowError = (user: StaffUser, index: number, all: StaffUser[]): string | null => {
+  const email = user.email.trim().toLowerCase();
+  if (!user.fullName.trim()) return 'Enter a full name';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'Enter a valid email';
+  if (all.some((other, i) => i !== index && other.email.trim().toLowerCase() === email)) return 'This email is used on another row';
+  if (user.password.length < MIN_PASSWORD) return `Set a password of at least ${MIN_PASSWORD} characters`;
+  if (all.some((other, i) => i !== index && other.password === user.password)) return 'Give each person their own password';
+  return null;
+};
+
+interface CreatedStaff {
+  userId: string;
+  fullName: string;
+  role: string;
+  email: string;
+}
+
+interface Outcome {
+  caf: { username?: string; password?: string } | null;
+  cafError: string | null;
+  created: CreatedStaff[];
+  errors: Array<{ email: string; error: string }>;
+  warnings: Array<{ email: string; error: string }>;
+  staffError: string | null;
+}
+
+const NO_OUTCOME: Outcome = { caf: null, cafError: null, created: [], errors: [], warnings: [], staffError: null };
+
 interface BranchSetupWizardProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -104,94 +137,177 @@ export default function BranchSetupWizard({ open, onOpenChange }: BranchSetupWiz
   const [form, setForm] = useState<WizardState>(INITIAL_STATE);
   const [showPassword, setShowPassword] = useState<Record<number, boolean>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [success, setSuccess] = useState(false);
-  const [createdBranchId, setCreatedBranchId] = useState<string | null>(null);
-  const [userErrors, setUserErrors] = useState<Array<{ email: string; error: string }>>([]);
+  const [showStaffErrors, setShowStaffErrors] = useState(false);
+  /** Set once the branch exists. From then on only the unfinished parts are retried. */
+  const [branch, setBranch] = useState<{ _id: string; name: string; code: string } | null>(null);
+  /** The last create call got no answer, so the branch may exist without us knowing. */
+  const [createUnconfirmed, setCreateUnconfirmed] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome>(NO_OUTCOME);
 
+  const queryClient = useQueryClient();
   const createBranch = useCreateBranch();
+  const provisionCaf = useProvisionBranchCaf();
   const batchCreateUsers = useBatchCreateUsers();
 
   const update = (field: keyof WizardState, value: any) => {
     setForm((prev) => ({ ...prev, [field]: value }));
   };
 
+  const staffErrors = form.users.map((user, i) => staffRowError(user, i, form.users));
+  const staffValid = staffErrors.every((error) => !error);
+
   const canNext = () => {
     if (step === 0) return form.name.trim() && form.code.trim();
     return true;
   };
 
-  const handleFinish = async () => {
-    setIsSubmitting(true);
-    setUserErrors([]);
+  const goNext = () => {
+    if (step === 3 && !staffValid) {
+      setShowStaffErrors(true);
+      toast.error('Complete every staff row, or remove it');
+      return;
+    }
+    setStep((s) => s + 1);
+  };
+
+  const runProvision = async (branchId: string) => {
     try {
-      const result = await createBranch.mutateAsync({
-        name: form.name,
-        code: form.code.toUpperCase(),
-        tagline: form.tagline,
-        address: form.address,
-        phone: form.phone,
-        email: form.email,
-        website: form.website,
-        operatingHours: form.operatingHours,
-        logoUrl: form.logoUrl,
-        footerText: form.footerText,
-        cafBranchId: form.cafBranchId || undefined,
-        cafTerminalId: form.cafTerminalId || undefined,
-        cafEnabled: form.cafEnabled,
-        cafBaseUrl: form.cafBaseUrl || undefined,
-        cafUsername: form.cafUsername || undefined,
-        cafPassword: form.cafPassword || undefined,
-        provisionCaf: form.provisionCaf,
-        lisEnabled: form.lisEnabled,
-        lisBaseUrl: form.lisBaseUrl || undefined,
-        labApiKey: form.labApiKey || undefined,
-        labFacilityId: form.labFacilityId || undefined,
+      const result = await provisionCaf.mutateAsync({ branchId });
+      setOutcome((prev) => ({
+        ...prev,
+        cafError: null,
+        caf: { username: result?.cafUsername, password: result?.generatedPassword },
+      }));
+    } catch (e) {
+      setOutcome((prev) => ({
+        ...prev,
+        cafError: apiErrorMessage(e, 'No answer from the server. Check this branch’s CAF settings before trying again.'),
+      }));
+    }
+  };
+
+  const runStaff = async (branchId: string) => {
+    const rows = form.users;
+    try {
+      const result = await batchCreateUsers.mutateAsync({
+        branchId,
+        users: rows.map((u) => ({ ...u, fullName: u.fullName.trim(), email: u.email.trim() })),
       });
-      const branch = result?.branch || result;
+      const created: CreatedStaff[] = result?.created ?? [];
+      const createdEmails = new Set(created.map((c) => c.email.toLowerCase()));
+      setOutcome((prev) => ({
+        ...prev,
+        staffError: null,
+        created: [...prev.created, ...created],
+        errors: result?.errors ?? [],
+        warnings: [...prev.warnings, ...(result?.warnings ?? [])],
+      }));
+      // Keep only the rows that still need an account.
+      setForm((prev) => ({ ...prev, users: prev.users.filter((u) => !createdEmails.has(u.email.trim().toLowerCase())) }));
+      setShowPassword({});
+    } catch (e) {
+      setOutcome((prev) => ({
+        ...prev,
+        errors: [],
+        staffError: apiErrorMessage(
+          e,
+          'No answer from the server, so some accounts may have been created. Check Staff & Roles before trying again.',
+        ),
+      }));
+    }
+  };
 
-      setCreatedBranchId(branch._id);
-
-      if (result?.generatedPassword) {
-        toast.success(`CAF provisioned. Username: ${result.cafUsername}. Password: ${result.generatedPassword}`);
-      }
-
-      if (form.users.length > 0) {
-        const result = await batchCreateUsers.mutateAsync({
-          branchId: branch._id,
-          users: form.users.map((u) => ({
-            ...u,
-            password: u.password || 'TempPassword123!',
-          })),
+  const handleFinish = async () => {
+    if (!staffValid) {
+      setShowStaffErrors(true);
+      setStep(3);
+      toast.error('Complete every staff row, or remove it');
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const code = form.code.trim().toUpperCase();
+      let created: any;
+      try {
+        // CAF is set up in its own call below, so a CAF failure cannot hide that the branch exists.
+        created = await createBranch.mutateAsync({
+          name: form.name.trim(),
+          code,
+          tagline: form.tagline,
+          address: form.address,
+          phone: form.phone,
+          email: form.email,
+          website: form.website,
+          operatingHours: form.operatingHours,
+          logoUrl: form.logoUrl,
+          footerText: form.footerText,
+          cafBranchId: form.cafBranchId || undefined,
+          cafTerminalId: form.cafTerminalId || undefined,
+          cafEnabled: form.cafEnabled,
+          cafBaseUrl: form.cafBaseUrl || undefined,
+          cafUsername: form.cafUsername || undefined,
+          cafPassword: form.cafPassword || undefined,
+          lisEnabled: form.lisEnabled,
+          lisBaseUrl: form.lisBaseUrl || undefined,
+          labApiKey: form.labApiKey || undefined,
+          labFacilityId: form.labFacilityId || undefined,
         });
-        if (result.errors?.length > 0) {
-          setUserErrors(result.errors);
+      } catch (e) {
+        const status = apiErrorStatus(e);
+        if (!status) {
+          setCreateUnconfirmed(true);
+          queryClient.invalidateQueries({ queryKey: ['branches'] });
+          toast.error('No answer from the server. The branch may have been created: check the branch list before trying again.');
+        } else if (status === 409 && createUnconfirmed) {
+          toast.error(`Code ${code} now exists, most likely from your previous attempt. Close this window and open the branch from the list. No staff were created.`);
+        } else {
+          toast.error(`Nothing was created. ${apiErrorMessage(e, 'Failed to create branch')}`);
         }
+        return;
       }
 
-      setSuccess(true);
-      toast.success('Branch created successfully');
-    } catch (e: any) {
-      toast.error(e?.response?.data?.message || e?.message || 'Failed to create branch');
+      setBranch({ _id: created._id, name: created.name, code: created.code });
+      if (form.provisionCaf) await runProvision(created._id);
+      if (form.users.length > 0) await runStaff(created._id);
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const retry = async (task: (branchId: string) => Promise<void>) => {
+    if (!branch) return;
+    setIsSubmitting(true);
+    try {
+      await task(branch._id);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const retryStaff = () => {
+    if (!staffValid) {
+      setShowStaffErrors(true);
+      toast.error('Complete every staff row, or remove it');
+      return;
+    }
+    retry(runStaff);
   };
 
   const resetWizard = () => {
     setStep(0);
     setForm(INITIAL_STATE);
     setShowPassword({});
-    setIsSubmitting(false);
-    setSuccess(false);
-    setCreatedBranchId(null);
-    setUserErrors([]);
+    setShowStaffErrors(false);
+    setBranch(null);
+    setCreateUnconfirmed(false);
+    setOutcome(NO_OUTCOME);
     onOpenChange(false);
   };
 
   const addUser = () => {
     setForm((prev) => ({
       ...prev,
-      users: [...prev.users, { fullName: '', email: '', password: 'TempPassword123!', role: 'receptionist' }],
+      users: [...prev.users, { fullName: '', email: '', password: '', role: 'receptionist' }],
     }));
   };
 
@@ -210,23 +326,23 @@ export default function BranchSetupWizard({ open, onOpenChange }: BranchSetupWiz
   };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) resetWizard(); }}>
+    <Dialog open={open} onOpenChange={(o) => { if (!o && !isSubmitting) resetWizard(); }}>
       <DialogContent className="w-full max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-xl">
             <Sparkles className="w-5 h-5 text-primary" />
-            {success ? 'Branch Created' : 'New Branch Setup'}
+            {branch ? 'Branch Created' : 'New Branch Setup'}
           </DialogTitle>
           <DialogDescription>
-            {success
-              ? 'Your new branch is ready. You can start adding patients and staff.'
+            {branch
+              ? isSubmitting ? 'Finishing the setup…' : 'This is what was and was not set up.'
               : `Step ${step + 1} of ${STEPS.length} — ${STEPS[step].label}`
             }
           </DialogDescription>
         </DialogHeader>
 
         {/* Step indicator */}
-        {!success && (
+        {!branch && (
           <div className="flex items-center gap-1 py-2">
             {STEPS.map((s, i) => (
               <div key={s.label} className="flex items-center flex-1 last:flex-initial">
@@ -256,8 +372,29 @@ export default function BranchSetupWizard({ open, onOpenChange }: BranchSetupWiz
 
         {/* Step content */}
         <div className="py-4">
-          {success ? (
-            <SuccessStep branchId={createdBranchId} userErrors={userErrors} onClose={resetWizard} />
+          {branch ? (
+            <ResultStep
+              branchName={branch.name}
+              branchCode={branch.code}
+              outcome={outcome}
+              busy={isSubmitting}
+              onRetryCaf={() => retry(runProvision)}
+              onRetryStaff={retryStaff}
+              staffForm={
+                form.users.length > 0 && (outcome.errors.length > 0 || outcome.staffError) ? (
+                  <StepStaff
+                    form={form}
+                    addUser={addUser}
+                    removeUser={removeUser}
+                    updateUser={updateUser}
+                    showPassword={showPassword}
+                    setShowPassword={setShowPassword}
+                    rowErrors={showStaffErrors ? staffErrors : []}
+                  />
+                ) : null
+              }
+              onClose={resetWizard}
+            />
           ) : step === 0 ? (
             <StepDetails form={form} update={update} />
           ) : step === 1 ? (
@@ -272,6 +409,7 @@ export default function BranchSetupWizard({ open, onOpenChange }: BranchSetupWiz
               updateUser={updateUser}
               showPassword={showPassword}
               setShowPassword={setShowPassword}
+              rowErrors={showStaffErrors ? staffErrors : []}
             />
           ) : (
             <StepReview form={form} />
@@ -279,11 +417,11 @@ export default function BranchSetupWizard({ open, onOpenChange }: BranchSetupWiz
         </div>
 
         {/* Footer */}
-        {!success && (
+        {!branch && (
           <div className="flex items-center justify-between pt-2 border-t">
             <div>
               {step > 0 && (
-                <Button variant="outline" onClick={() => setStep((s) => s - 1)}>
+                <Button variant="outline" onClick={() => setStep((s) => s - 1)} disabled={isSubmitting}>
                   <ArrowLeft className="w-4 h-4 mr-1" /> Back
                 </Button>
               )}
@@ -301,7 +439,7 @@ export default function BranchSetupWizard({ open, onOpenChange }: BranchSetupWiz
                       Skip LIS →
                     </Button>
                   )}
-                  <Button onClick={() => setStep((s) => s + 1)} disabled={!canNext()}>
+                  <Button onClick={goNext} disabled={!canNext()}>
                     Next <ArrowRight className="w-4 h-4 ml-1" />
                   </Button>
                 </>
@@ -312,7 +450,7 @@ export default function BranchSetupWizard({ open, onOpenChange }: BranchSetupWiz
                   ) : (
                     <Rocket className="w-4 h-4 mr-2" />
                   )}
-                  Create Branch & Users
+                  {form.users.length > 0 ? 'Create Branch & Users' : 'Create Branch'}
                 </Button>
               )}
             </div>
@@ -491,7 +629,7 @@ function StepLis({ form, update }: { form: WizardState; update: (f: keyof Wizard
 }
 
 function StepStaff({
-  form, addUser, removeUser, updateUser, showPassword, setShowPassword,
+  form, addUser, removeUser, updateUser, showPassword, setShowPassword, rowErrors,
 }: {
   form: WizardState;
   addUser: () => void;
@@ -499,6 +637,7 @@ function StepStaff({
   updateUser: (i: number, f: keyof StaffUser, v: string) => void;
   showPassword: Record<number, boolean>;
   setShowPassword: React.Dispatch<React.SetStateAction<Record<number, boolean>>>;
+  rowErrors: Array<string | null>;
 }) {
   return (
     <div className="border rounded-lg p-5 border-emerald-500/20 bg-emerald-50 space-y-4">
@@ -508,7 +647,7 @@ function StepStaff({
             <UserPlus className="w-5 h-5 text-emerald-600" />
             Staff Users
           </div>
-          <p className="text-sm text-muted-foreground mt-1">Add team members for this branch. All users will be auto-assigned here.</p>
+          <p className="text-sm text-muted-foreground mt-1">Add team members for this branch. They are all assigned to it. Give each person their own password (at least {MIN_PASSWORD} characters).</p>
         </div>
         <Button size="sm" variant="outline" onClick={addUser} className="shrink-0">
           <Plus className="w-4 h-4 mr-1" /> Add Staff
@@ -550,7 +689,8 @@ function StepStaff({
                 />
                 <div className="relative">
                   <Input
-                    placeholder="Password"
+                    placeholder="Password for this person"
+                    autoComplete="new-password"
                     type={showPassword[i] ? 'text' : 'password'}
                     value={user.password}
                     onChange={(e) => updateUser(i, 'password', e.target.value)}
@@ -575,6 +715,7 @@ function StepStaff({
                   </SelectContent>
                 </Select>
               </div>
+              {rowErrors[i] && <p role="alert" className="text-xs text-critical">{rowErrors[i]}</p>}
             </div>
           ))}
         </div>
@@ -673,35 +814,93 @@ function StepReview({ form }: { form: WizardState }) {
   );
 }
 
-function SuccessStep({
-  branchId, userErrors, onClose,
+function ResultStep({
+  branchName, branchCode, outcome, busy, onRetryCaf, onRetryStaff, staffForm, onClose,
 }: {
-  branchId: string | null;
-  userErrors: Array<{ email: string; error: string }>;
+  branchName: string;
+  branchCode: string;
+  outcome: Outcome;
+  busy: boolean;
+  onRetryCaf: () => void;
+  onRetryStaff: () => void;
+  /** Editor for the rows that still need an account, when there are any. */
+  staffForm: React.ReactNode;
   onClose: () => void;
 }) {
   return (
-    <div className="text-center py-8 space-y-4">
-      <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mx-auto">
-        <CheckCircle2 className="w-8 h-8 text-primary" />
-      </div>
-      <div>
-        <h3 className="text-lg font-semibold">Branch Created Successfully</h3>
-        <p className="text-sm text-muted-foreground mt-1">
-          Your new branch is live and ready to use.
+    <div className="space-y-4">
+      <div className="rounded-lg border p-4">
+        <p className="flex items-center gap-2 font-semibold">
+          <CheckCircle2 className="h-4 w-4 text-success" /> Branch created
         </p>
+        <p className="mt-1 text-sm text-muted-foreground">{branchName} ({branchCode})</p>
       </div>
 
-      {userErrors.length > 0 && (
-        <div className="border rounded-lg p-3 bg-amber-50 border-amber-200 text-left max-w-md mx-auto">
-          <p className="font-semibold text-amber-800 text-sm">Some staff accounts could not be created:</p>
-          {userErrors.map((e, i) => (
-            <p key={i} className="text-xs text-amber-700 mt-1">{e.email}: {e.error}</p>
-          ))}
+      {outcome.caf && (
+        <div className="rounded-lg border p-4">
+          <p className="flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="h-4 w-4 text-success" /> CAF pharmacy set up
+          </p>
+          <p className="mt-1 text-sm">Username: <span className="font-mono">{outcome.caf.username}</span></p>
+          {outcome.caf.password && (
+            <p className="text-sm">
+              Password: <span className="select-all font-mono">{outcome.caf.password}</span>
+              <span className="block text-xs text-muted-foreground">Saved for this branch. Copy it now if you need it, as it is not shown again.</span>
+            </p>
+          )}
         </div>
       )}
+      {outcome.cafError && (
+        <Alert variant="destructive">
+          <AlertTitle>CAF pharmacy was not set up</AlertTitle>
+          <AlertDescription className="space-y-2">
+            <p>{outcome.cafError}</p>
+            <Button size="sm" variant="outline" onClick={onRetryCaf} disabled={busy}>Try CAF again</Button>
+          </AlertDescription>
+        </Alert>
+      )}
 
-      <Button onClick={onClose} className="mt-4">Done</Button>
+      {outcome.created.length > 0 && (
+        <div className="rounded-lg border p-4">
+          <p className="flex items-center gap-2 font-semibold">
+            <CheckCircle2 className="h-4 w-4 text-success" /> Staff accounts created ({outcome.created.length})
+          </p>
+          <ul className="mt-1 text-sm text-muted-foreground">
+            {outcome.created.map((c) => (
+              <li key={c.email}>{c.fullName} ({c.email}), {ROLE_OPTIONS.find((r) => r.value === c.role)?.label || c.role}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {outcome.warnings.length > 0 && (
+        <Alert className="border-amber-200 bg-amber-50">
+          <AlertTitle>Some accounts need attention</AlertTitle>
+          <AlertDescription className="text-amber-800">
+            {outcome.warnings.map((w, i) => <p key={i}>{w.email}: {w.error}</p>)}
+            <p className="mt-1">Fix these under Staff & Roles.</p>
+          </AlertDescription>
+        </Alert>
+      )}
+      {(outcome.errors.length > 0 || outcome.staffError) && (
+        <Alert variant="destructive">
+          <AlertTitle>{outcome.staffError ? 'Staff accounts were not confirmed' : 'These staff accounts were not created'}</AlertTitle>
+          <AlertDescription>
+            {outcome.staffError && <p>{outcome.staffError}</p>}
+            {outcome.errors.map((e, i) => <p key={i}>{e.email}: {e.error}</p>)}
+          </AlertDescription>
+        </Alert>
+      )}
+      {staffForm}
+
+      <div className="flex justify-end gap-2 border-t pt-3">
+        {staffForm && (
+          <Button variant="outline" onClick={onRetryStaff} disabled={busy}>
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Try these staff again
+          </Button>
+        )}
+        <Button onClick={onClose} disabled={busy}>Done</Button>
+      </div>
     </div>
   );
 }

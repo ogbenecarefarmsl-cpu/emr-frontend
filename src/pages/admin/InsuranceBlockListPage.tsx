@@ -13,8 +13,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { insuranceBlocksAPI, insuranceAPI, patientsAPI } from '@/services/api';
+import { insuranceBlocksAPI, patientsAPI } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
+import { useInsurancePrograms } from '@/hooks/useInsurance';
+import { LoadError } from '@/components/dashboard/LoadError';
+import { apiErrorMessage } from '@/lib/apiError';
 import {
   ShieldOff, Loader2, Plus, Search, Ban, CheckCircle, Trash2, Eye,
   AlertTriangle, UserCheck
@@ -49,7 +52,8 @@ export default function InsuranceBlockListPage() {
   const layoutRole = pathname.startsWith('/reception') ? 'receptionist' : 'admin';
 
   // Form state
-  const [formPatientId, setFormPatientId] = useState('');
+  const [formPatient, setFormPatient] = useState<any>(null);
+  const [patientQuery, setPatientQuery] = useState('');
   const [formPatientName, setFormPatientName] = useState('');
   const [formMemberNumber, setFormMemberNumber] = useState('');
   const [formProgramCode, setFormProgramCode] = useState('');
@@ -58,25 +62,35 @@ export default function InsuranceBlockListPage() {
   const [formReasonDetail, setFormReasonDetail] = useState('');
   const [formNotes, setFormNotes] = useState('');
 
-  const { data: programs = [] } = useQuery({
-    queryKey: ['insurance-programs'],
-    queryFn: () => insuranceAPI.getPrograms(),
+  const programsQuery = useInsurancePrograms();
+  const programs = programsQuery.data ?? [];
+
+  const patientTerm = patientQuery.trim();
+  const patientSearch = useQuery({
+    queryKey: ['patients', 'block-search', patientTerm],
+    queryFn: async (): Promise<any[]> => {
+      const data = await patientsAPI.getAll({ page: 1, limit: 20, search: patientTerm });
+      return Array.isArray(data) ? data : data?.data || [];
+    },
+    enabled: showAddDialog && !formPatient && patientTerm.length >= 2,
   });
 
-  const { data: stats } = useQuery({
+  const statsQuery = useQuery({
     queryKey: ['insurance-blocks-stats'],
     queryFn: () => insuranceBlocksAPI.getStats(),
     enabled: hasRole('admin'),
   });
+  const stats = statsQuery.data;
 
-  const { data: blocks = [], isLoading } = useQuery({
+  const blocksQuery = useQuery({
     queryKey: ['insurance-blocks', programFilter, statusFilter, searchQuery],
     queryFn: () => insuranceBlocksAPI.list({
       programCode: programFilter !== 'all' ? programFilter : undefined,
       isActive: statusFilter === 'active' ? 'true' : statusFilter === 'inactive' ? 'false' : undefined,
-      search: searchQuery || undefined,
+      search: searchQuery.trim() || undefined,
     }),
   });
+  const blocks: any[] = Array.isArray(blocksQuery.data) ? blocksQuery.data : [];
 
   const createMutation = useMutation({
     mutationFn: (data: any) => insuranceBlocksAPI.create(data),
@@ -88,7 +102,7 @@ export default function InsuranceBlockListPage() {
       setShowAddDialog(false);
     },
     onError: (error: any) => {
-      toast.error(error.message || 'Failed to create block');
+      toast.error(apiErrorMessage(error, 'Failed to create block'));
     },
   });
 
@@ -99,6 +113,7 @@ export default function InsuranceBlockListPage() {
       queryClient.invalidateQueries({ queryKey: ['insurance-blocks-stats'] });
       toast.success('Block removed. The patient can use insurance again.');
     },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Failed to remove block')),
   });
 
   const reactivateMutation = useMutation({
@@ -108,6 +123,7 @@ export default function InsuranceBlockListPage() {
       queryClient.invalidateQueries({ queryKey: ['insurance-blocks-stats'] });
       toast.success('Block reactivated');
     },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Failed to reactivate block')),
   });
 
   const deleteMutation = useMutation({
@@ -118,10 +134,12 @@ export default function InsuranceBlockListPage() {
       toast.success('Block permanently deleted');
       setShowDetailDialog(false);
     },
+    onError: (error) => toast.error(apiErrorMessage(error, 'Failed to delete block')),
   });
 
   const resetForm = () => {
-    setFormPatientId('');
+    setFormPatient(null);
+    setPatientQuery('');
     setFormPatientName('');
     setFormMemberNumber('');
     setFormProgramCode('');
@@ -136,15 +154,15 @@ export default function InsuranceBlockListPage() {
       toast.error('Insurance program and reason are required');
       return;
     }
-    if (!formPatientId && !formPatientName && !formMemberNumber) {
-      toast.error('Enter patient ID, name, or member number');
+    if (!formPatient && !formMemberNumber.trim()) {
+      toast.error('Choose a patient from the register or enter a member number');
       return;
     }
 
     createMutation.mutate({
-      patientId: formPatientId || undefined,
-      patientName: formPatientName || undefined,
-      memberNumber: formMemberNumber || undefined,
+      patientId: formPatient?._id || undefined,
+      patientName: formPatientName.trim() || undefined,
+      memberNumber: formMemberNumber.trim() || undefined,
       programCode: formProgramCode,
       subEntityCode: formSubEntityCode || undefined,
       reason: formReason,
@@ -155,29 +173,34 @@ export default function InsuranceBlockListPage() {
 
   const getReasonLabel = (reason: string) => REASON_OPTIONS.find(r => r.value === reason)?.label || reason;
 
-  const lookupPatient = async (patientId: string) => {
-    if (!patientId || patientId.length < 10) return;
-    try {
-      const patient = await patientsAPI.getById(patientId);
-      if (patient) {
-        setFormPatientName(`${patient.firstName || ''} ${patient.lastName || ''}`.trim());
-        if (patient.insurance?.memberNumber) {
-          setFormMemberNumber(patient.insurance.memberNumber);
-        }
-        if (patient.insurance?.programCode) {
-          setFormProgramCode(patient.insurance.programCode);
-        }
-        toast.success(`Patient found: ${patient.firstName} ${patient.lastName}`);
-      }
-    } catch {
-      // Patient not found — leave fields manual
-    }
+  /** The server matches blocks by patient record or member number; older rows may have neither. */
+  const isEnforceable = (block: any) => !!block.patientId || !!block.memberNumber?.trim();
+
+  const choosePatient = (patient: any) => {
+    setFormPatient(patient);
+    setFormPatientName(`${patient.firstName || ''} ${patient.lastName || ''}`.trim());
+    // Always replace these, so details of a previously chosen patient are never kept.
+    setFormMemberNumber(patient.insurance?.memberNumber || '');
+    setFormProgramCode(programs.some((p) => p.code === patient.insurance?.programCode) ? patient.insurance.programCode : '');
+  };
+
+  const clearPatient = () => {
+    setFormPatient(null);
+    setPatientQuery('');
+    setFormPatientName('');
+    setFormMemberNumber('');
+    setFormProgramCode('');
   };
 
   return (
     <RoleLayout title="Insurance block list" subtitle="Patients blocked from insurance billing" role={layoutRole} userName={profile?.fullName || profile?.email}>
     <div className="space-y-4">
-      {/* Stats */}
+      {/* Stats: admin only on the server */}
+      {hasRole('admin') && (statsQuery.isError ? (
+        <section className="rounded-lg border bg-card">
+          <LoadError title="Could not load block totals" error={statsQuery.error} onRetry={() => statsQuery.refetch()} />
+        </section>
+      ) : (
       <StatGrid className="md:grid-cols-3 xl:grid-cols-3">
         <StatTile label="Active blocks" icon={Ban} value={stats?.activeCount || 0} />
         <StatTile label="All records" icon={AlertTriangle} value={stats?.totalCount || 0} />
@@ -187,11 +210,12 @@ export default function InsuranceBlockListPage() {
           value={stats?.byProgram?.reduce((sum: number, p: any) => sum + p.count, 0) || 0}
         />
       </StatGrid>
+      ))}
 
       {/* Blocks Table */}
       <Panel
         title="Blocked patients"
-        count={blocks.length}
+        count={blocksQuery.isSuccess ? blocks.length : undefined}
         flush
         actions={
           <Button className="h-10 gap-2" onClick={() => setShowAddDialog(true)}>
@@ -235,10 +259,14 @@ export default function InsuranceBlockListPage() {
           </div>
         </div>
 
-        {isLoading ? (
+        {blocksQuery.isLoading ? (
           <div className="space-y-2 p-4">
             {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-10 w-full" />)}
           </div>
+        ) : blocksQuery.isError ? (
+          <LoadError title="Could not load blocked patients" error={blocksQuery.error} onRetry={() => blocksQuery.refetch()} />
+        ) : blocks.length === 0 && (searchQuery.trim() || programFilter !== 'all' || statusFilter !== 'active') ? (
+          <EmptyState icon={ShieldOff} title="No blocks match these filters" description="Try another name, program or status." />
         ) : blocks.length === 0 ? (
           <EmptyState
             icon={ShieldOff}
@@ -284,7 +312,9 @@ export default function InsuranceBlockListPage() {
                       {block.effectiveDate ? new Date(block.effectiveDate).toLocaleDateString() : '-'}
                     </TableCell>
                     <TableCell className="py-2.5">
-                      {block.isActive ? (
+                      {block.isActive && !isEnforceable(block) ? (
+                        <Badge variant="warning" className="gap-1" title="This block has no patient record or member number, so billing cannot match it. Delete it and add it again."><AlertTriangle className="h-3 w-3" aria-hidden /> Not enforced</Badge>
+                      ) : block.isActive ? (
                         <Badge variant="critical" className="gap-1"><Ban className="h-3 w-3" aria-hidden /> Blocked</Badge>
                       ) : (
                         <Badge variant="success" className="gap-1"><CheckCircle className="h-3 w-3" aria-hidden /> Removed</Badge>
@@ -311,6 +341,7 @@ export default function InsuranceBlockListPage() {
                             size="icon"
                             className="h-10 w-10 text-success hover:text-success"
                             onClick={() => deactivateMutation.mutate(block._id)}
+                            disabled={deactivateMutation.isPending}
                             title="Remove block (patient reinstated)"
                             aria-label="Remove block (patient reinstated)"
                           >
@@ -322,6 +353,7 @@ export default function InsuranceBlockListPage() {
                             size="icon"
                             className="h-10 w-10 text-warning hover:text-warning"
                             onClick={() => reactivateMutation.mutate(block._id)}
+                            disabled={!isEnforceable(block) || reactivateMutation.isPending}
                             title="Re-block patient"
                             aria-label="Re-block patient"
                           >
@@ -339,42 +371,80 @@ export default function InsuranceBlockListPage() {
       </Panel>
 
       {/* Add Block Dialog */}
-      <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
-        <DialogContent className="max-w-lg">
+      <Dialog open={showAddDialog} onOpenChange={(open) => { if (!open) resetForm(); setShowAddDialog(open); }}>
+        <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-lg">Block insurance billing</DialogTitle>
             <DialogDescription>
-              Enter the patient details from the insurance letter. If the patient is in our system, their insurance is blocked straight away.
+              Choose the patient from our register. If they are not registered yet, enter the member number from the letter and it is blocked when they come.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="blk-pid">Patient ID (our system)</Label>
-                <Input
-                  id="blk-pid"
-                  className="h-10"
-                  value={formPatientId}
-                  onChange={(e) => setFormPatientId(e.target.value)}
-                  onBlur={(e) => lookupPatient(e.target.value)}
-                  placeholder="Enter ID to fill in the rest"
-                />
+            {formPatient ? (
+              <div className="flex items-center justify-between gap-3 rounded-md border p-3">
+                <div className="min-w-0 text-sm">
+                  <p className="truncate font-medium">{formPatient.firstName} {formPatient.lastName}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {formPatient.patientId}{formPatient.phone ? ` · ${formPatient.phone}` : ''}
+                  </p>
+                </div>
+                <Button type="button" variant="outline" size="sm" onClick={clearPatient}>Change</Button>
               </div>
+            ) : (
               <div className="space-y-1.5">
-                <Label htmlFor="blk-name">Patient name</Label>
+                <Label htmlFor="blk-search">Find patient</Label>
+                <Input
+                  id="blk-search"
+                  className="h-10"
+                  value={patientQuery}
+                  onChange={(e) => setPatientQuery(e.target.value)}
+                  placeholder="Name, patient ID or phone"
+                  autoComplete="off"
+                />
+                {patientTerm.length >= 2 && (
+                  <div className="max-h-48 overflow-y-auto rounded-md border">
+                    {patientSearch.isLoading ? (
+                      <p className="p-3 text-sm text-muted-foreground">Searching…</p>
+                    ) : patientSearch.isError ? (
+                      <LoadError title="Could not search patients" error={patientSearch.error} onRetry={() => patientSearch.refetch()} />
+                    ) : (patientSearch.data ?? []).length === 0 ? (
+                      <p className="p-3 text-sm text-muted-foreground">No patient found. Use the member number below instead.</p>
+                    ) : (
+                      (patientSearch.data ?? []).map((patient) => (
+                        <button
+                          key={patient._id}
+                          type="button"
+                          className="block w-full border-b px-3 py-2 text-left text-sm last:border-b-0 hover:bg-muted/50"
+                          onClick={() => choosePatient(patient)}
+                        >
+                          <span className="font-medium">{patient.firstName} {patient.lastName}</span>
+                          <span className="block text-xs text-muted-foreground">
+                            {patient.patientId}{patient.phone ? ` · ${patient.phone}` : ''}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!formPatient && (
+              <div className="space-y-1.5">
+                <Label htmlFor="blk-name">Name on letter (if not registered)</Label>
                 <Input
                   id="blk-name"
                   className="h-10"
                   value={formPatientName}
                   onChange={(e) => setFormPatientName(e.target.value)}
-                  placeholder="Full name from letter"
+                  placeholder="For reference only"
                 />
               </div>
-            </div>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="blk-member">Member number</Label>
+                <Label htmlFor="blk-member">Member number{!formPatient && <> <span className="text-critical">*</span></>}</Label>
                 <Input
                   id="blk-member"
                   className="h-10"
@@ -500,7 +570,9 @@ export default function InsuranceBlockListPage() {
                 <div>
                   <dt className="text-xs text-muted-foreground">Status</dt>
                   <dd>
-                    {selectedBlock.isActive ? (
+                    {selectedBlock.isActive && !isEnforceable(selectedBlock) ? (
+                      <Badge variant="warning">Not enforced</Badge>
+                    ) : selectedBlock.isActive ? (
                       <Badge variant="critical">Blocked</Badge>
                     ) : (
                       <Badge variant="success">Removed</Badge>
@@ -529,7 +601,7 @@ export default function InsuranceBlockListPage() {
             </div>
           )}
           <DialogFooter>
-            {selectedBlock?.isActive && (
+            {selectedBlock?.isActive && hasRole('admin') && (
               <Button
                 variant="outline"
                 className="h-10 gap-2 text-critical hover:text-critical"

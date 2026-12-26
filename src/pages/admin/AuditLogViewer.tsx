@@ -15,6 +15,43 @@ const PAGE_SIZE = 50;
 /** `userId` is populated by the API ({ fullName, email }); older shapes used `user`. */
 const logUser = (log: any) => (log?.userId && typeof log.userId === 'object' ? log.userId : log?.user) || null;
 
+const AREA_LABELS: Record<string, string> = {
+  users: 'Staff accounts',
+  user_roles: 'Staff roles',
+  doctors: 'Doctors',
+  service_prices: 'Service prices',
+  test_catalog: 'Lab tests',
+  test_panels: 'Lab test panels',
+  branches: 'Branches',
+  rooms: 'Rooms',
+  insurance_programs: 'Insurance programmes',
+  insurance_claims: 'Insurance claims',
+  insurance_blocks: 'Blocked patients',
+  patients: 'Patients',
+  orders: 'Orders',
+  prescriptions: 'Prescriptions',
+  payments: 'Payments',
+  till_sessions: 'Shifts',
+  cash_reconciliations: 'Cash reconciliation',
+  system_backup: 'Backups',
+};
+
+const areaLabel = (table?: string) => (table && AREA_LABELS[table]) || String(table || '-').replace(/_/g, ' ');
+
+const EVENT_LABELS: Record<string, string> = {
+  TILL_OPENED: 'Shift opened',
+  TILL_AUTO_OPENED: 'Shift opened automatically',
+  TILL_CLOSED: 'Shift closed',
+  order_discount_applied: 'Discount applied',
+  BACKUP_SUCCESS: 'Backup completed',
+  BACKUP_FAILED: 'Backup failed',
+};
+const ACTION_LABELS: Record<string, string> = { INSERT: 'Added', UPDATE: 'Changed', DELETE: 'Deleted' };
+const eventLabel = (log: any) => {
+  const event = log?.newData?.event || log?.newData?.outcome;
+  return event ? EVENT_LABELS[event] || event : ACTION_LABELS[log?.action] || log?.action;
+};
+
 export default function AuditLogViewer() {
   const { profile } = useAuth();
   const [searchTerm, setSearchTerm] = useState('');
@@ -49,7 +86,8 @@ export default function AuditLogViewer() {
     const search = searchTerm.toLowerCase();
     return (
       log.tableName?.toLowerCase().includes(search) ||
-      log.action?.toLowerCase().includes(search) ||
+      String(eventLabel(log) || '').toLowerCase().includes(search) ||
+      areaLabel(log.tableName).toLowerCase().includes(search) ||
       logUser(log)?.fullName?.toLowerCase().includes(search) ||
       String(log.recordId || '').toLowerCase().includes(search)
     );
@@ -70,14 +108,14 @@ export default function AuditLogViewer() {
 
   return (
     <RoleLayout 
-      title="Audit Log Viewer" 
-      subtitle="System activity and change tracking"
+      title="Audit log"
+      subtitle="Who changed staff, prices, branches and insurance, and who deleted or refunded what"
       role="admin"
       userName={profile?.fullName}
     >
       {/* Filters */}
-      <div className="flex items-center gap-3 mb-6">
-        <div className="relative flex-1">
+      <div className="flex items-center gap-3 mb-4 flex-wrap">
+        <div className="relative min-w-[14rem] flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             placeholder="Search this page..."
@@ -91,13 +129,10 @@ export default function AuditLogViewer() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Tables</SelectItem>
-            <SelectItem value="patients">Patients</SelectItem>
-            <SelectItem value="orders">Orders</SelectItem>
-            <SelectItem value="results">Results</SelectItem>
-            <SelectItem value="user_roles">User Roles</SelectItem>
-            <SelectItem value="test_catalog">Test Catalog</SelectItem>
-            <SelectItem value="system_backup">Backups</SelectItem>
+            <SelectItem value="all">Everything</SelectItem>
+            {Object.entries(AREA_LABELS).map(([value, label]) => (
+              <SelectItem key={value} value={value}>{label}</SelectItem>
+            ))}
           </SelectContent>
         </Select>
         <Select value={actionFilter} onValueChange={(v) => { setActionFilter(v); setPage(1); }}>
@@ -105,38 +140,12 @@ export default function AuditLogViewer() {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Actions</SelectItem>
-            <SelectItem value="INSERT">Insert</SelectItem>
-            <SelectItem value="UPDATE">Update</SelectItem>
-            <SelectItem value="DELETE">Delete</SelectItem>
+            <SelectItem value="all">All changes</SelectItem>
+            <SelectItem value="INSERT">Added</SelectItem>
+            <SelectItem value="UPDATE">Changed</SelectItem>
+            <SelectItem value="DELETE">Deleted</SelectItem>
           </SelectContent>
         </Select>
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-4 gap-4 mb-6">
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-sm text-muted-foreground">Total matching</p>
-          <p className="text-2xl font-bold">{total.toLocaleString()}</p>
-        </div>
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-sm text-muted-foreground">Inserts (this page)</p>
-          <p className="text-2xl font-bold text-status-normal">
-            {logs?.filter((l: any) => l.action === 'INSERT').length || 0}
-          </p>
-        </div>
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-sm text-muted-foreground">Updates (this page)</p>
-          <p className="text-2xl font-bold text-status-warning">
-            {logs?.filter((l: any) => l.action === 'UPDATE').length || 0}
-          </p>
-        </div>
-        <div className="bg-card border rounded-lg p-4">
-          <p className="text-sm text-muted-foreground">Deletes (this page)</p>
-          <p className="text-2xl font-bold text-status-critical">
-            {logs?.filter((l: any) => l.action === 'DELETE').length || 0}
-          </p>
-        </div>
       </div>
 
       {/* Logs Table */}
@@ -157,13 +166,11 @@ export default function AuditLogViewer() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Timestamp</th>
-                <th>User</th>
-                <th>Action</th>
-                <th>Table</th>
-                <th>Record ID</th>
-                <th>IP Address</th>
-                <th>Actions</th>
+                <th>When</th>
+                <th>Who</th>
+                <th>What happened</th>
+                <th>Area</th>
+                <th><span className="sr-only">Details</span></th>
               </tr>
             </thead>
             <tbody>
@@ -179,15 +186,9 @@ export default function AuditLogViewer() {
                     </div>
                   </td>
                   <td>
-                    <Badge variant="outline" className={getActionColor(log.action)}>
-                      {log.action}
-                    </Badge>
+                    <Badge variant="outline" className={getActionColor(log.action)}>{eventLabel(log)}</Badge>
                   </td>
-                  <td className="font-mono text-sm">{log.tableName}</td>
-                  <td className="font-mono text-xs text-muted-foreground">
-                    {log.recordId ? `${String(log.recordId).substring(0, 12)}${String(log.recordId).length > 12 ? '…' : ''}` : '-'}
-                  </td>
-                  <td className="text-sm text-muted-foreground">{log.ipAddress || '-'}</td>
+                  <td className="text-sm">{areaLabel(log.tableName)}</td>
                   <td>
                     <Button
                       variant="ghost"
@@ -205,7 +206,7 @@ export default function AuditLogViewer() {
               ))}
               {(!filteredLogs || filteredLogs.length === 0) && (
                 <tr>
-                  <td colSpan={7} className="text-center py-12 text-muted-foreground">
+                  <td colSpan={5} className="text-center py-12 text-muted-foreground">
                     <FileText className="w-12 h-12 mx-auto mb-3 opacity-50" />
                     <p>No audit logs found</p>
                   </td>
@@ -216,7 +217,7 @@ export default function AuditLogViewer() {
         )}
         <div className="flex items-center justify-between border-t px-4 py-2 text-sm">
           <span className="text-muted-foreground">
-            Page {page} of {totalPages}{isFetching && !isLoading ? ' · updating…' : ''}
+            {total.toLocaleString()} entries · page {page} of {totalPages}{isFetching && !isLoading ? ' · updating…' : ''}
           </span>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
@@ -233,7 +234,7 @@ export default function AuditLogViewer() {
       <Dialog open={showDetailDialog} onOpenChange={setShowDetailDialog}>
         <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Audit Log Details</DialogTitle>
+            <DialogTitle>Entry details</DialogTitle>
           </DialogHeader>
 
           {selectedLog && (
@@ -250,12 +251,12 @@ export default function AuditLogViewer() {
                 <div>
                   <p className="text-sm text-muted-foreground">Action</p>
                   <Badge variant="outline" className={getActionColor(selectedLog.action)}>
-                    {selectedLog.action}
+                    {eventLabel(selectedLog)}
                   </Badge>
                 </div>
                 <div>
-                  <p className="text-sm text-muted-foreground">Table</p>
-                  <p className="font-mono">{selectedLog.tableName}</p>
+                  <p className="text-sm text-muted-foreground">Area</p>
+                  <p>{areaLabel(selectedLog.tableName)}</p>
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Record ID</p>
@@ -269,7 +270,7 @@ export default function AuditLogViewer() {
 
               {selectedLog.oldData && (
                 <div>
-                  <p className="text-sm font-medium mb-2">Old Data</p>
+                  <p className="text-sm font-medium mb-2">Before</p>
                   <pre className="bg-muted p-4 rounded-lg text-xs overflow-x-auto">
                     {JSON.stringify(selectedLog.oldData, null, 2)}
                   </pre>
@@ -278,7 +279,7 @@ export default function AuditLogViewer() {
 
               {selectedLog.newData && (
                 <div>
-                  <p className="text-sm font-medium mb-2">New Data</p>
+                  <p className="text-sm font-medium mb-2">Details</p>
                   <pre className="bg-muted p-4 rounded-lg text-xs overflow-x-auto">
                     {JSON.stringify(selectedLog.newData, null, 2)}
                   </pre>

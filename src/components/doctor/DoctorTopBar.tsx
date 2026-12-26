@@ -10,7 +10,7 @@ import { LIS_LOGO_ALT, LIS_LOGO_URL } from '@/lib/branding';
 import {
   UserCheck, Search, Bell, Clock, AlertTriangle, FlaskConical,
   ChevronDown, ChevronLeft, ChevronRight, X, LogOut, LayoutDashboard, ArrowLeftToLine, Menu,
-  ClipboardList, FileText, ArrowRight, Activity
+  FileText, ArrowRight, Activity
 } from 'lucide-react';
 
 interface Patient {
@@ -259,13 +259,6 @@ export function DoctorTopBar({
                   className="flex w-full items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-muted"
                 >
                   <LayoutDashboard className="h-4 w-4 text-muted-foreground" /> Dashboard
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setMobileMenuOpen(false); navigate('/doctor/treatment-plans'); }}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-sm text-foreground hover:bg-muted"
-                >
-                  <ClipboardList className="h-4 w-4 text-muted-foreground" /> Treatment plans
                 </button>
                 <button
                   type="button"

@@ -55,6 +55,7 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { format } from 'date-fns';
+import { LoadError } from '@/components/dashboard/LoadError';
 import { cn } from '@/lib/utils';
 
 const CATEGORIES = [
@@ -132,7 +133,8 @@ export default function DailyReconciliation() {
   const tills: TillSession[] = tillDay.data?.sessions ?? [];
   const openTills = tills.filter((t) => t.status === 'open');
   const loadingExpected = loadingExpectedPayments || tillDay.isLoading;
-  const { data: reconciliations } = useReconciliations('all');
+  const reconciliationsQuery = useReconciliations('all');
+  const reconciliations = reconciliationsQuery.data;
   const createReconciliation = useCreateReconciliation();
 
   const { data: dailyIncome } = useDailyIncome(todayStart.toISOString(), todayEnd.toISOString());
@@ -221,7 +223,7 @@ export default function DailyReconciliation() {
         notes: notes || undefined,
       });
 
-      toast.success('Reconciliation submitted successfully');
+      toast.success(rejectedReconciliation ? 'New count submitted for review' : 'Reconciliation submitted successfully');
       setActualCash('');
       setActualOrangeMoney('');
       setActualAfrimoney('');
@@ -285,6 +287,9 @@ export default function DailyReconciliation() {
   };
 
   const todayReconciliation = reconciliations?.find((r: any) => localDateKey(new Date(r.reconciliationDate)) === selectedDate);
+  // A rejected count may be done again; pending and approved days are closed.
+  const rejectedReconciliation = todayReconciliation?.status === 'rejected' ? todayReconciliation : null;
+  const dayClosed = !!todayReconciliation && !rejectedReconciliation;
 
   const statusVariant: Record<string, 'warning' | 'success' | 'critical'> = {
     pending: 'warning',
@@ -427,7 +432,7 @@ export default function DailyReconciliation() {
             count={Array.isArray(expenditures) ? expenditures.length : undefined}
             flush
             actions={
-              <Button variant="outline" className="h-10 gap-1.5" onClick={() => setShowAddExpenditure(true)} disabled={!!todayReconciliation}>
+              <Button variant="outline" className="h-10 gap-1.5" onClick={() => setShowAddExpenditure(true)} disabled={dayClosed}>
                 <Plus className="h-4 w-4" aria-hidden /> Add expense
               </Button>
             }
@@ -455,7 +460,7 @@ export default function DailyReconciliation() {
                           {exp.flagged && (
                             <Badge variant="critical">Flagged</Badge>
                           )}
-                          {!todayReconciliation && !exp.flagged && (
+                          {!dayClosed && !exp.flagged && (
                             <Button
                               variant="ghost"
                               size="icon"
@@ -481,14 +486,20 @@ export default function DailyReconciliation() {
               <EmptyState
                 icon={Receipt}
                 title="No expenses recorded"
-                description={todayReconciliation ? 'This day is already reconciled.' : 'Add anything paid out of the cash drawer today.'}
+                description={dayClosed ? 'This day is already reconciled.' : 'Add anything paid out of the cash drawer today.'}
               />
             )}
           </Panel>
 
           {/* Reconciliation Form */}
           <Panel title="Drawer count">
-            {todayReconciliation ? (
+            {reconciliationsQuery.isLoadingError ? (
+              <LoadError
+                title="Could not check whether this day was already submitted"
+                error={reconciliationsQuery.error}
+                onRetry={() => reconciliationsQuery.refetch()}
+              />
+            ) : dayClosed ? (
               <div className="rounded-lg border bg-muted/40 p-4">
                 <div className="mb-2 flex items-center gap-2">
                   <CheckCircle2 className="h-5 w-5 text-success" aria-hidden />
@@ -508,12 +519,29 @@ export default function DailyReconciliation() {
                   )}
                 </div>
               </div>
-            ) : loadingExpected ? (
+            ) : loadingExpected || reconciliationsQuery.isLoading ? (
               <div className="space-y-3">
                 {[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full" />)}
               </div>
             ) : (
               <div className="space-y-4">
+                {rejectedReconciliation && (
+                  <div role="alert" className="rounded-lg border border-critical/30 bg-critical/10 p-4 text-sm">
+                    <p className="font-medium text-critical">This count was rejected. Count again and submit a new one.</p>
+                    <p className="mt-2 whitespace-pre-wrap">
+                      <span className="font-medium">Reason:</span> {rejectedReconciliation.reviewNotes || 'No reason was given. Ask the admin.'}
+                    </p>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Rejected by {rejectedReconciliation.reviewedBy?.fullName || 'an admin'}
+                      {rejectedReconciliation.reviewedAt && ` on ${format(new Date(rejectedReconciliation.reviewedAt), 'MMM dd, yyyy HH:mm')}`}
+                    </p>
+                    <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+                      You counted Le {Number(rejectedReconciliation.actualTotal || 0).toLocaleString()}: cash Le {Number(rejectedReconciliation.actualCash || 0).toLocaleString()},
+                      {' '}Orange Money Le {Number(rejectedReconciliation.actualOrangeMoney || 0).toLocaleString()},
+                      {' '}Afrimoney Le {Number(rejectedReconciliation.actualAfrimoney || 0).toLocaleString()}
+                    </p>
+                  </div>
+                )}
                 {/* Actual Amounts */}
                 <div className="space-y-3">
                   <p className="text-sm text-muted-foreground">Enter what is in hand for the whole day (all drawers and phones), after expenses.</p>
@@ -639,7 +667,7 @@ export default function DailyReconciliation() {
                   ) : (
                     <Calculator className="h-4 w-4" aria-hidden />
                   )}
-                  Submit reconciliation
+                  {rejectedReconciliation ? 'Submit again' : 'Submit reconciliation'}
                 </Button>
               </div>
             )}

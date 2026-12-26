@@ -59,6 +59,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       queryClient.invalidateQueries({ queryKey: ['orders'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['prescriptions'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['treatment-plans'], exact: false });
+      queryClient.invalidateQueries({ queryKey: ['care-tasks'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['patients'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['results'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['admissions'], exact: false });
@@ -172,6 +173,13 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
         });
         notificationService.notifyNewOrder(order.orderNumber, patientName);
       }
+      if (order?.orderType === 'procedure') {
+        queryClient.invalidateQueries({ queryKey: ['care-tasks'], exact: false });
+        if (order.priority === 'stat' && hasRole('nurse')) {
+          soundService.play('new-order');
+          toast.warning('Emergency procedure', { description: `${patientName}: do it now, payment follows`, duration: 15000 });
+        }
+      }
     });
 
     newSocket.on('order:updated', (order: any) => {
@@ -195,6 +203,15 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
         });
       }
 
+      if (order?.orderType === 'procedure') {
+        queryClient.invalidateQueries({ queryKey: ['care-tasks'], exact: false });
+        // status 'paid' = paid and not done yet; an emergency paid afterwards is already 'completed'
+        if (isPaid && order.status === 'paid' && hasRole('nurse')) {
+          soundService.play('payment-received');
+          toast.success('Procedure paid, ready to do', { description: patientName, duration: 8000 });
+        }
+      }
+
       if (order?.lisSyncStatus === 'failed' && hasRole('doctor', 'receptionist', 'admin')) {
         toast.warning(`LIS sync failed for ${orderNumber}`, {
           description: order?.lisSyncError || 'Will retry automatically or click Retry LIS Sync',
@@ -213,13 +230,26 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       }
     });
 
-    // ── Treatment Plans (Bundled Doctor Care -> Reception -> Pharmacy/LIS) ─
-    newSocket.on('treatment-plan:created', () => {
-      queryClient.invalidateQueries({ queryKey: ['treatment-plans'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['patient-chart'], exact: false });
-      queryClient.invalidateQueries({ queryKey: ['visits'], exact: false });
+    // ── Doctor's instructions and procedures for nurses ──────────────────
+    newSocket.on('care-task:changed', (task: any) => {
+      for (const key of ['care-tasks', 'orders', 'patient-chart', 'billing']) {
+        queryClient.invalidateQueries({ queryKey: [key], exact: false });
+      }
+      if (task?.status === 'created' && hasRole('nurse')) {
+        soundService.play('new-order');
+        const show = task.urgent ? toast.warning : toast.info;
+        show(task.urgent ? 'Urgent instruction from the doctor' : 'New instruction from the doctor', { description: task.title, duration: task.urgent ? 15000 : 8000 });
+      }
+      if ((task?.status === 'done' || task?.status === 'not_done') && task.requestedBy && task.requestedBy === user.id) {
+        const show = task.status === 'done' ? toast.success : toast.warning;
+        show(`${task.status === 'done' ? 'Done' : 'Not done'}: ${task.title}`, {
+          description: [task.note, task.closedByName].filter(Boolean).join(' · ') || undefined,
+          duration: 8000,
+        });
+      }
     });
 
+    // ── Treatment plans (retired; old ones can still be sent and paid) ───
     newSocket.on('treatment-plan:sent', (plan: any) => {
       queryClient.invalidateQueries({ queryKey: ['treatment-plans'], exact: false });
       queryClient.invalidateQueries({ queryKey: ['reception-dashboard'], exact: false });

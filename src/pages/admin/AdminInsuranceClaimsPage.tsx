@@ -14,6 +14,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
 import { insuranceClaimsAPI } from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
+import { useInsurancePrograms } from '@/hooks/useInsurance';
+import { LoadError } from '@/components/dashboard/LoadError';
+import { apiErrorMessage } from '@/lib/apiError';
 import {
   Shield, Loader2, DollarSign, FileText, CheckCircle, XCircle,
   Clock, Filter, Search, Eye
@@ -37,6 +40,14 @@ const STATUS_LABELS: Record<string, string> = {
   rejected: 'Rejected',
 };
 
+const patientName = (claim: any): string =>
+  claim?.patientId && typeof claim.patientId === 'object'
+    ? `${claim.patientId.firstName || ''} ${claim.patientId.lastName || ''}`.trim()
+    : '';
+
+/** What the insurer agreed to pay. Le 0 is a real answer, so only fall back when nothing was recorded. */
+const payableAmount = (claim: any): number => Number(claim?.approvedAmount ?? claim?.claimedAmount ?? 0);
+
 export default function AdminInsuranceClaimsPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [programFilter, setProgramFilter] = useState('all');
@@ -45,6 +56,7 @@ export default function AdminInsuranceClaimsPage() {
   const [showDetailDialog, setShowDetailDialog] = useState(false);
   const [showApproveDialog, setShowApproveDialog] = useState(false);
   const [showRejectDialog, setShowRejectDialog] = useState(false);
+  const [payClaim, setPayClaim] = useState<any>(null);
   const [approveAmount, setApproveAmount] = useState('');
   const [rejectionReason, setRejectionReason] = useState('');
   const [actionNotes, setActionNotes] = useState('');
@@ -54,19 +66,23 @@ export default function AdminInsuranceClaimsPage() {
   const { profile } = useAuth();
   const branchId = profile?.branchId;
 
-  const { data: stats, isLoading: statsLoading } = useQuery({
+  // Totals and list both use the branch of the signed-in session on the server.
+  const statsQuery = useQuery({
     queryKey: ['insurance-claims-stats', branchId],
-    queryFn: () => insuranceClaimsAPI.getStats(branchId),
+    queryFn: () => insuranceClaimsAPI.getStats(),
   });
+  const stats = statsQuery.data;
+  const programsQuery = useInsurancePrograms(true);
+  const programs = programsQuery.data ?? [];
 
-  const { data: claims = [], isLoading: claimsLoading } = useQuery({
+  const claimsQuery = useQuery({
     queryKey: ['insurance-claims', statusFilter, programFilter, branchId],
     queryFn: () => insuranceClaimsAPI.list({
       status: statusFilter !== 'all' ? statusFilter : undefined,
       programCode: programFilter !== 'all' ? programFilter : undefined,
-      branchId: branchId || undefined,
     }),
   });
+  const claims: any[] = Array.isArray(claimsQuery.data) ? claimsQuery.data : [];
 
   const updateStatusMutation = useMutation({
     mutationFn: ({ claimId, ...data }: any) => insuranceClaimsAPI.updateStatus(claimId, data),
@@ -83,20 +99,23 @@ export default function AdminInsuranceClaimsPage() {
       setShowDetailDialog(false);
       setShowApproveDialog(false);
       setShowRejectDialog(false);
+      setPayClaim(null);
       setApproveAmount('');
       setRejectionReason('');
       setActionNotes('');
       setVerificationReference('');
     },
     onError: (error: any) => {
-      toast.error(error.message || 'Failed to update claim');
+      toast.error(apiErrorMessage(error, 'Failed to update claim'));
     },
   });
 
   const filteredClaims = claims.filter((claim: any) => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
     return (
+      patientName(claim).toLowerCase().includes(q) ||
+      claim.patientId?.patientId?.toLowerCase().includes(q) ||
       claim.memberNumber?.toLowerCase().includes(q) ||
       claim.memberName?.toLowerCase().includes(q) ||
       claim.programCode?.toLowerCase().includes(q)
@@ -105,10 +124,19 @@ export default function AdminInsuranceClaimsPage() {
 
   const handleApprove = () => {
     if (!selectedClaim) return;
+    const amount = Number(approveAmount);
+    if (!approveAmount.trim() || !Number.isFinite(amount) || amount < 0) {
+      toast.error('Enter the approved amount (0 or more)');
+      return;
+    }
+    if (amount > Number(selectedClaim.claimedAmount || 0)) {
+      toast.error('The approved amount cannot be more than the claimed amount');
+      return;
+    }
     updateStatusMutation.mutate({
       claimId: selectedClaim._id,
       status: 'approved',
-      approvedAmount: approveAmount ? Number(approveAmount) : selectedClaim.claimedAmount,
+      approvedAmount: amount,
       notes: actionNotes || undefined,
       verificationReference: verificationReference || undefined,
     });
@@ -136,12 +164,12 @@ export default function AdminInsuranceClaimsPage() {
     updateStatusMutation.mutate({
       claimId: claim._id,
       status: 'paid',
-      paidAmount: claim.approvedAmount || claim.claimedAmount,
+      paidAmount: payableAmount(claim),
       notes: 'Payment confirmed',
     });
   };
 
-  if (statsLoading || claimsLoading) {
+  if (statsQuery.isLoading || (claimsQuery.isLoading && statusFilter === 'all' && programFilter === 'all')) {
     return (
       <RoleLayout title="Insurance Claims" subtitle="Manage and process insurance claims" role={profile?.role || 'admin'} userName={profile?.fullName || profile?.email}>
         <div className="space-y-6" aria-busy="true" aria-label="Loading insurance claims">
@@ -159,6 +187,9 @@ export default function AdminInsuranceClaimsPage() {
     <RoleLayout title="Insurance Claims" subtitle="Manage and process insurance claims" role={profile?.role || 'admin'} userName={profile?.fullName || profile?.email}>
     <div className="space-y-6">
       {/* Stats Cards */}
+      {statsQuery.isError ? (
+        <Card><LoadError title="Could not load claim totals" error={statsQuery.error} onRetry={() => statsQuery.refetch()} /></Card>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
           <CardContent className="p-4">
@@ -213,6 +244,7 @@ export default function AdminInsuranceClaimsPage() {
           </CardContent>
         </Card>
       </div>
+      )}
 
       {/* Status Breakdown */}
       {stats?.byStatus?.length > 0 && (
@@ -260,19 +292,27 @@ export default function AdminInsuranceClaimsPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Programs</SelectItem>
-                <SelectItem value="AIC">AIC - Aureol Insurance</SelectItem>
-                <SelectItem value="RHIP">RHIP</SelectItem>
-                <SelectItem value="ACTIVA">ACTIVA</SelectItem>
-                <SelectItem value="STACO">STACO</SelectItem>
+                {programs.map((p) => (
+                  <SelectItem key={p._id} value={p.code}>
+                    {p.name} ({p.code}){p.isActive === false ? ' - deactivated' : ''}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
+            {programsQuery.isError && (
+              <p className="text-xs text-critical">
+                Could not load programs.{' '}
+                <button type="button" className="underline" onClick={() => programsQuery.refetch()}>Retry</button>
+              </p>
+            )}
             <div className="relative">
               <Search className="h-4 w-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder="Search member..."
+                placeholder="Search patient or member"
+                aria-label="Search claims"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9 w-48"
+                className="pl-9 w-60"
               />
             </div>
           </div>
@@ -283,14 +323,18 @@ export default function AdminInsuranceClaimsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center justify-between">
-            <span>Claims ({filteredClaims.length})</span>
+            <span>Claims{claimsQuery.isSuccess ? ` (${filteredClaims.length})` : ''}</span>
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {filteredClaims.length === 0 ? (
+          {claimsQuery.isError ? (
+            <LoadError title="Could not load insurance claims" error={claimsQuery.error} onRetry={() => claimsQuery.refetch()} />
+          ) : claimsQuery.isLoading ? (
+            <Skeleton className="h-40 w-full" />
+          ) : filteredClaims.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               <Shield className="h-12 w-12 mx-auto mb-4 opacity-50" />
-              <p>No insurance claims found</p>
+              <p>{claims.length > 0 || statusFilter !== 'all' || programFilter !== 'all' ? 'No claims match this search or filter' : 'No insurance claims found'}</p>
               <p className="text-sm">Claims are created when orders are marked as insurance-covered</p>
             </div>
           ) : (
@@ -299,11 +343,11 @@ export default function AdminInsuranceClaimsPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Program</TableHead>
-                    <TableHead>Member</TableHead>
+                    <TableHead>Patient</TableHead>
                     <TableHead>Member #</TableHead>
                     <TableHead>Items</TableHead>
                     <TableHead className="text-right">Claimed</TableHead>
-                    <TableHead className="text-right">Patient</TableHead>
+                    <TableHead className="text-right">Patient pays</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Date</TableHead>
                     <TableHead>Actions</TableHead>
@@ -315,7 +359,12 @@ export default function AdminInsuranceClaimsPage() {
                       <TableCell>
                         <Badge variant="outline">{claim.programCode}</Badge>
                       </TableCell>
-                      <TableCell className="font-medium">{claim.memberName || '-'}</TableCell>
+                      <TableCell className="font-medium">
+                        {patientName(claim) || claim.memberName || '-'}
+                        {claim.memberName && patientName(claim) && claim.memberName.toLowerCase() !== patientName(claim).toLowerCase() && (
+                          <span className="block text-xs font-normal text-muted-foreground">Member: {claim.memberName}</span>
+                        )}
+                      </TableCell>
                       <TableCell className="font-mono text-sm">{claim.memberNumber || '-'}</TableCell>
                       <TableCell>{claim.items?.length || 0}</TableCell>
                       <TableCell className="text-right font-medium">
@@ -351,6 +400,8 @@ export default function AdminInsuranceClaimsPage() {
                               className="text-blue-600 hover:text-blue-700"
                               onClick={() => handleSubmitClaim(claim)}
                               disabled={updateStatusMutation.isPending}
+                              title="Submit claim"
+                              aria-label="Submit claim"
                             >
                               <Clock className="h-4 w-4" />
                             </Button>
@@ -364,6 +415,8 @@ export default function AdminInsuranceClaimsPage() {
                                 onClick={() => {
                                   setSelectedClaim(claim);
                                   setApproveAmount(String(claim.claimedAmount || 0));
+                                  setActionNotes('');
+                                  setVerificationReference('');
                                   setShowApproveDialog(true);
                                 }}
                               >
@@ -376,6 +429,7 @@ export default function AdminInsuranceClaimsPage() {
                                 onClick={() => {
                                   setSelectedClaim(claim);
                                   setRejectionReason('');
+                                  setActionNotes('');
                                   setShowRejectDialog(true);
                                 }}
                               >
@@ -388,9 +442,10 @@ export default function AdminInsuranceClaimsPage() {
                               variant="ghost"
                               size="sm"
                               className="text-emerald-600 hover:text-emerald-700"
-                              onClick={() => handleMarkPaid(claim)}
+                              onClick={() => setPayClaim(claim)}
                               disabled={updateStatusMutation.isPending}
                               title="Mark claim paid by insurer"
+                              aria-label="Mark claim paid by insurer"
                             >
                               <DollarSign className="h-4 w-4" />
                             </Button>
@@ -536,7 +591,7 @@ export default function AdminInsuranceClaimsPage() {
               <p className="text-xs text-muted-foreground mt-1">
                 Claimed: Le {selectedClaim?.claimedAmount?.toLocaleString()}
               </p>
-              {Number(approveAmount || 0) < Number(selectedClaim?.claimedAmount || 0) ? (
+              {approveAmount.trim() && Number(approveAmount) < Number(selectedClaim?.claimedAmount || 0) ? (
                 <p className="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
                   The difference becomes a patient balance and will reappear in Accounts Receivable.
                 </p>
@@ -569,6 +624,36 @@ export default function AdminInsuranceClaimsPage() {
             >
               {updateStatusMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
               Approve
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Mark paid confirmation */}
+      <Dialog open={!!payClaim} onOpenChange={(open) => !open && !updateStatusMutation.isPending && setPayClaim(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Record Le {payableAmount(payClaim).toLocaleString()} as paid?</DialogTitle>
+            <DialogDescription>
+              {payClaim?.programCode} claim for {patientName(payClaim) || payClaim?.memberName || 'this patient'}. Only confirm once the insurer’s money has been received. A paid claim cannot be changed.
+            </DialogDescription>
+          </DialogHeader>
+          <dl className="grid grid-cols-2 gap-2 text-sm">
+            <dt className="text-muted-foreground">Claimed</dt>
+            <dd className="text-right tabular-nums">Le {Number(payClaim?.claimedAmount || 0).toLocaleString()}</dd>
+            <dt className="text-muted-foreground">Approved, to be recorded as paid</dt>
+            <dd className="text-right font-semibold tabular-nums">Le {payableAmount(payClaim).toLocaleString()}</dd>
+          </dl>
+          {payClaim && payableAmount(payClaim) === 0 && (
+            <p className="rounded border border-warning/30 bg-warning/10 p-2 text-sm">
+              The insurer approved Le 0, so this closes the claim with no money received.
+            </p>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPayClaim(null)} disabled={updateStatusMutation.isPending}>Cancel</Button>
+            <Button onClick={() => handleMarkPaid(payClaim)} disabled={updateStatusMutation.isPending}>
+              {updateStatusMutation.isPending && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+              {payableAmount(payClaim) === 0 ? 'Close claim at Le 0' : 'Mark as paid'}
             </Button>
           </DialogFooter>
         </DialogContent>

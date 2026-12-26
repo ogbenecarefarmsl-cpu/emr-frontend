@@ -322,6 +322,18 @@ export const ordersAPI = {
     return response.data.data || response.data;
   },
 
+  /** One page of orders plus the total, for lists with paging. */
+  getPage: async (params: Record<string, string | number | undefined>): Promise<{ data: any[]; total: number; page: number; limit: number }> => {
+    const response = await api.get('/orders', { params });
+    return response.data;
+  },
+
+  /** Revenue page figures for a date range. */
+  getRevenueReport: async (startDate: string, endDate: string) => {
+    const response = await api.get('/orders/stats/revenue-report', { params: { startDate, endDate } });
+    return response.data;
+  },
+
   getById: async (id: string) => {
     const response = await api.get(`/orders/${id}`);
     return response.data;
@@ -458,11 +470,11 @@ export const doctorsAPI = {
     const response = await api.get('/doctors/specialists', { params: specialty ? { specialty } : {} });
     return response.data;
   },
-  create: async (data: { fullName: string; phone?: string; facility?: string; doctorType?: string; specialty?: string; licenseNumber?: string; isActive?: boolean }) => {
+  create: async (data: { fullName: string; phone?: string; facility?: string; doctorType?: string; specialty?: string; licenseNumber?: string; userId?: string; isActive?: boolean }) => {
     const response = await api.post('/doctors', data);
     return response.data;
   },
-  update: async (id: string, data: { fullName?: string; phone?: string; facility?: string; doctorType?: string; specialty?: string; licenseNumber?: string; isActive?: boolean }) => {
+  update: async (id: string, data: { fullName?: string; phone?: string; facility?: string; doctorType?: string; specialty?: string; licenseNumber?: string; userId?: string | null; isActive?: boolean }) => {
     const response = await api.patch(`/doctors/${id}`, data);
     return response.data;
   },
@@ -694,8 +706,8 @@ export const usersAPI = {
 };
 
 export const branchesAPI = {
-  getAll: async () => {
-    const response = await api.get('/branches');
+  getAll: async (includeInactive = false) => {
+    const response = await api.get('/branches', { params: includeInactive ? { includeInactive: true } : {} });
     return response.data;
   },
   getById: async (id: string) => {
@@ -1545,8 +1557,8 @@ export const roomsAPI = {
 
 export const insuranceAPI = {
   // Programs
-  getPrograms: async () => {
-    const response = await api.get('/insurance/programs');
+  getPrograms: async (includeInactive = false) => {
+    const response = await api.get('/insurance/programs', { params: includeInactive ? { includeInactive: true } : {} });
     return response.data;
   },
   getLookup: async () => {

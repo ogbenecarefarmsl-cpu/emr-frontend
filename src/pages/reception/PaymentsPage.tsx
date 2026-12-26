@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
-import { useOrders, useAddPayment, usePaymentHistory, usePaymentStats, useDailyIncome } from '@/hooks/useOrders';
+import { useAddPayment, useDailyIncome, useOrdersPage, useOutstandingBalances, usePaymentHistory, usePaymentStats } from '@/hooks/useOrders';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { paymentsAPI } from '@/services/api';
 import { paymentService } from '@/services/paymentService';
 import { prescriptionService } from '@/services/prescriptionService';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -16,193 +17,143 @@ import { toast } from 'sonner';
 import { Search, CreditCard, Banknote, Smartphone, Check, Loader2, Receipt, TrendingUp, Calendar, History, Plus, X } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, Panel, StatGrid, StatTile } from '@/components/dashboard/DashboardKit';
-import { format, subDays } from 'date-fns';
+import { LoadError } from '@/components/dashboard/LoadError';
+import { endOfDay, format, startOfDay, subDays } from 'date-fns';
 import { cn } from '@/lib/utils';
-import type { OrderWithDetails } from '@/hooks/useOrders';
+import { apiErrorMessage } from '@/lib/apiError';
+import { buildPaymentRows, type PaymentRow, type PaymentRowStatus } from '@/utils/paymentRows';
 import { PendingOrders } from '@/components/reception/PendingOrders';
+
+const ORDERS_LIMIT = 100;
+/** GET /payments returns at most this many rows. */
+const PAYMENTS_LIMIT = 200;
+
+const STATUS_BADGE: Record<PaymentRowStatus, { label: string; variant: 'success' | 'warning' | 'info' | 'neutral' }> = {
+  pending: { label: 'Pending', variant: 'warning' },
+  partial: { label: 'Partial', variant: 'warning' },
+  paid: { label: 'Paid', variant: 'success' },
+  insurance: { label: 'Billed to insurance', variant: 'info' },
+  refunded: { label: 'Refunded', variant: 'neutral' },
+  part_refunded: { label: 'Part refunded', variant: 'neutral' },
+  cancelled: { label: 'Cancelled', variant: 'neutral' },
+};
+
+/** Money received by any other method, e.g. a settled insurance claim. */
+const otherIncome = (day: any) =>
+  Math.round((day.totalIncome - (day.cashPayments || 0) - (day.orangeMoneyPayments || 0) - (day.afrimoneyPayments || 0)) * 100) / 100;
+
+const TYPE_LABEL: Record<string, string> = { lab: 'Test', pharmacy: 'Pharmacy order' };
 
 export default function PaymentsPage() {
   const navigate = useNavigate();
   const { profile, primaryRole } = useAuth();
-  const queryClient = useQueryClient();
   const currentRole = primaryRole === 'admin' ? 'admin' : 'receptionist';
   const [paymentFilter, setPaymentFilter] = useState<string>('all');
   const [searchParams] = useSearchParams();
   // ?search= (e.g. the debtor "Collect" link passes the patient code) pre-fills the filter.
   const [searchTerm, setSearchTerm] = useState(() => searchParams.get('search') ?? '');
-  const [selectedOrder, setSelectedOrder] = useState<OrderWithDetails | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<PaymentRow | null>(null);
   const [showPaymentDialog, setShowPaymentDialog] = useState(false);
   const [splitRows, setSplitRows] = useState<Array<{ method: string; amount: string }>>([
     { method: 'cash', amount: '' },
   ]);
-  const [showHistoryDialog, setShowHistoryDialog] = useState(false);
-  const [historyOrderId, setHistoryOrderId] = useState<string>('');
-  const [historyPrescriptionId, setHistoryPrescriptionId] = useState<string>('');
+  const [historyRow, setHistoryRow] = useState<PaymentRow | null>(null);
   const [dateRange, setDateRange] = useState<string>('today');
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   
-  const { data: orders, isLoading } = useOrders('all');
-  const { data: allPayments = [] } = useQuery({
+  const search = useDebouncedValue(searchTerm.trim());
+  const ordersQuery = useOrdersPage({
+    page: 1,
+    limit: ORDERS_LIMIT,
+    search: search || undefined,
+    paymentStatus: ['pending', 'partial', 'paid'].includes(paymentFilter) ? paymentFilter : undefined,
+  });
+  const paymentsQuery = useQuery({
     queryKey: ['payments'],
     queryFn: () => paymentsAPI.getAll(),
   });
-  const { data: pendingPrescriptions = [] } = useQuery({
+  const pendingRxQuery = useQuery({
     queryKey: ['prescriptions', 'pending-payment'],
     queryFn: () => prescriptionService.findPendingPayment(),
   });
+  const listQueries = [ordersQuery, paymentsQuery, pendingRxQuery];
+  const isLoading = listQueries.some((q) => q.isLoading);
+  const failedList = listQueries.find((q) => q.isLoadingError);
   const addPayment = useAddPayment();
-  const { data: orderPaymentHistory, isLoading: orderHistoryLoading } = usePaymentHistory(historyOrderId);
-  const { data: prescriptionPaymentHistory, isLoading: prescriptionHistoryLoading } = useQuery({
-    queryKey: ['payment-history', 'prescription', historyPrescriptionId],
-    queryFn: () => paymentService.findByPrescription(historyPrescriptionId),
-    enabled: !!historyPrescriptionId,
+
+  const orderHistory = usePaymentHistory(historyRow?.kind === 'order' ? historyRow.id : '');
+  const billHistory = useQuery({
+    queryKey: ['payment-history', historyRow?.kind, historyRow?.id],
+    queryFn: async () => {
+      if (historyRow!.kind === 'prescription') return paymentService.findByPrescription(historyRow!.id);
+      const visitPayments = await paymentService.findByVisit(historyRow!.visitId!);
+      return visitPayments.filter((p) => p.paymentType === 'consultation');
+    },
+    enabled: historyRow?.kind === 'prescription' || (historyRow?.kind === 'consultation' && !!historyRow.visitId),
   });
-  const paymentHistory = historyPrescriptionId ? prescriptionPaymentHistory : orderPaymentHistory;
-  const historyLoading = historyPrescriptionId ? prescriptionHistoryLoading : orderHistoryLoading;
-  
+  const history = historyRow?.kind === 'order' ? orderHistory : billHistory;
+  const paymentHistory: any[] = Array.isArray(history.data) ? history.data : [];
+
   // Get date range for stats
   const getDateRange = () => {
-    const end = new Date().toISOString();
-    let start = new Date();
+    // Whole-day bounds: a live timestamp here changes the query key on every render and refetches nonstop.
+    const end = endOfDay(new Date()).toISOString();
+    let start = startOfDay(new Date());
     
     switch (dateRange) {
-      case 'today':
-        start.setHours(0, 0, 0, 0);
-        break;
       case 'week':
-        start = subDays(start, 7);
+        start = subDays(start, 6);
         break;
       case 'month':
-        start = subDays(start, 30);
+        start = subDays(start, 29);
         break;
-      default:
-        start.setHours(0, 0, 0, 0);
     }
     
     return { start: start.toISOString(), end };
   };
   
   const { start, end } = getDateRange();
-  const { data: paymentStats } = usePaymentStats(start, end);
-  const { data: dailyIncome } = useDailyIncome(start, end);
+  const todayStart = startOfDay(new Date()).toISOString();
+  const rangeStats = usePaymentStats(start, end);
+  const todayStats = usePaymentStats(todayStart, end);
+  const dailyQuery = useDailyIncome(start, end);
+  const outstandingQuery = useOutstandingBalances();
+  const statQueries = [rangeStats, todayStats, dailyQuery, outstandingQuery];
+  const failedStat = statQueries.find((q) => q.isLoadingError);
+  const dailyIncome: any[] = Array.isArray(dailyQuery.data) ? dailyQuery.data : [];
+  const outstanding = outstandingQuery.data?.summary;
+  const unpaidOrderCount = (outstanding?.pendingCount || 0) + (outstanding?.partialCount || 0);
+  const rangeLabel = dateRange === 'today' ? 'today' : dateRange === 'week' ? '7 days' : '30 days';
+  const rangePaymentCount = dailyIncome.reduce((sum, day) => sum + (day.paymentCount || 0), 0);
+  const money = (query: { isLoading: boolean }, value: number | undefined) =>
+    query.isLoading ? '…' : `Le ${Number(value || 0).toLocaleString()}`;
 
-  // Merge clinical orders with standalone prescription bills.
-  const allItems = Array.isArray(orders) ? [...orders] : [];
-  if (Array.isArray(pendingPrescriptions)) {
-    for (const rx of pendingPrescriptions) {
-      allItems.push({
-        _id: `rx-pending-${rx._id || rx.id}`,
-        _prescriptionId: rx._id || rx.id,
-        orderNumber: rx.prescriptionNumber,
-        patientId: rx.patientId || {},
-        total: Number(rx.totalAmount || 0),
-        amountPaid: 0,
-        balance: Number(rx.totalAmount || 0),
-        paymentStatus: 'pending',
-        createdAt: rx.createdAt,
-        orderType: 'prescription',
-        _isPrescriptionPayment: true,
-        _isPendingPrescription: true,
-      });
+  const rows = buildPaymentRows({
+    orders: ordersQuery.data?.orders,
+    payments: Array.isArray(paymentsQuery.data) ? paymentsQuery.data : [],
+    pendingPrescriptions: Array.isArray(pendingRxQuery.data) ? pendingRxQuery.data : [],
+  });
+  const filteredRows = rows.filter((row) => {
+    if (paymentFilter === 'refunded') {
+      if (row.status !== 'refunded' && row.status !== 'part_refunded') return false;
+    } else if (paymentFilter !== 'all' && row.status !== paymentFilter) {
+      return false;
     }
-  }
-  if (Array.isArray(allPayments)) {
-    for (const p of allPayments) {
-      if (p.paymentType === 'prescription' && p.prescriptionId && !p.orderId) {
-        const rx = p.prescriptionId;
-        const items = Array.isArray(rx?.items) ? rx.items : [];
-        const rxTotal = Number(rx?.totalAmount || items.reduce((sum: number, item: any) => sum + Number(item.totalPrice || item.price || 0), 0));
-        allItems.push({
-          _id: `rx-${p._id}`,
-          _prescriptionId: rx?._id,
-          orderNumber: rx?.prescriptionNumber || `RX-${(rx?.createdAt ? format(new Date(rx.createdAt), 'yyMM') : '0000')}-${String(p._id).slice(-4).toUpperCase()}`,
-          patientId: rx?.patientId || p.visitId?.patientId || {},
-          total: rxTotal || p.amount,
-          amountPaid: p.amount,
-          balance: Math.max(0, (rxTotal || p.amount) - p.amount),
-          paymentMethod: p.paymentMethod,
-          paymentStatus: p.amount >= (rxTotal || p.amount) ? 'paid' : 'partial',
-          createdAt: p.createdAt,
-          orderType: 'prescription',
-          _isPrescriptionPayment: true,
-          _paymentId: p._id,
-        });
-      }
-      if (p.paymentType === 'consultation') {
-        const patient = p.visitId?.patientId || {};
-        const visitId = typeof p.visitId === 'object' ? p.visitId?._id : p.visitId;
-        allItems.push({
-          _id: `consult-${p._id}`,
-          _visitId: visitId,
-          orderNumber: `CONSULT-${p.createdAt ? format(new Date(p.createdAt), 'yyMMdd') : '000000'}-${String(p._id).slice(-4).toUpperCase()}`,
-          patientId: patient,
-          total: p.amount,
-          amountPaid: p.amount,
-          balance: 0,
-          paymentMethod: p.paymentMethod,
-          paymentStatus: 'paid',
-          createdAt: p.createdAt,
-          orderType: 'consultation',
-          _isConsultationPayment: true,
-          _paymentId: p._id,
-        });
-      }
-    }
-  }
-
-  const filteredOrders = Array.isArray(allItems) ? allItems.filter((order: any) => {
-    // Filter by payment status
-    const paymentStatus = order.paymentStatus || order.payment_status;
-    if (paymentFilter !== 'all' && paymentStatus !== paymentFilter) return false;
-    
-    // Filter by search
-    if (!searchTerm) return true;
-    const search = searchTerm.toLowerCase();
-    const orderNum = (order.orderNumber || order.order_number || '').toLowerCase();
-    const firstName = (order.patientId?.firstName || order.patients?.first_name || '').toLowerCase();
-    const lastName = (order.patientId?.lastName || order.patients?.last_name || '').toLowerCase();
-    const patientCode = String(order.patientId?.patientId || order.patients?.patient_id || order.patientCode || '').toLowerCase();
-
-    return (
-      orderNum.includes(search) ||
-      firstName.includes(search) ||
-      lastName.includes(search) ||
-      `${firstName} ${lastName}`.includes(search) ||
-      (patientCode !== '' && patientCode.includes(search))
-    );
-  }) : [];
-
-  const pendingTotal = Array.isArray(allItems) ? allItems
-    .filter((o: any) => ['pending', 'partial'].includes(o.paymentStatus || o.payment_status || ''))
-    .reduce((sum: number, o: any) => sum + Number(o.balance ?? (Number(o.total || o.totalAmount || 0) - Number(o.amountPaid || 0))), 0) : 0;
-
-  const paidTodayTotal = Array.isArray(allItems) ? allItems
-    .filter((o: any) => {
-      const paymentStatus = o.paymentStatus || o.payment_status;
-      if (paymentStatus !== 'paid') return false;
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      return new Date(o.createdAt || o.created_at) >= today;
-    })
-    .reduce((sum: number, o: any) => sum + Number(o.amountPaid || o.total || o.totalAmount || 0), 0) : 0;
+    // The server already searched the orders, including ones older than this list.
+    if (!search || row.kind === 'order') return true;
+    const haystack = [row.number, row.patient.firstName, row.patient.lastName, row.patient.patientId].join(' ').toLowerCase();
+    return search.toLowerCase().split(/\s+/).every((word) => haystack.includes(word));
+  });
+  const ordersTotal = ordersQuery.data?.total ?? 0;
 
   const handleProcessPayment = async () => {
     if (!selectedOrder || isProcessingPayment || addPayment.isPending) return;
     setIsProcessingPayment(true);
 
-    const orderId = selectedOrder.id || selectedOrder._id;
-    const orderTotal = Number(selectedOrder.total || selectedOrder.totalAmount || 0);
-    const alreadyPaid = Number(selectedOrder.amountPaid ?? selectedOrder.paidAmount ?? 0);
-    const remaining = orderTotal - alreadyPaid;
-
-    if ((selectedOrder as any)._isPendingPrescription) {
-      setIsProcessingPayment(false);
-      setShowPaymentDialog(false);
-      setSelectedOrder(null);
-      setSplitRows([{ method: 'cash', amount: '' }]);
-      navigate(`/reception/dispense/${(selectedOrder as any)._prescriptionId}`);
-      return;
-    }
+    const orderId = selectedOrder.id;
+    const orderTotal = selectedOrder.total;
+    const alreadyPaid = selectedOrder.paid;
+    const remaining = selectedOrder.balance;
 
     const validRows = splitRows.filter(r => r.method && parseFloat(r.amount) > 0);
     if (validRows.length === 0) {
@@ -240,14 +191,11 @@ export default function PaymentsPage() {
         }, 500);
       }
     } catch (error: unknown) {
-      const axiosError = error as { response?: { data?: { message?: string } } };
-      toast.error(axiosError?.response?.data?.message || 'Failed to process payment');
+      toast.error(apiErrorMessage(error, 'Failed to process payment'));
     } finally {
       setIsProcessingPayment(false);
     }
   };
-
-  const pendingOrderCount = (Array.isArray(allItems) ? allItems.filter((o: any) => ['pending', 'partial'].includes(o.paymentStatus || o.payment_status || '')).length : 0);
 
   return (
     <RoleLayout 
@@ -275,49 +223,53 @@ export default function PaymentsPage() {
       </div>
 
       {/* Financial summary */}
-      <StatGrid className="xl:grid-cols-3">
-        <StatTile
-          label="Outstanding balance"
-          value={`Le ${pendingTotal.toLocaleString()}`}
-          icon={CreditCard}
-          tone={pendingTotal > 0 ? 'warning' : 'default'}
-          hint="From pending and partly paid orders"
-        />
-        <StatTile
-          label={`Collected (${dateRange === 'today' ? 'today' : dateRange === 'week' ? '7 days' : '30 days'})`}
-          value={`Le ${(paymentStats?.paidRevenue || 0).toLocaleString()}`}
-          icon={Banknote}
-          hint={`${paymentStats?.paidOrders || 0} fully paid orders`}
-        />
-        <StatTile
-          label="Total revenue"
-          value={`Le ${(paymentStats?.totalRevenue || 0).toLocaleString()}`}
-          hint={`${paymentStats?.totalOrders || 0} orders`}
-        />
-        <StatTile
-          label="Average daily income"
-          icon={TrendingUp}
-          value={`Le ${dailyIncome && dailyIncome.length > 0
-            ? Math.round(dailyIncome.reduce((sum: number, day: any) => sum + day.totalIncome, 0) / dailyIncome.length).toLocaleString()
-            : '0'}`}
-          hint={`${dailyIncome?.length || 0} day(s) sampled`}
-        />
+      {failedStat ? (
+        <section className="rounded-lg border bg-card">
+          <LoadError
+            title="Payment totals could not be loaded"
+            error={failedStat.error}
+            onRetry={() => statQueries.filter((q) => q.isError).forEach((q) => q.refetch())}
+          />
+        </section>
+      ) : (
+      <StatGrid className="xl:grid-cols-4">
         <StatTile
           label="Paid today"
-          value={`Le ${paidTodayTotal.toLocaleString()}`}
-          hint="Today's collections only"
+          value={money(todayStats, todayStats.data?.paidRevenue)}
+          icon={Banknote}
+          hint="Money received today, all services"
         />
+        {dateRange !== 'today' && (
+          <StatTile
+            label={`Collected (${rangeLabel})`}
+            value={money(rangeStats, rangeStats.data?.paidRevenue)}
+            icon={Banknote}
+            hint={`${rangePaymentCount} payment${rangePaymentCount === 1 ? '' : 's'}`}
+          />
+        )}
+        {dateRange !== 'today' && (
+          <StatTile
+            label="Average daily income"
+            icon={TrendingUp}
+            value={money(dailyQuery, dailyIncome.length > 0
+              ? Math.round(dailyIncome.reduce((sum, day) => sum + day.totalIncome, 0) / dailyIncome.length)
+              : 0)}
+            hint={`Over ${dailyIncome.length} day${dailyIncome.length === 1 ? '' : 's'} with payments`}
+          />
+        )}
         <StatTile
-          label="Pending orders"
-          value={pendingOrderCount}
-          tone={pendingOrderCount > 0 ? 'warning' : 'default'}
-          hint="Awaiting full payment"
+          label="Unpaid orders"
+          value={money(outstandingQuery, outstanding?.totalOutstanding)}
+          icon={CreditCard}
+          tone={unpaidOrderCount > 0 ? 'warning' : 'default'}
+          hint={`${unpaidOrderCount} unpaid or part-paid, any date. Orders only`}
         />
       </StatGrid>
+      )}
 
       {/* Daily income breakdown */}
-      {dailyIncome && dailyIncome.length > 0 && (
-        <Panel title="Daily income" description={`Last ${dailyIncome.length} day(s)`} flush>
+      {!failedStat && dailyIncome.length > 0 && (
+        <Panel title="Daily income" description={dailyIncome.length > 7 ? `Latest 7 of ${dailyIncome.length} days with payments` : 'Days with payments'} flush>
           <div className="divide-y">
             {dailyIncome.slice(0, 7).map((day: any, index: number) => (
               <div key={index} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -345,6 +297,9 @@ export default function PaymentsPage() {
                         Afrimoney Le {day.afrimoneyPayments.toLocaleString()}
                       </Badge>
                     )}
+                    {otherIncome(day) > 0 && (
+                      <Badge variant="neutral" className="tabular-nums">Other Le {otherIncome(day).toLocaleString()}</Badge>
+                    )}
                   </div>
                   <p className="min-w-[100px] text-right text-sm font-semibold tabular-nums">
                     Le {day.totalIncome.toLocaleString()}
@@ -361,8 +316,8 @@ export default function PaymentsPage() {
         <div className="relative min-w-0 flex-1 basis-full sm:basis-auto sm:max-w-md">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
-            placeholder="Filter orders or prescriptions"
-            aria-label="Filter payments"
+            placeholder="Patient name, code or bill number"
+            aria-label="Search payments"
             className="h-10 pl-10"
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
@@ -377,6 +332,8 @@ export default function PaymentsPage() {
             <SelectItem value="pending">Pending</SelectItem>
             <SelectItem value="paid">Paid</SelectItem>
             <SelectItem value="partial">Partial</SelectItem>
+            <SelectItem value="insurance">Billed to insurance</SelectItem>
+            <SelectItem value="refunded">Refunded</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -387,7 +344,13 @@ export default function PaymentsPage() {
           <div className="space-y-2 p-4">
             {[0, 1, 2, 3, 4].map(i => <Skeleton key={i} className="h-12 w-full" />)}
           </div>
-        ) : !filteredOrders || filteredOrders.length === 0 ? (
+        ) : failedList ? (
+          <LoadError
+            title="Payments could not be loaded"
+            error={failedList.error}
+            onRetry={() => listQueries.filter((q) => q.isError).forEach((q) => q.refetch())}
+          />
+        ) : filteredRows.length === 0 ? (
           <EmptyState
             icon={Receipt}
             title="No payments found"
@@ -415,108 +378,87 @@ export default function PaymentsPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredOrders.map((order: any) => {
-                const orderNum = order.orderNumber || order.order_number;
-                const firstName = order.patientId?.firstName || order.patients?.first_name;
-                const lastName = order.patientId?.lastName || order.patients?.last_name;
-                const createdAt = order.createdAt || order.created_at;
-                const total = order.total || order.totalAmount || 0;
-                const paymentMethod = order.paymentMethod || order.payment_method;
-                const paymentStatus = order.paymentStatus || order.payment_status;
-                const amountPaid = Number(order.amountPaid || 0);
-                const balance = Number(order.balance ?? (Number(total) - amountPaid));
-                const orderType = order.orderType || order.order_type || '';
-
+              {filteredRows.map((row) => {
+                const badge = STATUS_BADGE[row.status] ?? { label: row.status, variant: 'neutral' as const };
                 return (
-                  <tr key={order.id || order._id}>
-                    <td className="font-mono text-sm">{orderNum}</td>
+                  <tr key={row.key}>
+                    <td className="font-mono text-sm">{row.number}</td>
                     <td>
                       <div>
-                        <p className="font-medium">{firstName} {lastName}</p>
+                        <p className="font-medium">{row.patient.firstName} {row.patient.lastName}</p>
                         <p className="text-xs text-muted-foreground tabular-nums">
-                          {format(new Date(createdAt), 'MMM dd, HH:mm')}
+                          {format(new Date(row.createdAt), 'MMM dd, HH:mm')}
                         </p>
                       </div>
                     </td>
                     <td>
                       <div className="flex flex-col gap-1">
-                        <Badge variant="neutral" className="w-fit whitespace-nowrap">
-                          {order._isConsultationPayment ? 'Consultation' : order._isPrescriptionPayment ? 'Prescription' : orderType === 'lab' ? 'Test' : orderType === 'pharmacy' ? 'Pharmacy order' : orderType || '-'}
+                        <Badge variant="neutral" className="w-fit whitespace-nowrap capitalize">
+                          {row.kind === 'order' ? TYPE_LABEL[row.orderType || ''] || row.orderType || '-' : row.kind}
                         </Badge>
-                        {!order.visitId && !order._visitId && (
+                        {!row.visitId && (
                           <Badge variant="warning" className="w-fit whitespace-nowrap">No visit</Badge>
                         )}
                       </div>
                     </td>
-                    <td className="whitespace-nowrap text-right font-semibold tabular-nums">Le {Number(total).toLocaleString()}</td>
-                    <td className="whitespace-nowrap text-right tabular-nums">Le {amountPaid.toLocaleString()}</td>
-                    <td className={cn('whitespace-nowrap text-right tabular-nums', balance > 0 ? 'font-medium text-warning' : 'text-muted-foreground')}>
-                      {balance > 0 ? `Le ${balance.toLocaleString()}` : '-'}
+                    <td className="whitespace-nowrap text-right font-semibold tabular-nums">Le {row.total.toLocaleString()}</td>
+                    <td className="whitespace-nowrap text-right tabular-nums">Le {row.paid.toLocaleString()}</td>
+                    <td className={cn('whitespace-nowrap text-right tabular-nums', row.balance > 0 ? 'font-medium text-warning' : 'text-muted-foreground')}>
+                      {row.balance > 0 ? `Le ${row.balance.toLocaleString()}` : '-'}
                     </td>
                     <td className="capitalize text-muted-foreground">
-                      {paymentMethod?.replace(/_/g, ' ') || '-'}
+                      {row.method?.replace(/_/g, ' ') || '-'}
                     </td>
                     <td>
-                      <Badge variant={paymentStatus === 'paid' ? 'success' : 'warning'} className="capitalize">
-                        {paymentStatus}
-                      </Badge>
+                      <Badge variant={badge.variant} className="whitespace-nowrap">{badge.label}</Badge>
                     </td>
                     <td>
                       <div className="flex gap-1">
-                        {paymentStatus !== 'paid' && (
+                        {row.kind === 'order' && row.balance > 0 && (
                           <Button
                             size="sm"
                             onClick={() => {
-                              if (order._isPendingPrescription) {
-                                navigate(`/reception/dispense/${order._prescriptionId}`);
-                                return;
-                              }
-                              setSelectedOrder(order);
+                              setSelectedOrder(row);
                               setSplitRows([{ method: 'cash', amount: '' }]);
                               setShowPaymentDialog(true);
                             }}
                           >
                             <Plus className="mr-1 h-3.5 w-3.5" aria-hidden />
-                            {order._isPendingPrescription ? 'Cost and dispense' : 'Pay'}
+                            Pay
                           </Button>
                         )}
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          title="Reprint receipt (2 copies)"
-                          onClick={() => {
-                            if (order._isPrescriptionPayment) {
-                              navigate(`/reception/prescription-receipt/${order._prescriptionId || order.id || order._id}`);
-                              return;
-                            }
-                            if (order._isConsultationPayment && order._visitId) {
-                              navigate(`/reception/visit-receipt?visitId=${order._visitId}`);
-                              return;
-                            }
-                            navigate(`/reception/receipt/${order.id || order._id}`);
-                          }}
-                        >
-                          <Receipt className="mr-1 h-3.5 w-3.5" aria-hidden />
-                          Reprint
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          title="Payment history"
-                          aria-label="Payment history"
-                          onClick={() => {
-                            if (order._isPrescriptionPayment) {
-                              setHistoryPrescriptionId(order._prescriptionId || '');
-                              setHistoryOrderId('');
-                            } else {
-                              setHistoryOrderId(order.id || order._id || '');
-                              setHistoryPrescriptionId('');
-                            }
-                            setShowHistoryDialog(true);
-                          }}
-                        >
-                          <History className="h-4 w-4" aria-hidden />
-                        </Button>
+                        {row.canDispense && (
+                          <Button size="sm" onClick={() => navigate(`/reception/dispense/${row.id}`)}>
+                            <Plus className="mr-1 h-3.5 w-3.5" aria-hidden />
+                            Cost and dispense
+                          </Button>
+                        )}
+                        {(row.kind !== 'consultation' || row.visitId) && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              title="Reprint receipt (2 copies)"
+                              onClick={() => {
+                                if (row.kind === 'prescription') navigate(`/reception/prescription-receipt/${row.id}`);
+                                else if (row.kind === 'consultation') navigate(`/reception/visit-receipt?visitId=${row.visitId}`);
+                                else navigate(`/reception/receipt/${row.id}`);
+                              }}
+                            >
+                              <Receipt className="mr-1 h-3.5 w-3.5" aria-hidden />
+                              Reprint
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              title="Payment history"
+                              aria-label="Payment history"
+                              onClick={() => setHistoryRow(row)}
+                            >
+                              <History className="h-4 w-4" aria-hidden />
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -525,6 +467,14 @@ export default function PaymentsPage() {
             </tbody>
           </table>
           </div>
+        )}
+        {!isLoading && !failedList && (
+          <p className="border-t px-4 py-2 text-xs text-muted-foreground tabular-nums">
+            {ordersTotal > ORDERS_LIMIT
+              ? `Showing the latest ${ORDERS_LIMIT} of ${ordersTotal.toLocaleString()} orders. Search to find older ones. `
+              : ''}
+            Consultations and paid prescriptions come from the latest {PAYMENTS_LIMIT} payments.
+          </p>
         )}
       </section>
       </div>
@@ -540,29 +490,28 @@ export default function PaymentsPage() {
             <div>
               <div className="mb-4 rounded-lg border bg-muted/50 p-4 text-sm tabular-nums">
                 <div className="mb-2 flex justify-between gap-3">
-                  <span className="text-muted-foreground">{(selectedOrder as any)._isPendingPrescription ? 'Prescription' : 'Order'}</span>
-                  <span className="font-mono">{selectedOrder.orderNumber || selectedOrder.order_number}</span>
+                  <span className="text-muted-foreground">Order</span>
+                  <span className="font-mono">{selectedOrder.number}</span>
                 </div>
                 <div className="mb-2 flex justify-between gap-3">
                   <span className="text-muted-foreground">Patient</span>
                   <span className="text-right">
-                    {selectedOrder.patientId?.firstName || selectedOrder.patients?.first_name}{' '}
-                    {selectedOrder.patientId?.lastName || selectedOrder.patients?.last_name}
+                    {selectedOrder.patient.firstName} {selectedOrder.patient.lastName}
                   </span>
                 </div>
                 <div className="mb-2 flex justify-between gap-3">
                   <span className="text-muted-foreground">Order total</span>
-                  <span className="font-semibold">Le {Number(selectedOrder.total || selectedOrder.totalAmount || 0).toLocaleString()}</span>
+                  <span className="font-semibold">Le {selectedOrder.total.toLocaleString()}</span>
                 </div>
-                {Number(selectedOrder.amountPaid || 0) > 0 && (
+                {selectedOrder.paid > 0 && (
                   <div className="mb-2 flex justify-between gap-3 text-success">
                     <span>Already paid</span>
-                    <span>Le {Number(selectedOrder.amountPaid ?? selectedOrder.paidAmount ?? 0).toLocaleString()}</span>
+                    <span>Le {selectedOrder.paid.toLocaleString()}</span>
                   </div>
                 )}
                 <div className="mt-2 flex justify-between gap-3 border-t pt-2 text-lg font-semibold text-warning">
                   <span>Remaining balance</span>
-                  <span>Le {(Number(selectedOrder.total || selectedOrder.totalAmount || 0) - Number(selectedOrder.amountPaid ?? selectedOrder.paidAmount ?? 0)).toLocaleString()}</span>
+                  <span>Le {selectedOrder.balance.toLocaleString()}</span>
                 </div>
               </div>
 
@@ -578,7 +527,7 @@ export default function PaymentsPage() {
                       <option value="cash">Cash</option>
                       <option value="orange_money">Orange money</option>
                       <option value="afrimoney">Afrimoney</option>
-                      {!(selectedOrder as any)._isPendingPrescription && <option value="wallet">Wallet</option>}
+                      <option value="wallet">Wallet</option>
                     </select>
                     <Input
                       type="number"
@@ -614,7 +563,7 @@ export default function PaymentsPage() {
 
                 {(() => {
                   const splitTotal = splitRows.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0);
-                  const remaining = Number(selectedOrder?.total || selectedOrder?.totalAmount || 0) - Number(selectedOrder?.amountPaid ?? selectedOrder?.paidAmount ?? 0);
+                  const remaining = selectedOrder.balance;
                   const diff = remaining - splitTotal;
                   if (splitTotal <= 0) return null;
                   return (
@@ -644,23 +593,19 @@ export default function PaymentsPage() {
       </Dialog>
 
       {/* Payment History Dialog */}
-      <Dialog open={showHistoryDialog} onOpenChange={open => {
-        setShowHistoryDialog(open);
-        if (!open) {
-          setHistoryOrderId('');
-          setHistoryPrescriptionId('');
-        }
-      }}>
+      <Dialog open={!!historyRow} onOpenChange={open => { if (!open) setHistoryRow(null); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Payment history</DialogTitle>
           </DialogHeader>
           <div className="py-2">
-            {historyLoading ? (
+            {history.isLoading ? (
               <div className="space-y-2">
                 {[0, 1, 2].map(i => <Skeleton key={i} className="h-14 w-full" />)}
               </div>
-            ) : !paymentHistory || paymentHistory.length === 0 ? (
+            ) : history.isLoadingError ? (
+              <LoadError title="Payment history could not be loaded" error={history.error} onRetry={() => history.refetch()} />
+            ) : paymentHistory.length === 0 ? (
               <EmptyState icon={History} title="No payments recorded yet" description="Payments for this bill show up here once collected." />
             ) : (
               <div className="space-y-3">
@@ -672,20 +617,25 @@ export default function PaymentsPage() {
                         {format(new Date(p.createdAt), 'MMM dd, yyyy HH:mm')}
                         {p.receivedBy?.fullName && ` · ${p.receivedBy.fullName}`}
                       </p>
+                      {(p.isRefunded || p.isReceivable) && (
+                        <Badge variant={p.isRefunded ? 'neutral' : 'info'} className="mt-1">
+                          {p.isRefunded ? 'Refunded' : 'Billed to insurance'}
+                        </Badge>
+                      )}
                       {p.notes && <p className="text-xs text-muted-foreground italic">{p.notes}</p>}
                     </div>
-                    <span className="whitespace-nowrap font-semibold tabular-nums">Le {Number(p.amount).toLocaleString()}</span>
+                    <span className={cn('whitespace-nowrap font-semibold tabular-nums', p.isRefunded && 'text-muted-foreground line-through')}>Le {Number(p.amount).toLocaleString()}</span>
                   </div>
                 ))}
                 <div className="flex justify-between border-t pt-3 font-semibold tabular-nums">
                   <span>Total paid</span>
-                  <span>Le {paymentHistory.reduce((s: number, p: any) => s + Number(p.amount), 0).toLocaleString()}</span>
+                  <span>Le {paymentHistory.filter((p) => !p.isRefunded && !p.isReceivable).reduce((s: number, p: any) => s + Number(p.amount), 0).toLocaleString()}</span>
                 </div>
               </div>
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" className="h-10" onClick={() => setShowHistoryDialog(false)}>Close</Button>
+            <Button variant="outline" className="h-10" onClick={() => setHistoryRow(null)}>Close</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

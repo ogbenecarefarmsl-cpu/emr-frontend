@@ -424,13 +424,13 @@ export function PatientTimeline({
           ...EVENT_CONFIG.vitals,
           title: `Inpatient Vitals (${adm.admissionNumber || 'Admission'})`,
           summary: [
-            recordedByName ? `By ${recordedBy}` : '',
+            recordedByName ? `By ${recordedByName}` : '',
             `Ward: ${adm.wardType || 'General'}`,
           ].filter(Boolean).join(' · ') || 'Inpatient vital signs',
           detail: [
             `Admission: ${adm.admissionNumber || adm._id?.slice(-6)}`,
             `Ward: ${adm.wardType}`,
-            recordedByName ? `Recorded by: ${recordedBy}` : '',
+            recordedByName ? `Recorded by: ${recordedByName}` : '',
             `BP: ${reading.bloodPressure || '-'}`,
             `HR: ${reading.heartRate || '-'} bpm`,
             `Temp: ${reading.temperature || '-'} °C`,

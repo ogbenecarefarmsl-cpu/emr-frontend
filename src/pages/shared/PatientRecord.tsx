@@ -5,6 +5,7 @@ import { patientService } from '@/services/patientService';
 import { soapNoteService } from '@/services/soapNoteService';
 import { ordersAPI } from '@/services/api';
 import { RoleLayout } from '@/components/layout/RoleLayout';
+import { showLisSyncResult } from '@/utils/lisSyncResult';
 import { useAuth } from '@/context/AuthContext';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { InsuranceStatusBadge } from '@/components/insurance/InsuranceStatusBadge';
@@ -80,7 +81,7 @@ const PatientRecord = () => {
   const syncLisPayment = useMutation({
     mutationFn: (orderId: string) => ordersAPI.syncLisPayment(orderId),
     onSuccess: (data) => {
-      toast.success('Payment synced to LIS');
+      showLisSyncResult(data, 'Payment');
       queryClient.invalidateQueries({ queryKey: ['patient-chart', patientId] });
     },
     onError: () => toast.error('Could not sync payment to LIS'),
@@ -88,8 +89,8 @@ const PatientRecord = () => {
 
   const syncToLis = useMutation({
     mutationFn: (orderId: string) => ordersAPI.syncToLis(orderId),
-    onSuccess: () => {
-      toast.success('Order synced to LIS');
+    onSuccess: (data) => {
+      showLisSyncResult(data);
       queryClient.invalidateQueries({ queryKey: ['patient-chart', patientId] });
     },
     onError: () => toast.error('Could not sync order to LIS'),

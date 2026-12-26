@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
+import { LoadError } from '@/components/dashboard/LoadError';
 import { Switch } from '@/components/ui/switch';
 import { Loader2, Plus, Save, Search, Tag } from 'lucide-react';
 import { toast } from 'sonner';
@@ -41,9 +42,9 @@ function normalizeCode(value: string) {
 
 export default function ServicePricingPage() {
   const { profile } = useAuth();
-  const { data: branches = [], isLoading: branchesLoading } = useAllBranches();
+  const { data: branches = [], isLoading: branchesLoading, isLoadingError: branchesError, error: branchesErrorDetail, refetch: refetchBranches } = useAllBranches();
   const [branchId, setBranchId] = useState('');
-  const { data: prices = [], isLoading: pricesLoading } = useBranchServicePrices(branchId);
+  const { data: prices, isPending: pricesPending, isError: pricesError, error: pricesErrorDetail, refetch: refetchPrices } = useBranchServicePrices(branchId);
   const updatePrices = useUpdateBranchServicePrices();
   const [draftItems, setDraftItems] = useState<ServicePriceDraft[]>([]);
   const [search, setSearch] = useState('');
@@ -57,7 +58,10 @@ export default function ServicePricingPage() {
   }, [branchId, branches]);
 
   useEffect(() => {
-    if (!Array.isArray(prices)) return;
+    if (!Array.isArray(prices)) {
+      setDraftItems([]);
+      return;
+    }
     setDraftItems(prices.map((price: any) => ({
       _id: price._id,
       code: price.code,
@@ -71,7 +75,7 @@ export default function ServicePricingPage() {
   }, [prices]);
 
   const selectedBranch = Array.isArray(branches) ? branches.find((branch: any) => branch._id === branchId) : null;
-  const loading = branchesLoading || pricesLoading;
+  const loading = branchesLoading || (!!branchId && pricesPending);
 
   const categories = useMemo(() => {
     return Array.from(new Set(draftItems.map((item) => item.category || 'Other'))).sort();
@@ -150,7 +154,7 @@ export default function ServicePricingPage() {
       category: item.category.trim(),
       description: item.description.trim(),
       amount: Number(item.amount || 0),
-      isActive: item.isActive,
+      isActive: item.isCustom ? item.isActive : true,
       isCustom: item.isCustom,
     }));
 
@@ -208,6 +212,7 @@ export default function ServicePricingPage() {
                 </p>
               )}
             </div>
+            <p className="mb-3 text-sm text-muted-foreground">Services you add here are what doctors and nurses choose from when they order a procedure.</p>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1">
                 <Label>New service</Label>
@@ -278,14 +283,22 @@ export default function ServicePricingPage() {
                 ))}
               </SelectContent>
             </Select>
-            <Button onClick={save} disabled={!branchId || updatePrices.isPending}>
+            <Button onClick={save} disabled={!branchId || loading || pricesError || updatePrices.isPending}>
               {updatePrices.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
               Save Catalog
             </Button>
           </div>
         </div>
 
-        {loading ? (
+        {branchesError ? (
+          <div className="rounded-lg border bg-card">
+            <LoadError title="Branches could not be loaded" error={branchesErrorDetail} onRetry={() => refetchBranches()} />
+          </div>
+        ) : pricesError ? (
+          <div className="rounded-lg border bg-card">
+            <LoadError title="Prices for this branch could not be loaded" error={pricesErrorDetail} onRetry={() => refetchPrices()} />
+          </div>
+        ) : loading ? (
           <div className="flex justify-center py-12">
             <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
           </div>
@@ -345,13 +358,17 @@ export default function ServicePricingPage() {
                           onChange={(event) => updateItem(price.code, { amount: event.target.value })}
                         />
                       </div>
-                      <div className="flex items-center justify-between rounded-md border px-3 py-2 lg:justify-center lg:gap-3">
-                        <Label className="text-xs">Active</Label>
-                        <Switch
-                          checked={price.isActive}
-                          onCheckedChange={(checked) => updateItem(price.code, { isActive: checked })}
-                        />
-                      </div>
+                      {price.isCustom ? (
+                        <div className="flex items-center justify-between rounded-md border px-3 py-2 lg:justify-center lg:gap-3">
+                          <Label className="text-xs">Active</Label>
+                          <Switch
+                            checked={price.isActive}
+                            onCheckedChange={(checked) => updateItem(price.code, { isActive: checked })}
+                          />
+                        </div>
+                      ) : (
+                        <p className="text-xs text-muted-foreground lg:text-center">Always on</p>
+                      )}
                     </div>
                   ))}
                 </CardContent>

@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, Panel } from '@/components/dashboard/DashboardKit';
+import { LoadError } from '@/components/dashboard/LoadError';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import {
@@ -33,7 +34,7 @@ export default function DailyReport() {
     new Date().toISOString().split('T')[0],
   );
 
-  const { data: report, isLoading } = useDailyReport(selectedDate);
+  const { data: report, isLoading, isLoadingError, error, refetch } = useDailyReport(selectedDate);
 
   const handleExportPDF = () => {
     if (!reportRef.current) return;
@@ -56,6 +57,7 @@ export default function DailyReport() {
           .grid-2 { grid-template-columns: 1fr 1fr; }
           .grid-3 { grid-template-columns: 1fr 1fr 1fr; }
           .grid-4 { grid-template-columns: 1fr 1fr 1fr 1fr; }
+          .grid-5 { grid-template-columns: 1fr 1fr 1fr 1fr 1fr; }
           .stat { text-align: center; background: #f9f9f9; padding: 8px; border-radius: 4px; }
           .stat .value { font-size: 16px; font-weight: 700; }
           .stat .label { font-size: 10px; color: #888; }
@@ -125,6 +127,10 @@ export default function DailyReport() {
             <Skeleton className="h-28 rounded-lg" />
             <Skeleton className="h-28 rounded-lg" />
           </div>
+        ) : isLoadingError ? (
+          <div className="rounded-lg border bg-card">
+            <LoadError title="The daily report could not be loaded" error={error} onRetry={() => refetch()} />
+          </div>
         ) : !report ? (
           <div className="rounded-lg border bg-card">
             <EmptyState icon={ClipboardList} title="No data for this date" description="Pick another date above." />
@@ -188,10 +194,11 @@ export default function DailyReport() {
 
             {/* Row 3: Expenditures */}
             <Panel title="Expenses" icon={Receipt} bodyClassName="space-y-4">
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
                 <MiniStat label="Cash" value={`Le ${report.expenditures.cash.toLocaleString()}`} />
                 <MiniStat label="Orange Money" value={`Le ${report.expenditures.orangeMoney.toLocaleString()}`} />
                 <MiniStat label="Afrimoney" value={`Le ${report.expenditures.afrimoney.toLocaleString()}`} />
+                <MiniStat label="Bank / other" value={`Le ${report.expenditures.other.toLocaleString()}`} />
                 <MiniStat label="Total spent" value={`Le ${report.expenditures.total.toLocaleString()}`} strong />
               </div>
 
@@ -219,13 +226,14 @@ export default function DailyReport() {
               )}
             </Panel>
 
-            {/* Row 4: Net Expected */}
-            <Panel title="Net expected" description="Collected minus expenses" icon={Calculator}>
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {/* Row 4: Net for the day */}
+            <Panel title="Net for the day" description="Collected minus all expenses. Shift floats are not included." icon={Calculator}>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
                 <MiniStat label="Cash" value={`Le ${report.netExpected.cash.toLocaleString()}`} />
                 <MiniStat label="Orange Money" value={`Le ${report.netExpected.orangeMoney.toLocaleString()}`} />
                 <MiniStat label="Afrimoney" value={`Le ${report.netExpected.afrimoney.toLocaleString()}`} />
-                <MiniStat label="Total expected" value={`Le ${report.netExpected.total.toLocaleString()}`} strong />
+                <MiniStat label="Bank / other" value={`Le ${report.netExpected.other.toLocaleString()}`} />
+                <MiniStat label="Net total" value={`Le ${report.netExpected.total.toLocaleString()}`} strong />
               </div>
             </Panel>
 
@@ -257,6 +265,10 @@ export default function DailyReport() {
                     </Badge>
                   </div>
 
+                  <p className="text-xs text-muted-foreground">
+                    Expected is the system's figure at the moment the day was submitted. It includes shift floats, so it can differ from the net above.
+                  </p>
+
                   {/* Breakdown table */}
                   <div className="overflow-x-auto rounded-md border">
                     <table className="w-full min-w-[480px] text-sm tabular-nums">
@@ -271,27 +283,35 @@ export default function DailyReport() {
                       <tbody className="divide-y">
                         <VarianceRow
                           label="Cash"
-                          expected={report.netExpected.cash}
+                          expected={report.reconciliation.expectedCash}
                           actual={report.reconciliation.actualCash}
                           variance={report.reconciliation.cashVariance}
                         />
                         <VarianceRow
                           label="Orange Money"
-                          expected={report.netExpected.orangeMoney}
+                          expected={report.reconciliation.expectedOrangeMoney}
                           actual={report.reconciliation.actualOrangeMoney}
                           variance={report.reconciliation.orangeMoneyVariance}
                         />
                         <VarianceRow
                           label="Afrimoney"
-                          expected={report.netExpected.afrimoney}
+                          expected={report.reconciliation.expectedAfrimoney}
                           actual={report.reconciliation.actualAfrimoney}
                           variance={report.reconciliation.afrimoneyVariance}
                         />
+                        {unassignedExpected(report.reconciliation) !== 0 && (
+                          <VarianceRow
+                            label="Mobile money expenses (method not recorded)"
+                            expected={unassignedExpected(report.reconciliation)}
+                            actual={0}
+                            variance={unassignedExpected(report.reconciliation)}
+                          />
+                        )}
                       </tbody>
                       <tfoot className="border-t bg-muted/50 font-semibold">
                         <tr>
                           <td className="px-3 py-2">Total</td>
-                          <td className="px-3 py-2 text-right">Le {report.netExpected.total.toLocaleString()}</td>
+                          <td className="px-3 py-2 text-right">Le {report.reconciliation.expectedTotal.toLocaleString()}</td>
                           <td className="px-3 py-2 text-right">Le {report.reconciliation.actualTotal.toLocaleString()}</td>
                           <td className={cn('px-3 py-2 text-right',
                             report.reconciliation.totalVariance > 0 ? 'text-critical' :
@@ -313,6 +333,15 @@ export default function DailyReport() {
       </div>
     </RoleLayout>
   );
+}
+
+/**
+ * Part of the expected total that belongs to no method: old "mobile money" expenses, which
+ * were taken off the total only. Shown as its own row so the column adds up.
+ */
+function unassignedExpected(rec: any): number {
+  const rest = rec.expectedTotal - rec.expectedCash - rec.expectedOrangeMoney - rec.expectedAfrimoney;
+  return Math.abs(rest) < 0.01 ? 0 : Math.round(rest * 100) / 100;
 }
 
 function MiniStat({ label, value, tone, strong }: { label: string; value: React.ReactNode; tone?: 'warning'; strong?: boolean }) {
@@ -366,6 +395,7 @@ function buildPrintHTML(report: any): string {
     expRows += `</tbody></table>`;
   }
 
+  const unassigned = report.reconciliation ? unassignedExpected(report.reconciliation) : 0;
   const recSection = !report.reconciliation
     ? `<p style="color:#888;padding:8px 0">No reconciliation submitted for this date</p>`
     : `
@@ -375,11 +405,12 @@ function buildPrintHTML(report: any): string {
       <table>
         <thead><tr><th>Method</th><th class="text-right">Expected</th><th class="text-right">Actual</th><th class="text-right">Variance</th></tr></thead>
         <tbody>
-          <tr><td>Cash</td><td class="text-right">Le ${L(report.netExpected.cash)}</td><td class="text-right">Le ${L(report.reconciliation.actualCash)}</td><td class="text-right ${varColor(report.reconciliation.cashVariance)}">${varLabel(report.reconciliation.cashVariance)}Le ${L(Math.abs(report.reconciliation.cashVariance))}</td></tr>
-          <tr><td>Orange Money</td><td class="text-right">Le ${L(report.netExpected.orangeMoney)}</td><td class="text-right">Le ${L(report.reconciliation.actualOrangeMoney)}</td><td class="text-right ${varColor(report.reconciliation.orangeMoneyVariance)}">${varLabel(report.reconciliation.orangeMoneyVariance)}Le ${L(Math.abs(report.reconciliation.orangeMoneyVariance))}</td></tr>
-          <tr><td>Afrimoney</td><td class="text-right">Le ${L(report.netExpected.afrimoney)}</td><td class="text-right">Le ${L(report.reconciliation.actualAfrimoney)}</td><td class="text-right ${varColor(report.reconciliation.afrimoneyVariance)}">${varLabel(report.reconciliation.afrimoneyVariance)}Le ${L(Math.abs(report.reconciliation.afrimoneyVariance))}</td></tr>
+          <tr><td>Cash</td><td class="text-right">Le ${L(report.reconciliation.expectedCash)}</td><td class="text-right">Le ${L(report.reconciliation.actualCash)}</td><td class="text-right ${varColor(report.reconciliation.cashVariance)}">${varLabel(report.reconciliation.cashVariance)}Le ${L(Math.abs(report.reconciliation.cashVariance))}</td></tr>
+          <tr><td>Orange Money</td><td class="text-right">Le ${L(report.reconciliation.expectedOrangeMoney)}</td><td class="text-right">Le ${L(report.reconciliation.actualOrangeMoney)}</td><td class="text-right ${varColor(report.reconciliation.orangeMoneyVariance)}">${varLabel(report.reconciliation.orangeMoneyVariance)}Le ${L(Math.abs(report.reconciliation.orangeMoneyVariance))}</td></tr>
+          <tr><td>Afrimoney</td><td class="text-right">Le ${L(report.reconciliation.expectedAfrimoney)}</td><td class="text-right">Le ${L(report.reconciliation.actualAfrimoney)}</td><td class="text-right ${varColor(report.reconciliation.afrimoneyVariance)}">${varLabel(report.reconciliation.afrimoneyVariance)}Le ${L(Math.abs(report.reconciliation.afrimoneyVariance))}</td></tr>
+          ${unassigned !== 0 ? `<tr><td>Mobile money expenses (method not recorded)</td><td class="text-right">Le ${L(unassigned)}</td><td class="text-right">Le 0</td><td class="text-right ${varColor(unassigned)}">${varLabel(unassigned)}Le ${L(Math.abs(unassigned))}</td></tr>` : ''}
         </tbody>
-        <tfoot><tr style="font-weight:700;background:#f5f5f5"><td>Total</td><td class="text-right">Le ${L(report.netExpected.total)}</td><td class="text-right">Le ${L(report.reconciliation.actualTotal)}</td><td class="text-right ${varColor(report.reconciliation.totalVariance)}">${varLabel(report.reconciliation.totalVariance)}Le ${L(Math.abs(report.reconciliation.totalVariance))}</td></tr></tfoot>
+        <tfoot><tr style="font-weight:700;background:#f5f5f5"><td>Total</td><td class="text-right">Le ${L(report.reconciliation.expectedTotal)}</td><td class="text-right">Le ${L(report.reconciliation.actualTotal)}</td><td class="text-right ${varColor(report.reconciliation.totalVariance)}">${varLabel(report.reconciliation.totalVariance)}Le ${L(Math.abs(report.reconciliation.totalVariance))}</td></tr></tfoot>
       </table>
     `;
 
@@ -423,22 +454,24 @@ function buildPrintHTML(report: any): string {
 
     <div class="section">
       <div class="section-title">Expenditures</div>
-      <div class="grid grid-4" style="margin-bottom:8px">
+      <div class="grid grid-5" style="margin-bottom:8px">
         <div class="stat"><div class="value red">Le ${L(report.expenditures.cash)}</div><div class="label">Cash</div></div>
         <div class="stat"><div class="value red">Le ${L(report.expenditures.orangeMoney)}</div><div class="label">Orange Money</div></div>
         <div class="stat"><div class="value red">Le ${L(report.expenditures.afrimoney)}</div><div class="label">Afrimoney</div></div>
+        <div class="stat"><div class="value red">Le ${L(report.expenditures.other)}</div><div class="label">Bank / other</div></div>
         <div class="stat"><div class="value red">Le ${L(report.expenditures.total)}</div><div class="label">Total Spent</div></div>
       </div>
       ${expRows}
     </div>
 
     <div class="section" style="border:2px solid #818cf8">
-      <div class="section-title" style="color:#4338ca">Net Expected (Collected − Expenditures)</div>
-      <div class="grid grid-4">
+      <div class="section-title" style="color:#4338ca">Net for the Day (Collected − All Expenditures)</div>
+      <div class="grid grid-5">
         <div class="stat"><div class="value">Le ${L(report.netExpected.cash)}</div><div class="label">Cash</div></div>
         <div class="stat"><div class="value">Le ${L(report.netExpected.orangeMoney)}</div><div class="label">Orange Money</div></div>
         <div class="stat"><div class="value">Le ${L(report.netExpected.afrimoney)}</div><div class="label">Afrimoney</div></div>
-        <div class="stat" style="background:#e0e7ff"><div class="value" style="color:#4338ca">Le ${L(report.netExpected.total)}</div><div class="label">Total Expected</div></div>
+        <div class="stat"><div class="value">Le ${L(report.netExpected.other)}</div><div class="label">Bank / other</div></div>
+        <div class="stat" style="background:#e0e7ff"><div class="value" style="color:#4338ca">Le ${L(report.netExpected.total)}</div><div class="label">Net Total</div></div>
       </div>
     </div>
 

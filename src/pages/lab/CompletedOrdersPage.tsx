@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { RoleLayout } from '@/components/layout/RoleLayout';
 import { useAuth } from '@/context/AuthContext';
-import { useOrders } from '@/hooks/useOrders';
+import { useOrdersPage } from '@/hooks/useOrders';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -11,6 +12,7 @@ import { Search, Printer, Loader2, FileText, Eye, PrinterIcon, ChevronLeft, Chev
 import { format } from 'date-fns';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, Panel } from '@/components/dashboard/DashboardKit';
+import { LoadError } from '@/components/dashboard/LoadError';
 import { getPatientName, getOrderId } from '@/utils/orderHelpers';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -24,46 +26,19 @@ export default function CompletedOrdersPage() {
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
   const [currentPage, setCurrentPage] = useState(1);
   
-  // Fetch orders with status 'completed' or 'processing' (orders with results)
-  const { data: completedOrders, isLoading: loadingCompleted } = useOrders('completed');
-  const { data: processingOrders, isLoading: loadingProcessing } = useOrders('processing');
-  
-  const isLoading = loadingCompleted || loadingProcessing;
-  
-  // Combine both completed and processing orders, sorted by newest first
-  const allOrders = [
-    ...(Array.isArray(completedOrders) ? completedOrders : []),
-    ...(Array.isArray(processingOrders) ? processingOrders : [])
-  ].filter((order: any) => {
-    const type = String(order.orderType || order.order_type || 'lab').toLowerCase();
-    return type === 'lab';
-  }).sort((a, b) => {
-    const dateA = new Date(a.createdAt || a.created_at || 0).getTime();
-    const dateB = new Date(b.createdAt || b.created_at || 0).getTime();
-    return dateB - dateA;
+  // Orders with results: finished ('completed') or part done ('processing'), newest first.
+  const search = useDebouncedValue(searchTerm.trim());
+  const { data, isLoading, isLoadingError, error, refetch } = useOrdersPage({
+    page: currentPage,
+    limit: ITEMS_PER_PAGE,
+    status: 'completed,processing',
+    orderType: 'lab',
+    search: search || undefined,
   });
-
-  const filteredOrders = allOrders.filter(order => {
-    if (!searchTerm) return true;
-    const search = searchTerm.toLowerCase();
-    const orderNum = (order.orderNumber || order.order_number || '').toLowerCase();
-    const firstName = (order.patientId?.firstName || order.patients?.first_name || '').toLowerCase();
-    const lastName = (order.patientId?.lastName || order.patients?.last_name || '').toLowerCase();
-    const patientId = (order.patientId?.patientId || order.patients?.patient_id || '').toLowerCase();
-    
-    return (
-      orderNum.includes(search) ||
-      firstName.includes(search) ||
-      lastName.includes(search) ||
-      patientId.includes(search)
-    );
-  });
-
-  // Pagination calculations
-  const totalPages = Math.ceil(filteredOrders.length / ITEMS_PER_PAGE);
+  const paginatedOrders: any[] = data?.orders ?? [];
+  const totalOrders = data?.total ?? 0;
+  const totalPages = Math.ceil(totalOrders / ITEMS_PER_PAGE);
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-  const endIndex = startIndex + ITEMS_PER_PAGE;
-  const paginatedOrders = filteredOrders.slice(startIndex, endIndex);
 
   // Reset to page 1 when search changes
   const handleSearchChange = (value: string) => {
@@ -126,7 +101,7 @@ export default function CompletedOrdersPage() {
       <div className="space-y-4">
         <Panel
           title="Orders with results"
-          count={filteredOrders.length}
+          count={isLoadingError ? undefined : totalOrders}
           flush
           actions={
             selectedOrders.size > 0 ? (
@@ -142,7 +117,7 @@ export default function CompletedOrdersPage() {
             <div className="relative w-full sm:max-w-sm">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
               <Input
-                placeholder="Filter by patient name or order number"
+                placeholder="Patient name, code or order number"
                 className="h-10 pl-9"
                 value={searchTerm}
                 onChange={e => handleSearchChange(e.target.value)}
@@ -150,10 +125,10 @@ export default function CompletedOrdersPage() {
               />
             </div>
             <p className="text-xs tabular-nums text-muted-foreground">
-              {filteredOrders.length > 0
-                ? `Showing ${startIndex + 1}–${Math.min(endIndex, filteredOrders.length)} of ${filteredOrders.length}`
+              {totalOrders > 0
+                ? `Showing ${startIndex + 1}–${Math.min(startIndex + ITEMS_PER_PAGE, totalOrders)} of ${totalOrders.toLocaleString()}`
                 : 'No orders'}
-              {selectedOrders.size === 0 && filteredOrders.length > 0 && ' · Tick orders to print several at once'}
+              {selectedOrders.size === 0 && totalOrders > 0 && ' · Tick orders to print several at once'}
             </p>
           </div>
 
@@ -161,7 +136,9 @@ export default function CompletedOrdersPage() {
             <div className="space-y-2 p-4">
               {[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-12 w-full" />)}
             </div>
-          ) : !paginatedOrders || paginatedOrders.length === 0 ? (
+          ) : isLoadingError ? (
+            <LoadError title="Reports could not be loaded" error={error} onRetry={() => refetch()} />
+          ) : paginatedOrders.length === 0 ? (
             <EmptyState
               icon={FileText}
               title={searchTerm ? 'No matching orders' : 'No reports yet'}

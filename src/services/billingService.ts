@@ -10,7 +10,7 @@ import api from './api';
 
 export type BillKind = 'consultation' | 'treatment_plan' | 'prescription' | 'lab_order' | 'order' | 'balance';
 export type PaymentMethod = 'cash' | 'orange_money' | 'afrimoney' | 'wallet';
-export type UnlockKind = 'triage' | 'lab' | 'pharmacy' | 'none';
+export type UnlockKind = 'triage' | 'lab' | 'pharmacy' | 'nurse' | 'none';
 
 export interface BillingWorklistRow {
   patientId: string;

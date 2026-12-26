@@ -13,7 +13,9 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
-import { Switch } from '@/components/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { LoadError } from '@/components/dashboard/LoadError';
+import { apiErrorMessage } from '@/lib/apiError';
 import { toast } from 'sonner';
 import {
   Shield, Building2, Plus, Pencil, Loader2, Phone, Mail, MapPin,
@@ -22,8 +24,13 @@ import {
 
 export default function InsuranceManagementPage() {
   const { profile } = useAuth();
-  const { data: programs = [], isLoading } = useInsurancePrograms();
-  const { data: lookup = [] } = useInsuranceLookup();
+  const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | 'all'>('active');
+  const programsQuery = useInsurancePrograms(true);
+  const allPrograms = programsQuery.data ?? [];
+  const isLoading = programsQuery.isLoading;
+  const programs = allPrograms.filter((p) => statusFilter === 'all' || (p.isActive !== false) === (statusFilter === 'active'));
+  const lookupQuery = useInsuranceLookup();
+  const lookup = lookupQuery.data ?? [];
   const createProgram = useCreateInsuranceProgram();
   const updateProgram = useUpdateInsuranceProgram();
   const deleteProgram = useDeleteInsuranceProgram();
@@ -68,18 +75,22 @@ export default function InsuranceManagementPage() {
       toast.error('Code and Name are required');
       return;
     }
+    // On edit an emptied field is sent as '' so it is really cleared.
+    const optional = (value: string) => value.trim() || (editingProgram ? '' : undefined);
     const payload = {
       code: programForm.code.trim(),
       name: programForm.name.trim(),
-      contactPerson: programForm.contactPerson || undefined,
-      contactPhone: programForm.contactPhone || undefined,
-      contactEmail: programForm.contactEmail || undefined,
-      address: programForm.address || undefined,
-      paymentTerms: programForm.paymentTerms || undefined,
+      contactPerson: optional(programForm.contactPerson),
+      contactPhone: optional(programForm.contactPhone),
+      contactEmail: optional(programForm.contactEmail),
+      address: optional(programForm.address),
+      paymentTerms: optional(programForm.paymentTerms),
     };
     try {
       if (editingProgram) {
-        await updateProgram.mutateAsync({ id: editingProgram._id, data: payload });
+        // The code is fixed once created; the server rejects it on update.
+        const { code: _code, ...changes } = payload;
+        await updateProgram.mutateAsync({ id: editingProgram._id, data: changes });
         toast.success('Program updated');
       } else {
         await createProgram.mutateAsync(payload);
@@ -87,7 +98,7 @@ export default function InsuranceManagementPage() {
       }
       setShowProgramDialog(false);
     } catch (e: any) {
-      toast.error(e?.response?.data?.message || 'Failed to save program');
+      toast.error(apiErrorMessage(e, 'Failed to save program'));
     }
   };
 
@@ -116,16 +127,18 @@ export default function InsuranceManagementPage() {
       toast.error('Code and Name are required');
       return;
     }
+    const optional = (value: string) => value.trim() || (editingSub ? '' : undefined);
     const payload = {
       code: subForm.code.trim(),
       name: subForm.name.trim(),
-      contactPerson: subForm.contactPerson || undefined,
-      contactPhone: subForm.contactPhone || undefined,
-      address: subForm.address || undefined,
+      contactPerson: optional(subForm.contactPerson),
+      contactPhone: optional(subForm.contactPhone),
+      address: optional(subForm.address),
     };
     try {
       if (editingSub) {
-        await updateSub.mutateAsync({ id: editingSub._id, data: payload });
+        const { code: _code, ...changes } = payload;
+        await updateSub.mutateAsync({ id: editingSub._id, data: changes });
         toast.success('Sub-entity updated');
       } else {
         await createSub.mutateAsync({ programId: subForProgram, data: payload });
@@ -133,7 +146,7 @@ export default function InsuranceManagementPage() {
       }
       setShowSubDialog(false);
     } catch (e: any) {
-      toast.error(e?.response?.data?.message || 'Failed to save sub-entity');
+      toast.error(apiErrorMessage(e, 'Failed to save sub-entity'));
     }
   };
 
@@ -149,7 +162,16 @@ export default function InsuranceManagementPage() {
       }
       setDeleteConfirm(null);
     } catch (e: any) {
-      toast.error(e?.response?.data?.message || 'Failed to delete');
+      toast.error(apiErrorMessage(e, 'Failed to deactivate'));
+    }
+  };
+
+  const handleReactivate = async (prog: InsuranceProgram) => {
+    try {
+      await updateProgram.mutateAsync({ id: prog._id, data: { isActive: true } });
+      toast.success(`${prog.name} is active again`);
+    } catch (e) {
+      toast.error(apiErrorMessage(e, 'Failed to reactivate program'));
     }
   };
 
@@ -163,9 +185,19 @@ export default function InsuranceManagementPage() {
             <h2 className="text-lg font-semibold">Insurance Programs</h2>
             <Badge variant="outline" className="text-[10px]">{programs.length}</Badge>
           </div>
-          <Button size="sm" onClick={openCreateProgram} className="gap-1.5">
-            <Plus className="w-3.5 h-3.5" /> New Program
-          </Button>
+          <div className="flex items-center gap-2">
+            <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>
+              <SelectTrigger className="h-9 w-36" aria-label="Status"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="inactive">Deactivated</SelectItem>
+                <SelectItem value="all">All</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button size="sm" onClick={openCreateProgram} className="gap-1.5">
+              <Plus className="w-3.5 h-3.5" /> New Program
+            </Button>
+          </div>
         </div>
 
         {/* Program List */}
@@ -174,6 +206,16 @@ export default function InsuranceManagementPage() {
             <Loader2 className="w-5 h-5 mx-auto animate-spin mb-2" />
             Loading programs...
           </div>
+        ) : programsQuery.isError ? (
+          <Card>
+            <LoadError title="Could not load insurance programs" error={programsQuery.error} onRetry={() => programsQuery.refetch()} />
+          </Card>
+        ) : programs.length === 0 && allPrograms.length > 0 ? (
+          <Card>
+            <CardContent className="text-center py-8 text-muted-foreground">
+              {statusFilter === 'inactive' ? 'No deactivated programs.' : 'No active programs. Change the filter to see deactivated ones.'}
+            </CardContent>
+          </Card>
         ) : programs.length === 0 ? (
           <Card>
             <CardContent className="text-center py-8 text-muted-foreground">
@@ -185,6 +227,7 @@ export default function InsuranceManagementPage() {
         ) : (
           <div className="space-y-3">
             {programs.map((prog) => {
+              const isActive = prog.isActive !== false;
               const isExpanded = expandedProgram === prog._id;
               const subCount = lookup.find(l => l._id === prog._id)?.subEntities?.length || 0;
               return (
@@ -203,25 +246,38 @@ export default function InsuranceManagementPage() {
                           <div className="flex items-center gap-2">
                             <span className="font-medium">{prog.name}</span>
                             <Badge variant="outline" className="text-[10px]">{prog.code}</Badge>
+                            {!isActive && <Badge variant="neutral" className="text-[10px]">Deactivated</Badge>}
                           </div>
                           <div className="text-sm text-muted-foreground">
-                            {subCount > 0 ? `${subCount} sub-entities` : 'No sub-entities'}
+                            {!isActive ? 'Not offered for new patients or visits' : lookupQuery.isError ? 'Sub-entities could not be loaded' : lookupQuery.isLoading ? 'Loading sub-entities…' : subCount > 0 ? `${subCount} sub-entities` : 'No sub-entities'}
                             {prog.contactPerson && ` · Contact: ${prog.contactPerson}`}
                           </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-1">
+                        {!isActive && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={updateProgram.isPending}
+                            onClick={(e) => { e.stopPropagation(); handleReactivate(prog); }}
+                          >
+                            Reactivate
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="sm"
+                          aria-label={`Edit ${prog.name}`}
                           onClick={(e) => { e.stopPropagation(); openEditProgram(prog); }}
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </Button>
-                        {profile?.role === 'admin' ? (
+                        {isActive && profile?.role === 'admin' ? (
                           <Button
                             variant="ghost"
                             size="sm"
+                            aria-label={`Deactivate ${prog.name}`}
                             onClick={(e) => {
                               e.stopPropagation();
                               setDeleteConfirm({ type: 'program', id: prog._id, name: prog.name });
@@ -235,7 +291,15 @@ export default function InsuranceManagementPage() {
                     </div>
 
                     {/* Sub-Entities (expanded) */}
-                    {isExpanded && (
+                    {isExpanded && !isActive && (
+                      <p className="border-t px-3 py-3 text-sm text-muted-foreground">Reactivate this program to manage its sub-entities.</p>
+                    )}
+                    {isExpanded && isActive && lookupQuery.isError && (
+                      <div className="border-t">
+                        <LoadError title="Could not load sub-entities" error={lookupQuery.error} onRetry={() => lookupQuery.refetch()} />
+                      </div>
+                    )}
+                    {isExpanded && isActive && lookupQuery.isSuccess && (
                       <div className="border-t px-3 pb-3">
                         <div className="flex items-center justify-between py-2">
                           <span className="text-sm font-medium text-muted-foreground">Sub-Entities</span>
@@ -440,7 +504,7 @@ export default function InsuranceManagementPage() {
             <DialogHeader>
               <DialogTitle>Deactivate {deleteConfirm?.type === 'program' ? 'Program' : 'Sub-Entity'}</DialogTitle>
               <DialogDescription>
-                This will deactivate "{deleteConfirm?.name}". It will no longer appear in dropdowns. Existing patient records are preserved.
+                This will deactivate "{deleteConfirm?.name}". It will no longer appear in dropdowns. Existing patient records are preserved.{deleteConfirm?.type === 'program' ? ' You can reactivate it later from the Deactivated filter.' : ''}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>

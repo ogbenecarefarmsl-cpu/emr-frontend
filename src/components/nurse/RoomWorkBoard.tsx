@@ -301,7 +301,7 @@ export function RoomWorkBoard({ mode }: RoomWorkBoardProps) {
               </div>
             ) : rooms.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                No {roomType} rooms set up yet. Ask an admin to add them under Wards and beds.
+                No {roomType} rooms set up yet. Ask an admin to add them under Rooms.
               </p>
             ) : (
               <div className="space-y-2">
